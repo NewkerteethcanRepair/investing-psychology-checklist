@@ -5,9 +5,9 @@
     </div>
     <header>
       <div class="hero">
-        <h1>记录每次决定，<br>看见长期模式。</h1>
+        <h1>交易心理清单</h1>
         <p>
-          记录当时的动机与心理，核对有没有按规则执行，再用多次交易的结果看清自己的习惯。
+          拿不准或特别想下单时，核对信号和止损风险。事后回来看看自己是怎么做的。
         </p>
       </div>
       <div class="top-actions backup-row">
@@ -15,21 +15,22 @@
           id="export-btn"
           class="secondary"
           type="button"
+          title="下载交易日志 JSON，包含自检、复盘和已保存的执行记录"
         >
-          导出备份
+          导出日志备份
         </button>
         <button
           id="import-btn"
           class="secondary"
           type="button"
         >
-          导入数据 / 备份
+          导入 OKX / 日志备份
         </button>
         <input
           id="import-file"
           class="file-input"
           type="file"
-          accept="application/json,.json"
+          accept="application/json,.json,text/csv,.csv"
         >
       </div>
     </header>
@@ -43,14 +44,14 @@
         data-tab="new-view"
         type="button"
       >
-        记录当下
+        开单前自检
       </button>
       <button
         class="tab"
         data-tab="history-view"
         type="button"
       >
-        交易与复盘 <span id="history-count">0</span>
+        决策复盘 <span id="history-count">0</span>
       </button>
       <button
         class="tab"
@@ -64,7 +65,7 @@
         data-tab="orders-view"
         type="button"
       >
-        原始委托明细
+        OKX 委托明细
       </button>
     </nav>
 
@@ -73,10 +74,18 @@
       class="view active"
     >
       <section
-        id="quick-record"
+        id="decision-check"
         class="panel quick-entry"
-        aria-label="快速记录"
+        aria-label="开单前自检"
       />
+      <details class="quick-detail">
+        <summary>已开仓？做持仓检查</summary>
+        <section
+          id="quick-record"
+          class="panel quick-entry"
+          aria-label="持仓检查"
+        />
+      </details>
       <details class="quick-detail">
         <summary>详细记录 · 规则对照与仓位计划</summary>
         <div id="trade-form-home">
@@ -90,12 +99,13 @@
       </div>
     </section>
 
-    <TradeHistory />
+    <TradeHistory><TradeSummary /></TradeHistory>
     <PsychologyAnalysis />
     <OrderHistory />
-    <CloudSyncPanel />
-    <OrderSummary />
-    <TradeSummary />
+    <details class="quick-detail">
+      <summary>账户与云端同步</summary>
+      <CloudSyncPanel />
+    </details>
     <div
       id="edit-modal"
       class="edit-modal hidden"
@@ -138,11 +148,10 @@ import TradeHistory from "./components/TradeHistory.vue";
 import useJournal from "./composables/useJournal.js";
 import PsychologyAnalysis from "./components/PsychologyAnalysis.vue";
 import OrderHistory from "./components/OrderHistory.vue";
-import OrderSummary from "./components/OrderSummary.vue";
 
 export default {
   name: "App",
-  components: { TradeEntryForm, CloudSyncPanel, TradeSummary, TradeHistory, PsychologyAnalysis, OrderHistory, OrderSummary },
+  components: { TradeEntryForm, CloudSyncPanel, TradeSummary, TradeHistory, PsychologyAnalysis, OrderHistory },
   setup() {
     useJournal();
   },

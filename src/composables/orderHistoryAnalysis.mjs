@@ -1,3 +1,24 @@
+export function sideName(side) {
+  return ({ 'Open long': '开多', 'Close long': '平多', 'Open short': '开空', 'Close short': '平空', Buy: '买入', Sell: '卖出' })[side] || side;
+}
+
+export function filterOrderHistory(history, from, to, query = '', status = '') {
+  const needle = query.trim().toLowerCase();
+  const matchesDate = time => {
+    if (!from && !to) return true;
+    const day = String(time || '').slice(0, 10);
+    return !!day && (!from || day >= from) && (!to || day <= to);
+  };
+  const matchesQuery = row => !needle || [row.Symbol, row['Order ID'], row.Side, sideName(row.Side)]
+    .join(' ').toLowerCase().includes(needle);
+  const orders = history.orders.filter(order => matchesDate(order['Order Time']) &&
+    (!status || order.Status === status) && matchesQuery(order));
+  orders.sort((a, b) => b['Order Time'].localeCompare(a['Order Time']));
+  const unmatchedFills = status ? [] : history.unmatchedFills.filter(fill =>
+    matchesDate(fill['Trade Time']) && matchesQuery(fill));
+  return { orders, unmatchedFills };
+}
+
 // Order PNL is counted once. Matched fills are drill-down data, not extra PNL/fees.
 export function summarizeOrderHistory(data) {
   const currencies = new Map();

@@ -5,16 +5,43 @@
   >
     <h2>OKX 委托与成交</h2>
     <p class="privacy">
-      导入解压整理后的委托成交 JSON。数据仅保存在当前浏览器；委托完成不代表仓位已平仓，不计入心理复盘统计。时间沿用源文件，源文件未标明时区。
+      委托和成交显示在本页。整笔仓位和净盈亏可以在「决策复盘」查看。
     </p>
-    <label class="secondary">导入委托成交 JSON <input
+    <label class="secondary position-import">导入 OKX 明细 <input
+      id="order-import-file"
       type="file"
-      accept=".json,application/json"
-      @change="importFile"
+      accept=".csv,text/csv,.json,application/json"
     ></label>
-    <p role="status">
+    <el-button
+      id="view-position-history"
+      :data-from="from || ''"
+      :data-to="to || ''"
+    >
+      查看同日期的 OKX 执行记录
+    </el-button>
+    <p
+      v-if="message"
+      role="alert"
+    >
       {{ message }}
     </p>
+    <p
+      id="order-import-status"
+      role="status"
+    />
+    <p
+      v-if="orderCoverage"
+      class="privacy"
+    >
+      已导入委托 {{ orderCoverage.first }} 至 {{ orderCoverage.last }}
+    </p>
+    <div class="analysis-filters">
+      <TradeDateFilter
+        v-model:from="from"
+        v-model:to="to"
+        label="委托日期"
+      />
+    </div>
     <div class="filters">
       <input
         v-model="query"
@@ -36,18 +63,33 @@
         </option>
       </select>
     </div>
-    <p>{{ period }} · 共 {{ orders.length }} 条委托 / {{ fillCount }} 条成交 · 当前显示 {{ filtered.length }} 条委托</p>
     <p
-      v-if="unmatched.length"
+      v-if="from && to && from > to"
+      role="alert"
+    >
+      开始日期晚于结束日期，请调整日期范围。
+    </p>
+    <p role="status">
+      当前显示 {{ filtered.orders.length }} / {{ history.orders.length }} 条委托，{{ fillCount }} 条成交
+    </p>
+    <p
+      v-if="filtered.unmatchedFills.length"
       class="privacy"
     >
-      有 {{ unmatched.length }} 条成交在委托文件中没有对应订单，已保留在下方，未丢弃。
+      有 {{ filtered.unmatchedFills.length }} 条成交缺少对应委托，按成交日期筛选，可在下方展开。
     </p>
-    <p v-if="!orders.length">
-      尚未导入。请选择整理后的 OKX 委托成交 JSON 文件。
+    <p v-if="!history.orders.length">
+      尚无委托记录。可选择 OKX 委托历史 CSV 或整理后的委托成交 JSON。
     </p>
+    <p v-else-if="outsideOrderCoverage">
+      所选日期超出已导入的委托范围。可点上方查看同期的 OKX 执行记录。
+    </p>
+    <p v-else-if="!filtered.orders.length && !(from && to && from > to)">
+      当前筛选条件下没有委托。
+    </p>
+    <OrderSummary :history="filtered" />
     <div
-      v-for="o in filtered"
+      v-for="o in filtered.orders"
       :key="o['Order ID']"
       class="order-item"
     >
@@ -72,47 +114,79 @@
         </p>
       </details>
     </div>
-    <details v-if="unmatched.length">
-      <summary>未匹配的成交明细（{{ unmatched.length }}）</summary><pre class="order-raw">{{ JSON.stringify(unmatched, null, 2) }}</pre>
+    <details v-if="filtered.unmatchedFills.length">
+      <summary>未匹配的成交明细（{{ filtered.unmatchedFills.length }}）</summary><pre class="order-raw">{{ JSON.stringify(filtered.unmatchedFills, null, 2) }}</pre>
     </details>
   </section>
 </template>
 <script>
-import { ORDER_HISTORY_KEY as KEY, ORDER_HISTORY_EVENT, validateOrderHistory as validate, importOrderHistory } from '../composables/orderHistory.mjs';
+import { ORDER_HISTORY_KEY as KEY, ORDER_HISTORY_EVENT, validateOrderHistory as validate } from '../composables/orderHistory.mjs';
+import { filterOrderHistory, sideName } from '../composables/orderHistoryAnalysis.mjs';
+import OrderSummary from './OrderSummary.vue';
+import TradeDateFilter from './TradeDateFilter.vue';
+const JOURNAL_KEY = 'investing-psychology-journal-v2';
+const emptyHistory = () => ({ orders: [], unmatchedFills: [], period: '' });
 export default {
+  components: { OrderSummary, TradeDateFilter },
   data() {
-    let data = { orders: [], unmatchedFills: [], period: '' }, message = '';
-    try { const saved = localStorage.getItem(KEY); if (saved) data = validate(JSON.parse(saved)); }
-    catch { message = '本机数据读取失败，请重新导入文件。'; }
-    return { orders: data.orders, unmatched: data.unmatchedFills, period: data.period, message, query: '', status: '' };
+    return { history: emptyHistory(), message: '', query: '', status: '', from: '', to: '' };
   },
   computed: {
-    statuses() { return [...new Set(this.orders.map(o => o.Status))]; },
-    fillCount() { return this.orders.reduce((sum, o) => sum + o.fills.length, this.unmatched.length); },
-    filtered() { const q = this.query.trim().toLowerCase(); return this.orders.filter(o => (!this.status || o.Status === this.status) && (!q || [o.Symbol, o['Order ID'], o.Side, this.sideName(o.Side)].join(' ').toLowerCase().includes(q))).slice().sort((a,b) => b['Order Time'].localeCompare(a['Order Time'])); },
+    statuses() { return [...new Set(this.history.orders.map(o => o.Status).filter(Boolean))]; },
+    fillCount() { return this.filtered.orders.reduce((sum, o) => sum + o.fills.length, this.filtered.unmatchedFills.length); },
+    filtered() { return filterOrderHistory(this.history, this.from, this.to, this.query, this.status); },
+    orderCoverage() {
+      const dates = this.history.orders.map(order => order['Order Time'].slice(0, 10)).filter(Boolean).sort();
+      return dates.length ? { first: dates[0], last: dates.at(-1) } : null;
+    },
+    outsideOrderCoverage() {
+      const coverage = this.orderCoverage;
+      return coverage && ((this.from && this.from > coverage.last) || (this.to && this.to < coverage.first));
+    },
   },
-  mounted() { window.addEventListener(ORDER_HISTORY_EVENT, this.receiveImport); },
-  beforeUnmount() { window.removeEventListener(ORDER_HISTORY_EVENT, this.receiveImport); },
+  mounted() {
+    this.load();
+    window.addEventListener(ORDER_HISTORY_EVENT, this.receiveImport);
+    window.addEventListener('storage', this.storageChanged);
+    window.addEventListener('journal-updated', this.load);
+  },
+  beforeUnmount() {
+    window.removeEventListener(ORDER_HISTORY_EVENT, this.receiveImport);
+    window.removeEventListener('storage', this.storageChanged);
+    window.removeEventListener('journal-updated', this.load);
+  },
   methods: {
+    sideName,
+    load() {
+      try {
+        const raw = localStorage.getItem(KEY);
+        if (raw) this.history = validate(JSON.parse(raw));
+        else {
+          const trades = JSON.parse(localStorage.getItem(JOURNAL_KEY) || '[]');
+          const groups = trades.map(t => t.psychology?.orderExecution).filter(Boolean);
+          const orders = new Map(groups.flatMap(g => g.orders || []).map(o => [o['Order ID'], o]));
+          const fills = new Map(groups.flatMap(g => g.unmatchedFills || []).map(f => [[f.Symbol, f['Order ID'], f['Trade ID']].join(':'), f]));
+          this.history = { orders: [...orders.values()], unmatchedFills: [...fills.values()], period: groups[0]?.period || '' };
+        }
+        this.message = '';
+      } catch {
+        this.history = emptyHistory();
+        this.message = '本机数据读取失败，请重新导入文件。';
+      }
+    },
+    storageChanged(event) {
+      if (!event.key || event.key === KEY || event.key === JOURNAL_KEY) this.load();
+    },
     amount(value) {
       if (value == null || String(value).trim() === '' || !Number.isFinite(Number(value))) return '—';
       return Number(value).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     },
     receiveImport(event) {
-      const data = event.detail;
-      this.orders = data.orders; this.unmatched = data.unmatchedFills; this.period = data.period || ''; this.query = ''; this.status = '';
-      this.message = `已导入 ${this.orders.length} 条委托和 ${this.fillCount} 条成交，已自动整理到「交易与复盘」，无需填写即可查看。`;
+      this.history = event.detail;
+      this.query = ''; this.status = '';
+      this.message = '';
     },
     statusName(s) { return ({ COMPLETE: '已完全成交', CANCELED: '已撤销', CANCELLED: '已撤销', PARTIALLY_FILLED: '部分成交' })[s] || s; },
-    sideName(s) { return ({ 'Open long': '开多', 'Close long': '平多', 'Open short': '开空', 'Close short': '平空', Buy: '买入', Sell: '卖出' })[s] || s; },
-    async importFile(event) {
-      const file = event.target.files?.[0]; if (!file) return;
-      try {
-        const data = validate(JSON.parse(await file.text()));
-        importOrderHistory(data);
-      } catch (error) { this.message = `导入失败：${error.message}。原有数据保留。`; }
-      finally { event.target.value = ''; }
-    },
   },
 };
 </script>

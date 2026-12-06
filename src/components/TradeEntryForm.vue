@@ -67,6 +67,7 @@
           format="YYYY-MM-DD"
           value-format="YYYY-MM-DD"
           placeholder="选择交易日期"
+          :shortcuts="tradeDateShortcuts"
           :editable="false"
         /></label>
       </div>
@@ -215,5 +216,13 @@
 <script>
 import { journalDates } from "../composables/journalDates";
 import RuleDecisionCard from "./RuleDecisionCard.vue";
-export default { components: { RuleDecisionCard }, setup: () => ({ journalDates }) };
+const tradeDateShortcuts = [
+  { text: "今天", value: () => new Date() },
+  { text: "昨天", value: () => {
+    const date = new Date();
+    date.setDate(date.getDate() - 1);
+    return date;
+  } },
+];
+export default { components: { RuleDecisionCard }, setup: () => ({ journalDates, tradeDateShortcuts }) };
 </script>

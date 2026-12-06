@@ -5,7 +5,7 @@
       id="journal-summary-empty"
       class="privacy"
     >
-      导入一次即可自动整理交易、计算盈亏，不需要先填写复盘表单。
+      可以先保存开单判断并复盘。导入 OKX 仓位后，这里会显示盈亏。
     </p>
     <div
       id="journal-summary-metrics"
@@ -43,8 +43,11 @@
           class="metric-value compact-value"
         >
           —
-        </div><div class="metric-sub">
-          仅范围完整的已平仓交易，不含资金费
+        </div><div
+          id="pnl-source-label"
+          class="metric-sub"
+        >
+          按完整平仓记录汇总
         </div>
       </div>
       <div class="metric">

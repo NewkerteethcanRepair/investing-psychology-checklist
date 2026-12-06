@@ -5,29 +5,18 @@
   >
     <div class="panel analysis-panel">
       <div class="section-head">
-        <div><h2>我的心理，最后带来了什么？</h2><p>把每笔交易的当时状态，与最终结果放在一起看。</p></div>
+        <div><h2>心理与结果分析</h2><p>先看拿不准或上头时自己怎样行动，再对照已关联仓位的实际盈亏。</p></div>
       </div>
+      <div
+        id="decision-process-summary"
+        class="table-scroll"
+      />
       <div class="analysis-filters">
-        <label>交易日期从<el-date-picker
-          id="analysis-from"
-          v-model="journalDates.from"
-          class="journal-date-picker"
-          type="date"
-          format="YYYY-MM-DD"
-          value-format="YYYY-MM-DD"
-          placeholder="开始日期"
-          :editable="false"
-        /></label>
-        <label>到<el-date-picker
-          id="analysis-to"
-          v-model="journalDates.to"
-          class="journal-date-picker"
-          type="date"
-          format="YYYY-MM-DD"
-          value-format="YYYY-MM-DD"
-          placeholder="结束日期"
-          :editable="false"
-        /></label>
+        <TradeDateFilter
+          v-model:from="journalDates.from"
+          v-model:to="journalDates.to"
+          label="交易日期"
+        />
         <label>记录时机<select id="analysis-stage"><option value="before">下单前记录</option><option value="all">全部时机（含补记）</option><option value="after">下单后补记</option><option value="unknown">时机未记录 / 导入</option></select></label>
         <label>盈亏币种<select id="analysis-currency"><option value="all">全部 · 分币种显示</option></select></label>
         <button
@@ -89,5 +78,6 @@
 </template>
 
 <script setup>
+import TradeDateFilter from "./TradeDateFilter.vue";
 import { journalDates } from "../composables/journalDates";
 </script>

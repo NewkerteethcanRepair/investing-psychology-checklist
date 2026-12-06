@@ -1,8 +1,8 @@
 <template>
   <section aria-label="委托成交盈亏汇总">
-    <h2>交易盈亏 · 导入即看</h2>
+    <h2>所选委托与成交的盈亏</h2>
     <p class="privacy">
-      {{ history?.period || '尚未导入委托成交数据' }} · 已自动关联到「交易与复盘」，下方可直接查看每笔过程；不含资金费和浮动盈亏。
+      按当前筛选汇总。委托按下单日期归属，关联成交随委托显示。未含资金费和浮动盈亏。
     </p>
     <div class="summary">
       <div class="metric">
@@ -73,10 +73,10 @@
       </div>
       <div class="metric">
         <div class="metric-label">
-          导入委托
+          所选委托
         </div>
         <div class="metric-value">
-          {{ history?.orders.length || 0 }}
+          {{ history.orders.length }}
         </div>
         <div class="metric-sub">
           按委托计数，不代表完整持仓笔数
@@ -96,50 +96,14 @@
       </template>
       以上为已知金额汇总。
     </p>
-    <p
-      v-if="error"
-      class="privacy"
-      role="status"
-    >
-      {{ error }}
-    </p>
   </section>
 </template>
 <script>
-import { ORDER_HISTORY_KEY, ORDER_HISTORY_EVENT, validateOrderHistory } from '../composables/orderHistory.mjs';
 import { summarizeOrderHistory } from '../composables/orderHistoryAnalysis.mjs';
 export default {
-  data() { return { history: null, error: '' }; },
+  props: { history: { type: Object, required: true } },
   computed: { summary() { return summarizeOrderHistory(this.history); } },
-  mounted() {
-    window.addEventListener(ORDER_HISTORY_EVENT, this.receiveImport);
-    window.addEventListener('storage', this.storageChanged);
-    window.addEventListener('journal-updated', this.load);
-    this.load();
-  },
-  beforeUnmount() {
-    window.removeEventListener(ORDER_HISTORY_EVENT, this.receiveImport);
-    window.removeEventListener('storage', this.storageChanged);
-    window.removeEventListener('journal-updated', this.load);
-  },
   methods: {
-    load() {
-      try {
-        const raw = localStorage.getItem(ORDER_HISTORY_KEY);
-        if (raw) this.history = validateOrderHistory(JSON.parse(raw));
-        else {
-          const trades = JSON.parse(localStorage.getItem('investing-psychology-journal-v2') || '[]');
-          const groups = trades.map(t => t.psychology?.orderExecution).filter(Boolean);
-          const orders = [...new Map(groups.flatMap(x => x.orders).map(o => [o['Order ID'],o])).values()];
-          const unmatchedFills = [...new Map(groups.flatMap(x => x.unmatchedFills || []).map(f => [`${f.Symbol}:${f['Order ID']}:${f['Trade ID']}`,f])).values()];
-          this.history = groups.length ? { orders, unmatchedFills, period: groups[0].period || '' } : null;
-        }
-        this.error = '';
-      }
-      catch { this.history = null; this.error = '委托汇总读取失败，请重新导入文件。'; }
-    },
-    receiveImport(event) { this.history = event.detail; this.error = ''; },
-    storageChanged(event) { if (event.key === ORDER_HISTORY_KEY || event.key === null) this.load(); },
     amount(value) { return value.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: 'exceptZero' }); },
     tone(value) { return value > 0 ? 'order-profit' : value < 0 ? 'order-loss' : ''; },
   },

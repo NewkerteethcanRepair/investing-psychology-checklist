@@ -4,10 +4,16 @@
     class="view"
   >
     <p class="privacy">
-      按导出范围内开平数量自动整理交易过程与盈亏，直接展开查看。规则核对和一句话备注均为选填；缺少开仓或平仓的交易组单独标明。
+      回看开单前的判断，记下实际动作和下次想改的一件事。需要对照盈亏时，可直接导入 OKX 导出的仓位历史 CSV。
     </p>
     <div class="history-head">
-      <h2>交易与复盘</h2>
+      <h2>决策复盘</h2>
+      <label class="secondary position-import">导入 OKX 仓位 CSV <input
+        id="position-csv"
+        type="file"
+        accept=".csv,text/csv"
+        multiple
+      ></label>
       <button
         id="clear-journal"
         class="danger"
@@ -23,11 +29,20 @@
           <option value="all">
             全部记录
           </option>
-          <option value="decision">
-            心理记录
+          <option
+            value="decision"
+            selected
+          >
+            心理判断与复盘
           </option>
           <option value="execution">
-            导入执行记录
+            OKX 仓位与执行记录
+          </option>
+          <option value="position">
+            OKX 仓位历史
+          </option>
+          <option value="order">
+            按 OKX 委托整理的交易
           </option>
         </select>
         <input
@@ -60,7 +75,7 @@
           <option value="all">
             全部复盘状态
           </option><option value="pending">
-            已结束 · 待补结果或复盘
+            待复盘
           </option>
         </select><select id="sort-filter">
           <option value="newest">
@@ -72,15 +87,29 @@
         </select>
       </div>
     </div>
+    <div class="analysis-filters">
+      <TradeDateFilter
+        v-model:from="journalDates.historyFrom"
+        v-model:to="journalDates.historyTo"
+        label="复盘日期"
+      />
+    </div>
+    <p class="privacy">
+      OKX 仓位按平仓或最近更新日期筛选，委托整理的交易按最后一次委托日期筛选。
+    </p>
+    <p
+      id="position-import-status"
+      role="status"
+    />
+    <slot />
     <div
       id="trade-list"
       class="trade-list"
     />
-    <p class="privacy">
-      状态定义：计划中 = 尚未执行；持仓中 = 仍有仓位；已结束 = 已全部退出或止损；已取消 = 不再执行计划。每条记录的“当前状态”都可以手动修改；追加进场、加仓、退出或取消流水时，也会按操作更新状态。
-    </p>
-    <p class="privacy">
-      每笔交易的“结束 / 复盘”可填写含费用的整笔净盈亏，以及实际执行情况。最终净额会替代流水合计，不会重复相加；当时的心理记录会保留。浮动盈亏不参与最终结果分析。
-    </p>
   </section>
 </template>
+
+<script setup>
+import TradeDateFilter from './TradeDateFilter.vue';
+import { journalDates } from '../composables/journalDates';
+</script>

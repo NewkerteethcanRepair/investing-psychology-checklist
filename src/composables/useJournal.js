@@ -1,4 +1,9 @@
 import { mountQuickRecord, quickMotiveLabel } from "./quickRecord";
+import { mountDecisionCheck, decisionReviewMarkup, processSummaryMarkup } from "./decisionCheck";
+import { parsePositionTable, mergePositionCsv } from "./okxPositions.mjs";
+import { readOkxTable } from "./okxCsv.mjs";
+import { parseOrderTable, mergeOrderCsv } from "./okxOrderCsv.mjs";
+import { positionCheckText, positionFields, readPositionCheck, fillPositionCheck, updatePositionFields, positionGuidance } from "./positionCheck.mjs";
 import { buildOrderExecutions, mergeOrderExecutions } from "./orderExecutions.mjs";
 import { ORDER_HISTORY_EVENT, ORDER_HISTORY_KEY, validateOrderHistory, importOrderHistory } from "./orderHistory.mjs";
 import { journalDates } from "./journalDates";
@@ -39,7 +44,7 @@ export default function useJournal() {
         if (syncingExecutions) { executionSyncPending = true; return; }
         syncingExecutions = true;
         try {
-          for (const trade of trades.filter(t => t.psychology?.orderExecution)) {
+          for (const trade of trades.filter(t => t.psychology?.orderExecution || t.psychology?.positionHistory)) {
             await cloudWriteTrade(trade, !cloudKnownIds.has(trade.id));
             cloudKnownIds.add(trade.id);
           }
@@ -363,7 +368,7 @@ export default function useJournal() {
           status: r.status === "cancelled" && r.psychology?.opportunitySkipped ? "skipped" : r.status || "planned",
           psychology: r.psychology || {},
           review: r.review || "",
-          createdAt: r.psychology?.orderExecution?.orders?.[0]?.["Order Time"] || r.created_at || stamp(),
+          createdAt: r.psychology?.positionHistory?.openedAt || r.psychology?.orderExecution?.orders?.[0]?.["Order Time"] || (r.psychology?.decisionCheck && r.psychology.recordedAt) || r.created_at || stamp(),
           updatedAt: r.updated_at || r.created_at || stamp(),
           actions: r.psychology?.orderExecution?.actions || actions
             .filter((a) => a.trade_id === r.id)
@@ -610,6 +615,7 @@ export default function useJournal() {
           return true;
       }
       const quickRecord = mountQuickRecord($("#quick-record"), {getTrades: () => trades, id, today, stamp, save: saveQuickTrade});
+      mountDecisionCheck($("#decision-check"), {id, today, stamp, save: saveQuickTrade});
 
       function load() {
         try {
@@ -730,7 +736,8 @@ export default function useJournal() {
       }
       const percent = (value) => value == null ? "—" : `${(value * 100).toFixed(1)}%`;
       function amount(value, currency) {
-        return `${Number(value).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${esc(currency)}`;
+        const decimals = /^(?:USD|USDT|USDC|CNY|EUR)$/i.test(currency) ? 2 : 8;
+        return `${Number(value).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: decimals })} ${esc(currency)}`;
       }
       function currencyTotals(currencies, field = "net", average = false) {
         const values = Object.entries(currencies).sort(([a], [b]) => a.localeCompare(b));
@@ -742,6 +749,8 @@ export default function useJournal() {
         return action.type === "entry" && action.note === "已确认实际进场；当时心理记录保留。" && action.pnl == null && !action.price && !action.size && action.unrealizedPnl == null ? action : null;
       }
       function needsReview(t) {
+        if (t.psychology?.decisionCheck) return !t.psychology.processReview?.outcome;
+        if (t.psychology?.positionHistory) return false;
         const opportunity = decisionCards.opportunityResult(t);
         if (t.psychology?.orderExecution) return false;
         if (opportunity && ["closed", "skipped"].includes(t.status) && opportunity.eligible && !opportunity.paired) return true;
@@ -751,16 +760,37 @@ export default function useJournal() {
         if (t.psychology?.result && (!["note", "mark", "reassess"].includes(type) || (pnl != null && pnl !== "")))
           t.psychology.result.stale = true;
       }
-      function renderSummary() {
-        const all = analyzeTrades(trades);
-        $("#journal-summary-empty").classList.toggle("hidden", trades.length > 0);
-        $("#journal-summary-metrics").classList.toggle("hidden", trades.length === 0);
+      function accountingTrades(records = trades) {
+        const positions = records.filter(t => t.psychology?.positionHistory);
+        if (positions.length) return positions;
+        const orders = records.filter(t => t.psychology?.orderExecution);
+        if (orders.length) return orders;
+        const imported = records.filter(isExecutionRecord);
+        return imported.length ? imported : records.filter(t => !t.psychology?.decisionCheck);
+      }
+      function pnlSourceLabel(records) {
+        const source = records[0]?.psychology;
+        if (source?.positionHistory) return "按 OKX 仓位 CSV 汇总，含已计入的手续费与资金费";
+        if (source?.orderExecution) return "按 OKX 委托整理的完整交易汇总，未含资金费";
+        return records.some(isExecutionRecord) ? "按旧版 OKX 导入记录汇总" : "按既有交易日志汇总";
+      }
+      function renderSummary(candidates) {
+        const records = accountingTrades(candidates);
+        const all = analyzeTrades(records);
+        const bothSources = records[0]?.psychology?.positionHistory &&
+          candidates.some(t => t.psychology?.orderExecution);
+        $("#pnl-source-label").textContent = bothSources
+          ? "当前筛选同时有两种来源，汇总采用仓位 CSV（含手续费与已计入的资金费）"
+          : pnlSourceLabel(records);
+        $("#journal-summary-empty").textContent = "当前筛选没有可汇总的交易。";
+        $("#journal-summary-empty").classList.toggle("hidden", records.length > 0);
+        $("#journal-summary-metrics").classList.toggle("hidden", records.length === 0);
         $("#sample-count").textContent = all.count;
-        $("#review-count").textContent = trades.filter(t => t.psychology?.orderExecution && !t.psychology.orderExecution.complete).length;
+        $("#review-count").textContent = records.filter(t => t.psychology?.positionHistory ? !t.psychology.positionHistory.closed || t.psychology.positionHistory.net == null : t.psychology?.orderExecution && !t.psychology.orderExecution.complete).length;
         $("#settled-pnl").innerHTML = currencyTotals(all.currencies);
         $("#discipline-rate").textContent = percent(all.winRate);
         $("#discipline-scope").textContent = `盈利 ${all.wins} / 亏损 ${all.losses} / 持平 ${all.flats} · 仅完整且有结果的交易`;
-        $("#history-count").textContent = trades.length;
+        $("#history-count").textContent = trades.filter(t => !isExecutionRecord(t)).length;
       }
       function analysisRows(rows, total, includeShare = true) {
         return rows.map(row => {
@@ -771,12 +801,25 @@ export default function useJournal() {
       }
       function renderAnalysis() {
         decisionCards.refresh();
+        const linkedNotes = new Map();
+        for (const note of trades) {
+          const link = note.psychology?.processReview?.executionId;
+          if (link) linkedNotes.set(link, linkedNotes.has(link) ? null : note);
+        }
+        const accounting = accountingTrades();
+        const executions = accounting.map(t => {
+          const p = linkedNotes.get(t.id)?.psychology;
+          if (!p) return t;
+          return {...t, psychology: {...t.psychology, stage: "before", decisionBasis: p.decisionBasis, emotion: p.emotion,
+            result: t.psychology.result && {...t.psychology.result, discipline: p.processReview.outcome === "followed" ? "followed" : t.psychology.result.discipline}}};
+        });
         const currencySelect = $("#analysis-currency");
         const selected = currencySelect.value;
-        const currencies = [...new Set(trades.filter(t => (["open", "closed"].includes(t.status) || t.psychology?.decisionCard)).map(t => t.psychology?.decisionCard?.currency || tradeResult(t).currency))].sort();
+        const currencies = [...new Set([...executions.map(t => tradeResult(t).currency), ...trades.flatMap(t => t.psychology?.decisionCard ? [t.psychology.decisionCard.currency] : [])])].sort();
         currencySelect.innerHTML = '<option value="all">全部 · 分币种显示</option>' + currencies.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
         currencySelect.value = currencies.includes(selected) ? selected : "all";
         const from = journalDates.from, to = journalDates.to;
+        $("#decision-process-summary").innerHTML = processSummaryMarkup(trades, from, to);
         if (from && to && from > to) {
           $("#analysis-scope").textContent = "起始日期不能晚于结束日期。请调整筛选。";
           ["analysis-metrics", "analysis-table", "discipline-table", "opportunity-table"].forEach(id => $("#" + id).replaceChildren());
@@ -784,23 +827,39 @@ export default function useJournal() {
           return;
         }
         decisionCards.renderAnalysis({ from, to, stage: $("#analysis-stage").value, currency: currencySelect.value });
-        const stats = analyzeTrades(trades, { from, to, stage: $("#analysis-stage").value, currency: currencySelect.value, dimension: $("#analysis-dimension").value });
-        $("#analysis-scope").textContent = `当前 ${stats.count} 笔已执行交易；${stats.settled} 笔有最终结果，${stats.open} 笔未结束或范围待核对，${stats.missingResult} 笔已结束但未填盈亏。下单后补记 ${stats.retrospective} 笔，时机不详 ${stats.unknownStage} 笔；动机缺失 ${stats.missingBasis} 笔，未核对最终执行 ${stats.count - stats.reviewed} 笔。`;
+        const stats = analyzeTrades(executions, { from, to, stage: $("#analysis-stage").value, currency: currencySelect.value, dimension: $("#analysis-dimension").value });
+        $("#analysis-scope").textContent = `${pnlSourceLabel(accounting)}。当前筛选含 ${stats.count} 笔交易，其中 ${stats.settled} 笔有最终结果。每个仓位计一次；有且仅有一条关联自检时，使用当时记录的心理状态。`;
         $("#analysis-metrics").innerHTML = `<div class="metric"><div class="metric-label">当前交易样本</div><div class="metric-value">${stats.count}</div><div class="metric-sub">不含未执行与已取消</div></div><div class="metric"><div class="metric-label">有最终结果</div><div class="metric-value">${stats.settled}</div><div class="metric-sub">盈利 ${stats.wins} / 亏损 ${stats.losses} / 持平 ${stats.flats}</div></div><div class="metric"><div class="metric-label">已结束胜率</div><div class="metric-value">${percent(stats.winRate)}</div><div class="metric-sub">盈利笔数 / 有结果的已结束笔数</div></div><div class="metric"><div class="metric-label">最终净盈亏</div><div class="metric-value compact-value">${currencyTotals(stats.currencies)}</div><div class="metric-sub">按整笔净额，分币种累计</div></div>`;
         $("#analysis-table").innerHTML = stats.count ? `<table class="analysis-table"><caption>按所选维度比较交易占比和最终结果</caption><thead><tr><th scope="col">分组</th><th scope="col">交易笔数</th><th scope="col">交易占比</th><th scope="col">有结果 / 待结果</th><th scope="col">盈 / 亏 / 平</th><th scope="col">胜率</th><th scope="col">净盈亏</th><th scope="col">平均每笔结果</th><th scope="col">占全部净亏损</th></tr></thead><tbody>${analysisRows(stats.groups, stats)}</tbody></table>` : '<div class="empty"><strong>还没有可比较的交易</strong>先记录一笔交易的心理状态；实际进场后计入样本，结束后补上盈亏。</div>';
         $("#discipline-table").innerHTML = stats.count ? `<table class="analysis-table"><caption>实际执行与结果对照</caption><thead><tr><th scope="col">最终执行情况</th><th scope="col">交易笔数</th><th scope="col">有结果 / 待结果</th><th scope="col">赚钱 / 亏损 / 持平</th><th scope="col">胜率</th><th scope="col">净盈亏</th></tr></thead><tbody>${analysisRows(stats.discipline, stats, false)}</tbody></table>` : "";
       }
+      function matchesHistoryDate(trade) {
+        const { historyFrom: from, historyTo: to } = journalDates;
+        if (!from && !to) return true;
+        const position = trade.psychology?.positionHistory;
+        const updatedAt = position && new Date(position.updated);
+        const day = updatedAt && Number.isFinite(updatedAt.getTime())
+          ? localDateTimeValue(updatedAt).slice(0, 10)
+          : trade.psychology?.orderExecution?.lastAt?.slice(0, 10) || trade.date;
+        return !!day && (!from || day >= from) && (!to || day <= to);
+      }
       function render() {
         quickRecord.refreshAssets();
-        renderSummary();
-        renderAnalysis();
         const query = $("#search").value.trim().toLowerCase();
         const filter = $("#status-filter").value;
         const typeFilter = $("#record-type-filter").value;
-        const sorted = [...trades]
+        const matchesType = {
+          all: () => true,
+          decision: t => !isExecutionRecord(t),
+          execution: isExecutionRecord,
+          position: t => Boolean(t.psychology?.positionHistory),
+          order: t => Boolean(t.psychology?.orderExecution),
+        }[typeFilter];
+        const inDateRange = trades.filter(matchesHistoryDate);
+        const sorted = inDateRange
           .filter(
             (t) =>
-              (typeFilter === "all" || (typeFilter === "execution" ? isExecutionRecord(t) : !isExecutionRecord(t))) &&
+              matchesType(t) &&
               (filter === "all" || t.status === filter) &&
               ($("#review-filter").value !== "pending" || needsReview(t)) &&
               (!query || JSON.stringify(t).toLowerCase().includes(query)),
@@ -810,14 +869,26 @@ export default function useJournal() {
               ? (b.createdAt || "").localeCompare(a.createdAt || "")
               : (a.createdAt || "").localeCompare(b.createdAt || ""),
           );
+        const summaryRecords = typeFilter === "decision" ? inDateRange : sorted;
+        renderSummary(summaryRecords);
+        renderAnalysis();
         const list = $("#trade-list");
         if (!sorted.length) {
           list.innerHTML =
-            '<div class="empty"><strong>还没有匹配的记录</strong><span>新建计划后，它会一直保留在历史记录中。</span></div>';
+            '<div class="empty"><strong>当前筛选下没有记录</strong></div>';
           return;
         }
         list.innerHTML = sorted
           .map((t) => {
+            if (t.psychology?.decisionCheck) return decisionReviewMarkup(t, trades.filter(isExecutionRecord), esc);
+            if (t.psychology?.positionHistory) {
+              const p = t.psychology.positionHistory;
+              const moneyField = n => n == null ? "未提供" : amount(n, p.currency);
+              return `<article class="panel trade-card" data-id="${esc(t.id)}"><div class="trade-name"><h3>${esc(t.asset)}</h3><span class="tag">OKX 仓位 CSV</span><span>${esc(t.direction)} · ${p.closed ? "已平仓" : esc(p.type)}</span></div>
+                <p>${esc(formatTime(p.openedAt))} → ${esc(formatTime(p.updated))}</p>
+                <strong>${p.closed ? "整笔净盈亏" : "截至导出时已实现净额"} · ${moneyField(p.net)}</strong>
+                <p>平仓盈亏 ${moneyField(p.gross)} · 手续费 ${moneyField(p.fee)} · 资金费 ${moneyField(p.funding)} · 强平清算费 ${moneyField(p.liquidation)}</p></article>`;
+            }
             if (t.psychology?.orderExecution) return orderExecutionMarkup(t);
             const executionRecord = isExecutionRecord(t);
             const result = tradeResult(t);
@@ -858,7 +929,8 @@ export default function useJournal() {
             .join("")}</div>
           ${decisionCards.snapshot(t)}
           <div class="mind-snapshot"><span><small>当时动机</small><strong>${esc(quickMotiveLabel(t.psychology?.quickRecord) || BASES[basisOf(t)])}</strong></span><span><small>情绪 / 冲动</small><strong>${esc(t.psychology?.emotion || "未记录")} · ${t.psychology?.urgeScore == null ? "强度未填" : esc(t.psychology.urgeScore) + "/10"}</strong></span><span><small>最终规则执行</small><strong>${esc(DISCIPLINES[disciplineOf(t)])}</strong></span></div>
-          <div class="trade-controls"><button class="secondary" data-action="edit" type="button">修改下单记录</button>${(t.status === "planned" || t.status === "skipped") ? '<button class="primary" data-action="quick-entry" type="button">确认已进场</button>' : confirmedEntry(t) ? '<button class="quiet" data-action="undo-entry" type="button">撤销进场确认</button>' : ""}<button class="primary" data-action="review" type="button">${needsReview(t) ? "补结果 / 核对规则" : t.status === "closed" ? "查看 / 修改复盘" : "结束 / 复盘"}</button></div>
+          ${t.psychology?.openingCheck ? `<p class="original-plan"><strong>开仓后首次核对</strong> · ${esc(positionCheckText(t.psychology.openingCheck))}</p>` : ""}
+          <div class="trade-controls"><button class="secondary" data-action="edit" type="button">修改下单记录</button>${!executionRecord && ["planned", "skipped", "open"].includes(t.status) ? `<button class="${t.status === "skipped" ? "quiet" : "secondary"}" data-action="position-check" type="button">${t.status === "open" ? "做一次持仓检查" : "已实际成交？登记开仓"}</button>` : ""}${confirmedEntry(t) ? '<button class="quiet" data-action="undo-entry" type="button">撤销进场确认</button>' : ""}<button class="primary" data-action="review" type="button">${needsReview(t) ? "补结果 / 核对规则" : t.status === "closed" ? "查看 / 修改复盘" : "结束 / 复盘"}</button></div>
           ${reviewMarkup(t)}
           ${executionRecord ? '<div class="trade-controls"><span class="tag">OKX 导入 · 事后数据</span></div>' : `<div class="trade-controls"><label class="status-control">当前状态<select data-status-for="${esc(t.id)}" aria-label="修改${esc(t.asset || "该记录")}状态"><option value="skipped" ${t.status === "skipped" ? "selected" : ""}>已跳过机会</option><option value="planned" ${t.status === "planned" ? "selected" : ""}>计划中</option><option value="open" ${t.status === "open" ? "selected" : ""}>持仓中</option><option value="closed" ${t.status === "closed" ? "selected" : ""}>已结束</option><option value="cancelled" ${t.status === "cancelled" ? "selected" : ""}>已取消</option></select></label><button class="danger" data-action="delete" type="button">删除记录</button></div>`}
           <details class="trade-details"><summary>${executionRecord ? "执行数据与盈亏详情" : "当时记录与操作流水"}</summary>
@@ -881,6 +953,7 @@ export default function useJournal() {
               <div><label>操作类型</label><select name="type"><option value="entry">执行进场</option><option value="add">加仓</option><option value="reduce">减仓</option><option value="stop">调整止损</option><option value="take">部分止盈</option><option value="exit">完全退出</option><option value="stopped">止损退出</option><option value="mark">浮动盈亏更新</option><option value="reassess">重新评估</option><option value="cancel">取消计划</option><option value="note">备注</option></select></div>
               <div><label>本次数量 / 金额（可空）</label><input name="size" placeholder="例如 0.2 BTC 或 500 USD"></div>
               <div><label>成交 / 观察价格（可空）</label><input name="price" inputmode="decimal" placeholder="例如 68000"></div>
+              <p class="wide holding-guidance" data-action-guidance role="status"></p>
               <div class="wide"><label>操作说明</label><textarea name="note" placeholder="发生了什么？为什么这样处理？" required></textarea></div>
               <div><label>本次已实现盈亏 USD（浮动盈亏更新请留空）</label><input name="pnl" type="number" step="0.01" placeholder="亏损填负数"></div>
               <div><label>当前浮动盈亏 USD（仅“浮动盈亏更新”填写）</label><input name="unrealizedPnl" type="number" step="0.01" placeholder="亏损填负数"></div><button class="primary" type="submit">追加记录</button>
@@ -975,6 +1048,8 @@ export default function useJournal() {
           p.entryDiscipline ? `入场规则情况：${DISCIPLINES[p.entryDiscipline] || "未记录"}` : "",
           p.ruleReference ? `对照规则：${p.ruleReference}` : "",
           p.stateNote ? `当时原话：${p.stateNote}` : "",
+          p.quickRecord?.rechecked ? "上头时暂停：已离开下单界面，重新核对信号和计划内亏损" : "",
+          p.quickRecord?.riskAtStop ? `原止损预计亏损：${p.quickRecord.riskAtStop}` : "",
           p.urgeScore != null ? `冲动评分：${p.urgeScore}/10${p.cooldownRequired ? "；建议暂停 10 分钟" : ""}` : "",
           p.stage !== "after" && p.gates ? `选填开仓检查：${Object.values(p.gates).every(Boolean) ? "全部通过" : "未全部确认"}` : "",
           p.plan?.theoreticalLoss != null ? `理论到 SL：${p.plan.theoreticalLoss} ${p.plan.settlementCurrency}；理论到 TP：${p.plan.theoreticalProfit} ${p.plan.settlementCurrency}；盈亏比 1:${Number(p.plan.rewardRiskRatio).toFixed(2)}` : "",
@@ -1089,12 +1164,14 @@ export default function useJournal() {
           <label>结算币<input data-key="settlementCurrency" placeholder="USDT / BTC" value="${esc(planValues.settlementCurrency || "USDT")}"></label>
           <label>单笔风险上限<input data-key="maxRisk" type="number" min="0" step="0.01" placeholder="USDT / 结算币" value="${esc(values.maxRisk ?? "")}"></label>
           <div class="plan-estimate" data-plan-estimate aria-live="polite"></div>
-          </div></details>
+          </div></details>${positionFields}
           <button type="button" class="quiet remove-position" aria-label="删除品种">删除</button>`;
         const direction = values.direction === "long" ? "做多" : values.direction === "short" ? "做空" : values.direction || "";
         row.querySelector('[data-key="direction"]').value = direction;
         row.querySelector('[data-key="contractType"]').value = planValues.contractType || "";
         row.querySelector(".position-specs").open = false;
+        fillPositionCheck(row, values.psychology?.openingCheck);
+        row.querySelector("[data-position-check]").addEventListener("change", () => updatePositionFields(row));
         row.querySelectorAll("input, select").forEach((input) => {
           input.addEventListener("input", () => updatePositionEstimate(row));
           input.addEventListener("change", () => updatePositionEstimate(row));
@@ -1110,6 +1187,7 @@ export default function useJournal() {
       function applyEntryStage() {
         const after = $("#trade-form").entryStage.value === "after";
         $("#trade-form").classList.toggle("after-mode", after);
+        if (!editingId) $("#save-trade").textContent = after ? "确认已成交，保存持仓记录" : "保存当时状态";
         $("#impulse-title").textContent = after ? "02 · 回想下单当时的状态" : "02 · 我现在为什么想做这笔单？";
         if (after) $("#urge-warning").classList.add("hidden");
 
@@ -1284,6 +1362,7 @@ export default function useJournal() {
           const contractType = value("contractType");
           const quantity = value("quantity");
           const plan = positionPlanFromRow(row);
+          const check = entryStage === "after" ? readPositionCheck(row) : null;
           return { ...shared, asset: value("asset"), direction: value("direction"), size: quantity ? `${quantity} ${contractType === "spot" ? "units" : "contracts"}` : "",
             entry: entryPrice ? `进场价 ${entryPrice}` : "",
             invalidation: stopLoss ? `止损价 ${stopLoss}` : "",
@@ -1291,6 +1370,7 @@ export default function useJournal() {
             maxRisk: value("maxRisk") === "" ? null : Number(value("maxRisk")),
             psychology: {
               ...shared.psychology,
+              openingCheck: entryStage === "after" ? (check && {...check, at: original?.psychology?.openingCheck?.at || stamp()}) : shared.psychology.openingCheck,
               plan: {
                 contractType,
                 quantity: quantity === "" ? null : Number(quantity),
@@ -1332,7 +1412,7 @@ export default function useJournal() {
           }
           $("#form-status").textContent = alreadyEntered
             ? `已保存 ${savedTrades.length} 条持仓记录，并标记为下单后补记。`
-            : `已保存 ${savedTrades.length} 条心理记录，进场后请在“交易与复盘”标记。`;
+            : `已保存 ${savedTrades.length} 条心理记录，可在「决策复盘」回看。`;
         }
         if (persist()) {
           render();
@@ -1391,7 +1471,7 @@ export default function useJournal() {
           panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
           panel.querySelector("input").focus({ preventScroll: true });
         }
-        if (btn.dataset.action === "quick-entry") quickRecord.confirmEntry(t);
+        if (btn.dataset.action === "position-check") quickRecord.openPositionCheck(t);
         if (btn.dataset.action === "undo-entry" && confirmedEntry(t)) {
           const next = structuredClone(t);
           const previous = next.psychology.entryPreviousStatus || (next.psychology.quickRecord?.decision === "skipped" || next.psychology.decisionCard?.actual === "skip" ? "skipped" : "planned");
@@ -1399,6 +1479,7 @@ export default function useJournal() {
           next.status = previous;
           next.psychology.opportunitySkipped = previous === "skipped";
           delete next.psychology.entryPreviousStatus;
+          delete next.psychology.openingCheck;
           next.updatedAt = stamp();
           saveQuickTrade(next, t, {removed: action.id});
         }
@@ -1451,10 +1532,27 @@ export default function useJournal() {
         }
       });
       document.addEventListener("change", (e) => {
+        if (e.target.matches('[data-process-review] [name=outcome]')) {
+          const form = e.target.form;
+          const noTrade = e.target.value === "noTrade";
+          form.querySelector("[data-execution-field]").hidden = noTrade;
+          if (noTrade) form.elements.executionId.value = "";
+        }
+        const actionType = e.target.closest('[data-action-form] [name="type"]');
+        if (actionType) {
+          const prompt = actionType.form.querySelector("[data-action-guidance]");
+          prompt.textContent = actionType.value === "add" ? positionGuidance("", "add")
+            : actionType.value === "stop" ? "对照原定止损。这次调整由哪个价格或信号触发？如果是想多等一次反弹，重新核对调整后的预计亏损。" : "";
+        }
         const statusSelect = e.target.closest("[data-status-for]");
         if (!statusSelect) return;
         const trade = trades.find((item) => item.id === statusSelect.dataset.statusFor);
         if (!trade) return;
+        if (statusSelect.value === "open" && ["planned", "skipped"].includes(trade.status)) {
+          statusSelect.value = trade.status;
+          quickRecord.openPositionCheck(trade);
+          return;
+        }
         if (statusSelect.value === "skipped" && (trade.actions || []).some(a => ["entry", "add"].includes(a.type))) {
           alert("这笔已有进场流水，不能当作未持仓跳过。请使用已结束 / 已取消状态。"); render(); return;
         }
@@ -1475,6 +1573,18 @@ export default function useJournal() {
         }
       });
       document.addEventListener("submit", (e) => {
+        const processForm = e.target.closest("[data-process-review]");
+        if (processForm) {
+          e.preventDefault();
+          const t = trades.find(item => item.id === processForm.dataset.processReview);
+          if (!t?.psychology?.decisionCheck || !processForm.reportValidity()) return;
+          const {outcome, executionId, lesson} = Object.fromEntries(new FormData(processForm));
+          const next = structuredClone(t);
+          next.psychology.processReview = {outcome, executionId: outcome === "noTrade" ? "" : executionId, lesson: lesson.trim(), at: stamp()};
+          next.updatedAt = next.psychology.processReview.at;
+          if (saveQuickTrade(next, t, {})) quickRecord.notifySaved(t.asset + " · 决策复盘已保存");
+          return;
+        }
         const quick = e.target.closest("[data-quick-review]");
         if (quick) {
           e.preventDefault();
@@ -1566,6 +1676,10 @@ export default function useJournal() {
           pnl: type === "mark" || raw === "" ? null : Number(raw),
           unrealizedPnl: String(fd.get("unrealizedPnl")).trim() === "" ? null : Number(fd.get("unrealizedPnl")),
         };
+        if (["entry", "add"].includes(type) && ["planned", "skipped"].includes(t.status)) {
+          quickRecord.openPositionCheck(t, ev);
+          return;
+        }
         t.actions.push(ev);
         invalidateReview(t, ev.type, ev.pnl);
         t.updatedAt = stamp();
@@ -1590,6 +1704,7 @@ export default function useJournal() {
         $("#" + id).addEventListener("change", renderAnalysis),
       );
       watch(() => [journalDates.from, journalDates.to], renderAnalysis);
+      watch(() => [journalDates.historyFrom, journalDates.historyTo], render);
       $("#analysis-reset").addEventListener("click", () => {
         journalDates.from = "";
         journalDates.to = "";
@@ -1621,14 +1736,78 @@ export default function useJournal() {
       $("#import-btn").addEventListener("click", () =>
         $("#import-file").click(),
       );
-      $("#import-file").addEventListener("change", async (e) => {
+      function showHistory(type, from = "", to = "") {
+        journalDates.historyFrom = from;
+        journalDates.historyTo = to;
+        $("#record-type-filter").value = type;
+        $("#review-filter").value = "all";
+        $("#status-filter").value = "all";
+        $("#search").value = "";
+        setTab("history-view");
+        render();
+      }
+      $("#view-position-history").addEventListener("click", e => {
+        const { from, to } = e.currentTarget.dataset;
+        showHistory("execution", from, to);
+      });
+      async function importPositions(tables) {
+        const message = $("#position-import-status");
+        try {
+          const batches = tables.map(parsePositionTable);
+          const old = trades;
+          trades = mergePositionCsv(old, batches.flat());
+          const previous = new Map(old.map(t => [t.id, t]));
+          const changed = trades.filter(t => previous.get(t.id) !== t);
+          if (changed.length && !persist()) { trades = old; throw new Error("本机空间不足，未保存本次导入"); }
+          $("#analysis-stage").value = "all";
+          const added = trades.length - old.length;
+          const read = batches.reduce((total, rows) => total + rows.length, 0);
+          message.textContent = `已读取仓位历史 ${read} 行，新增 ${added} 条，更新 ${changed.length - added} 条。${read && !changed.length ? "本机已有相同或更新的仓位记录。" : ""}`;
+          showHistory("position");
+          if (cloudUser) await syncExecutions();
+        } catch (err) { message.textContent = "导入失败：" + err.message; }
+      }
+      async function readImportTables(files) {
+        const account = cloudUser?.id;
+        const tables = await Promise.all(files.map(async file => readOkxTable(await file.text())));
+        if (cloudUser?.id !== account) throw new Error("账户已切换，请重新选择文件");
+        return tables;
+      }
+      $("#position-csv").addEventListener("change", async e => {
+        const files = Array.from(e.target.files || []);
+        e.target.value = "";
+        if (!files.length) return;
+        try { await importPositions(await readImportTables(files)); }
+        catch (error) { $("#position-import-status").textContent = "导入失败：" + error.message; }
+      });
+      async function importFile(e) {
         const file = e.target.files?.[0];
         if (!file) return;
+        const fromOrders = e.target.id === "order-import-file";
+        const status = $("#order-import-status");
         try {
+          if (/\.csv$/i.test(file.name)) {
+            const [table] = await readImportTables([file]);
+            if (table.headers.includes("Position Create Time")) {
+              setTab("history-view");
+              await importPositions([table]);
+              return;
+            }
+            const batch = parseOrderTable(table);
+            const saved = localStorage.getItem(ORDER_HISTORY_KEY);
+            const previous = saved ? validateOrderHistory(JSON.parse(saved)) : null;
+            const { data, added, updated } = mergeOrderCsv(previous, batch);
+            if (added || updated) importOrderHistory(data);
+            const kind = batch.isFill ? "成交" : "委托";
+            status.textContent = `已读取${kind} ${batch.records.length} 行，新增 ${added} 条，更新 ${updated} 条。`;
+            setTab("orders-view");
+            return;
+          }
           const data = JSON.parse((await file.text()).replace(/^\uFEFF/, ""));
-          if (data?.schema === ORDER_HISTORY_KEY) {
+          if (fromOrders || data?.schema === ORDER_HISTORY_KEY) {
             importOrderHistory(data);
-            setTab("history-view");
+            status.textContent = `已导入委托成交 JSON，共 ${data.orders.length} 条委托。`;
+            setTab("orders-view");
             return;
           }
           const incoming = Array.isArray(data) ? data : data.trades;
@@ -1704,11 +1883,14 @@ export default function useJournal() {
             alert(`已导入到当前浏览器：新增 ${fresh.length} 条记录，补齐 ${missingActions.length} 条操作流水。登录 CloudBase 后请再次导入同一备份以同步到云端。`);
           }
         } catch (err) {
-          alert(`导入失败：${err.message}`);
+          if (fromOrders) status.textContent = "导入失败：" + err.message;
+          else alert("导入失败：" + err.message);
         } finally {
           e.target.value = "";
         }
-      });
+      }
+      $("#import-file").addEventListener("change", importFile);
+      $("#order-import-file").addEventListener("change", importFile);
       $("#clear-journal").addEventListener("click", async () => {
         if (!cloudUser) {
           alert("请先登录云端账号，再清空浏览器和云端复盘记录。");
@@ -1767,7 +1949,6 @@ export default function useJournal() {
         $("#record-type-filter").value = "all";
         $("#analysis-stage").value = "all";
         render();
-        setTab("history-view");
         syncExecutions();
       });
       mergeSavedOrders();
