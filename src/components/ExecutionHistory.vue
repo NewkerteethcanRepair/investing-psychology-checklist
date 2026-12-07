@@ -2,15 +2,26 @@
   <section id="execution-history">
     <div class="history-head">
       <h2>OKX 仓位与最终盈亏</h2>
-      <label class="secondary position-import">导入 OKX 仓位 CSV <input
-        id="position-csv"
-        type="file"
-        accept=".csv,text/csv"
-        multiple
-      ></label>
+      <div class="filters">
+        <label class="secondary position-import">导入 OKX 仓位 CSV <input
+          id="position-csv"
+          type="file"
+          accept=".csv,text/csv"
+          multiple
+        ></label>
+        <label class="secondary position-import">导入 OKX 明细 <input
+          id="order-import-file"
+          type="file"
+          accept=".csv,text/csv,.json,application/json"
+        ></label>
+      </div>
     </div>
     <p
       id="position-import-status"
+      role="status"
+    />
+    <p
+      id="order-import-status"
       role="status"
     />
     <div class="analysis-filters">

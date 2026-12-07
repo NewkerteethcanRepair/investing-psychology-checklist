@@ -18,12 +18,6 @@
       查看同日期的 OKX 执行记录
     </el-button>
     <p
-      v-if="message"
-      role="alert"
-    >
-      {{ message }}
-    </p>
-    <p
       id="order-import-status"
       role="status"
     />
@@ -118,16 +112,15 @@
   </section>
 </template>
 <script>
-import { ORDER_HISTORY_KEY as KEY, ORDER_HISTORY_EVENT, validateOrderHistory as validate } from '../composables/orderHistory.mjs';
+import { ORDER_HISTORY_EVENT } from '../composables/orderHistory.mjs';
 import { filterOrderHistory, sideName } from '../composables/orderHistoryAnalysis.mjs';
 import OrderSummary from './OrderSummary.vue';
 import TradeDateFilter from './TradeDateFilter.vue';
-const JOURNAL_KEY = 'investing-psychology-journal-v2';
 const emptyHistory = () => ({ orders: [], unmatchedFills: [], period: '' });
 export default {
   components: { OrderSummary, TradeDateFilter },
   data() {
-    return { history: emptyHistory(), message: '', query: '', status: '', from: '', to: '' };
+    return { history: emptyHistory(), query: '', status: '', from: '', to: '' };
   },
   computed: {
     statuses() { return [...new Set(this.history.orders.map(o => o.Status).filter(Boolean))]; },
@@ -143,46 +136,20 @@ export default {
     },
   },
   mounted() {
-    this.load();
     window.addEventListener(ORDER_HISTORY_EVENT, this.receiveImport);
-    window.addEventListener('storage', this.storageChanged);
-    window.addEventListener('journal-updated', this.load);
   },
   beforeUnmount() {
     window.removeEventListener(ORDER_HISTORY_EVENT, this.receiveImport);
-    window.removeEventListener('storage', this.storageChanged);
-    window.removeEventListener('journal-updated', this.load);
   },
   methods: {
     sideName,
-    load() {
-      try {
-        const raw = localStorage.getItem(KEY);
-        if (raw) this.history = validate(JSON.parse(raw));
-        else {
-          const trades = JSON.parse(localStorage.getItem(JOURNAL_KEY) || '[]');
-          const groups = trades.map(t => t.psychology?.orderExecution).filter(Boolean);
-          const orders = new Map(groups.flatMap(g => g.orders || []).map(o => [o['Order ID'], o]));
-          const fills = new Map(groups.flatMap(g => g.unmatchedFills || []).map(f => [[f.Symbol, f['Order ID'], f['Trade ID']].join(':'), f]));
-          this.history = { orders: [...orders.values()], unmatchedFills: [...fills.values()], period: groups[0]?.period || '' };
-        }
-        this.message = '';
-      } catch {
-        this.history = emptyHistory();
-        this.message = '本机数据读取失败，请重新导入文件。';
-      }
-    },
-    storageChanged(event) {
-      if (!event.key || event.key === KEY || event.key === JOURNAL_KEY) this.load();
-    },
     amount(value) {
       if (value == null || String(value).trim() === '' || !Number.isFinite(Number(value))) return '—';
       return Number(value).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     },
     receiveImport(event) {
-      this.history = event.detail;
+      this.history = event.detail || emptyHistory();
       this.query = ''; this.status = '';
-      this.message = '';
     },
     statusName(s) { return ({ COMPLETE: '已完全成交', CANCELED: '已撤销', CANCELLED: '已撤销', PARTIALLY_FILLED: '部分成交' })[s] || s; },
   },

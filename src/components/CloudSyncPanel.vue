@@ -9,7 +9,7 @@
         id="cloud-status"
         aria-live="polite"
       >
-        尚未登录。登录后，交易和后续流水会同步到云端。
+        登录后可读取和保存云端记录。
       </p>
     </div>
     <div
@@ -36,7 +36,7 @@
         class="primary"
         type="button"
       >
-        登录并同步
+        登录 CloudBase
       </button><button
         id="cloud-register"
         class="secondary"
@@ -50,12 +50,6 @@
       class="cloud-actions hidden"
     >
       <button
-        id="cloud-import-local"
-        class="secondary"
-        type="button"
-      >
-        导入本机记录到云端
-      </button><button
         id="cloud-logout"
         class="secondary"
         type="button"

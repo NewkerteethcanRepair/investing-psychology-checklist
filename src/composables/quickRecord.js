@@ -1,3 +1,4 @@
+import { confirmCancel, confirmSave } from './journalDialogs';
 import { positionFields, positionCheckText, readPositionCheck, updatePositionFields, fillPositionCheck } from './positionCheck.mjs';
 
 const entryChecks = [
@@ -160,8 +161,9 @@ export function mountQuickRecord(host, { getTrades, id, today, stamp, save }) {
       update(form);
       if (e.target.name === 'decision') form.querySelector('[data-checks]').open = form.elements.decision.value === 'planned';
     });
-    form.addEventListener('submit', e => {
+    form.addEventListener('submit', async e => {
       e.preventDefault();
+      if (form.dataset.saving) return;
       const editing = form === edit;
       const old = editing ? getTrades().find(t => t.id === editId) : null;
       const statusText = editing ? edit.querySelector('[data-feedback]') : feedback;
@@ -212,7 +214,13 @@ export function mountQuickRecord(host, { getTrades, id, today, stamp, save }) {
       } else if (status !== 'open' && oldQuick?.decision === 'open' && initial && !following.length) {
         delete trade.psychology.openingCheck;
       }
-      if (!save(trade, old, delta)) { statusText.textContent = '保存失败，请重试。'; return; }
+      form.dataset.saving = 'true';
+      try {
+        if (!(await confirmSave(form))) return;
+        if (!(await save(trade, old, delta))) { statusText.textContent = '保存失败，请重试。'; return; }
+      } finally {
+        delete form.dataset.saving;
+      }
       if (editing) dialog.close();
       else { create.reset(); create.elements.asset.value = asset; create.querySelector('[data-terms]').open = false; create.querySelector('[data-checks]').open = true; update(create); }
       lastId = trade.id;
@@ -223,7 +231,14 @@ export function mountQuickRecord(host, { getTrades, id, today, stamp, save }) {
   }
   create.elements.asset.addEventListener('input', () => clearChecks(create));
   lastButton.onclick = () => openEdit(getTrades().find(t => t.id === lastId));
-  dialog.querySelector('[data-cancel]').onclick = () => dialog.close();
+  function confirmDialogClose(target) {
+    return async event => {
+      event?.preventDefault();
+      if (!target.querySelector('form').dataset.saving && await confirmCancel(target)) target.close();
+    };
+  }
+  dialog.querySelector('[data-cancel]').onclick = confirmDialogClose(dialog);
+  dialog.addEventListener('cancel', confirmDialogClose(dialog));
   const holdingForm = positionDialog.querySelector('form');
   let positionTarget = null;
   function openPositionCheck(t, entryAction = null) {
@@ -246,9 +261,11 @@ export function mountQuickRecord(host, { getTrades, id, today, stamp, save }) {
     positionDialog.showModal();
   }
   holdingForm.addEventListener('change', () => updatePositionFields(holdingForm));
-  positionDialog.querySelector('[data-back]').onclick = () => positionDialog.close();
-  holdingForm.addEventListener('submit', e => {
+  positionDialog.querySelector('[data-back]').onclick = confirmDialogClose(positionDialog);
+  positionDialog.addEventListener('cancel', confirmDialogClose(positionDialog));
+  holdingForm.addEventListener('submit', async e => {
     e.preventDefault();
+    if (holdingForm.dataset.saving) return;
     const t = getTrades().find(trade => trade.id === positionTarget?.id);
     const status = holdingForm.querySelector('[data-feedback]');
     if (!t || t.status !== positionTarget.status || t.updatedAt !== positionTarget.updatedAt) {
@@ -268,9 +285,15 @@ export function mountQuickRecord(host, { getTrades, id, today, stamp, save }) {
       next.status = 'open';
     }
     next.updatedAt = at;
-    if (!save(next, t, {added: action})) {
-      status.textContent = '保存失败，可以重试。';
-      return;
+    holdingForm.dataset.saving = 'true';
+    try {
+      if (!(await confirmSave(holdingForm))) return;
+      if (!(await save(next, t, {added: action}))) {
+        status.textContent = '保存失败，可以重试。';
+        return;
+      }
+    } finally {
+      delete holdingForm.dataset.saving;
     }
     positionDialog.close();
     const message = t.asset + (holding ? ' · 持仓检查已记录' : ' · 已登记进场');

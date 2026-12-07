@@ -9,8 +9,15 @@ export function validateOrderHistory(data) {
   }
   return data;
 }
-export function importOrderHistory(data) {
-  validateOrderHistory(data);
-  localStorage.setItem(ORDER_HISTORY_KEY, JSON.stringify(data));
+export function publishOrderHistory(data) {
   window.dispatchEvent(new CustomEvent(ORDER_HISTORY_EVENT, { detail: data }));
+}
+
+export function orderHistoryFromTrades(trades) {
+  const groups = trades.map(trade => trade.psychology?.orderExecution).filter(Boolean);
+  if (!groups.length) return null;
+  const orders = new Map(groups.flatMap(group => group.orders || []).map(order => [order['Order ID'], order]));
+  const fills = new Map(groups.flatMap(group => group.unmatchedFills || []).map(fill =>
+    [JSON.stringify([fill.Symbol, fill['Order ID'], fill['Trade ID']]), fill]));
+  return { schema: ORDER_HISTORY_KEY, orders: [...orders.values()], unmatchedFills: [...fills.values()], period: groups[0].period || '' };
 }

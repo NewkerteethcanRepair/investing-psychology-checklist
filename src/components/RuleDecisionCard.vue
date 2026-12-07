@@ -20,7 +20,7 @@
     >
       <summary>创建固定规则 / 新版本</summary>
       <p class="psych-intro">
-        保存会新增一个不可覆盖的版本；没有预设有效阈值，请填写自己的规则。未用于记录的模板仅保存在本机，使用后随该记录同步和备份。
+        保存会新增一个不可覆盖的版本；没有预设有效阈值，请填写自己的规则。保存后的模板保存在当前 CloudBase 账号。
       </p>
       <div class="form-grid">
         <label class="field"><span>规则名称</span><input

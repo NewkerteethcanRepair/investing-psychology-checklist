@@ -1,14 +1,12 @@
+import { confirmSave } from "./journalDialogs";
 import { DECISIONS, INTERVENTIONS, analyzeOpportunities, opportunityResult } from "./opportunityAnalysis.mjs";
 const VALIDATION = { untested: "尚未验证", exploratory: "仅探索 / 历史观察", forward: "自述已做前向检验" };
-const KEY = "investing-rule-templates-v1";
 const fields = ["Name", "Version", "Setup", "Entry", "Exit", "Risk", "Protocol", "Validation"];
 
-export function initDecisionCards({ $, esc, id, stamp, getTrades }) {
-  let local = [];
-  try { local = JSON.parse(localStorage.getItem(KEY) || "[]"); if (!Array.isArray(local)) local = []; } catch { /* Preserve the journal if a template cache is invalid. */ }
+export function initDecisionCards({ $, esc, id, stamp, getTrades, getTemplates, saveTemplate }) {
   const f = $("#trade-form"), field = name => f.elements.namedItem(name);
   function templates() {
-    const all = [...local, ...getTrades().map(t => t.psychology?.decisionCard?.template).filter(Boolean)];
+    const all = [...getTemplates(), ...getTrades().map(t => t.psychology?.decisionCard?.template).filter(Boolean)];
     return [...new Map(all.filter(t => t?.id).map(t => [t.id, t])).values()];
   }
   function preview() {
@@ -21,14 +19,22 @@ export function initDecisionCards({ $, esc, id, stamp, getTrades }) {
     field("ruleTemplate").value = selected;
     preview();
   }
-  $("#save-rule-template").addEventListener("click", () => {
+  $("#save-rule-template").addEventListener("click", async event => {
     const template = Object.fromEntries(fields.map(k => [k.toLowerCase(), field("template" + k).value.trim()]));
     if (Object.values(template).some(v => !v)) { $("#template-status").textContent = "请填全名称、版本、场景、入场、退出、风险边界与测量方法。"; return; }
     if (templates().some(t => t.name === template.name && t.version === template.version)) { $("#template-status").textContent = "这个名称与版本已存在，请使用新的版本号，旧版本保持不变。"; return; }
     template.id = id(); template.createdAt = stamp();
-    const next = [...local, template];
-    try { localStorage.setItem(KEY, JSON.stringify(next)); local = next; }
-    catch { $("#template-status").textContent = "存储失败，规则版本尚未保存。"; return; }
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      if (!(await confirmSave(f))) return;
+      await saveTemplate(template);
+    } catch (error) {
+      $("#template-status").textContent = error.message;
+      return;
+    } finally {
+      button.disabled = false;
+    }
     refresh(); field("ruleTemplate").value = template.id; preview();
     $("#template-status").textContent = "已新增固定版本。以后修改请保存为另一版本。";
   });

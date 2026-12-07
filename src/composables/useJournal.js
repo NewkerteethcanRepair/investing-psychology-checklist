@@ -1,14 +1,16 @@
 import { mountQuickRecord, quickMotiveLabel } from "./quickRecord";
 import { mountDecisionCheck, decisionReviewMarkup, processSummaryMarkup, reviewReconciliationMarkup } from "./decisionCheck";
+import { biasFieldsMarkup, readBiasTags } from "./reviewBiases";
+import { canAttachPositionReview, changesPosition, groupPositionReviews, listParentTrades, parentTradeId } from "./positionReviews.mjs";
 import { readExpectedDollars } from "./reconciliationReturns.mjs";
 import { exitAdjustmentsMarkup } from "./exitAdjustments";
-import { confirmDeletion } from "./journalDialogs";
+import { confirmCancel, confirmDeletion, confirmSave } from "./journalDialogs";
 import { parsePositionTable, mergePositionCsv } from "./okxPositions.mjs";
 import { readOkxTable } from "./okxCsv.mjs";
 import { parseOrderTable, mergeOrderCsv } from "./okxOrderCsv.mjs";
 import { positionCheckText, positionFields, readPositionCheck, fillPositionCheck, updatePositionFields, positionGuidance } from "./positionCheck.mjs";
-import { buildOrderExecutions, mergeOrderExecutions } from "./orderExecutions.mjs";
-import { ORDER_HISTORY_EVENT, ORDER_HISTORY_KEY, validateOrderHistory, importOrderHistory } from "./orderHistory.mjs";
+import { buildOrderExecutions, executionId, mergeOrderExecutions } from "./orderExecutions.mjs";
+import { ORDER_HISTORY_KEY, validateOrderHistory, orderHistoryFromTrades } from "./orderHistory.mjs";
 import { journalDates, recentDateRange } from "./journalDates";
 import { onMounted, watch } from "vue";
 import { initDecisionCards } from "./decisionCards.mjs";
@@ -16,8 +18,6 @@ import { analyzeTrades, BASES, DISCIPLINES, basisOf, disciplineOf, tradeResult }
 
 export default function useJournal(backfillEditor, adjustmentEditor) {
   onMounted(() => {
-      const STORE = "investing-psychology-journal-v2";
-      const LEGACY = "investing-psychology-trade-plan-v1";
       const $ = (s, root = document) => root.querySelector(s);
       const $$ = (s, root = document) => [...root.querySelectorAll(s)];
       const today = () => {
@@ -30,36 +30,14 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
         globalThis.crypto?.randomUUID?.() ||
         `trade-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
       const stamp = () => new Date().toISOString();
-      let trades = load();
-      let localSnapshot = structuredClone(trades);
+      let trades = [];
+      let orderHistory = null;
+      let ruleTemplates = [];
       let editingId = null;
       let cloudKnownIds = new Set();
-      let syncingExecutions = false;
-      let executionSyncPending = false;
-      function mergeSavedOrders() {
-        try {
-          const raw = localStorage.getItem(ORDER_HISTORY_KEY);
-          if (raw) trades = mergeOrderExecutions(trades, buildOrderExecutions(validateOrderHistory(JSON.parse(raw))));
-        } catch (error) { cloudMessage("委托整理失败：" + error.message); }
-      }
-      async function syncExecutions() {
-        if (!cloudUser) return;
-        if (syncingExecutions) { executionSyncPending = true; return; }
-        syncingExecutions = true;
-        try {
-          for (const trade of trades.filter(t => t.psychology?.orderExecution || t.psychology?.positionHistory)) {
-            await cloudWriteTrade(trade, !cloudKnownIds.has(trade.id));
-            cloudKnownIds.add(trade.id);
-          }
-          cloudMessage("OKX 执行记录已同步到云端。");
-        } catch (error) { cloudReport(error); }
-        finally {
-          syncingExecutions = false;
-          if (executionSyncPending) { executionSyncPending = false; syncExecutions(); }
-        }
-      }
+      let cloudReady = false;
+      let writingCloud = false;
 
-      const CLOUD_ENV = "disciplinary-rabbit-d0bm123b1750";
       const CLOUD_KEY =
         "eyJhbGciOiJSUzI1NiIsImtpZCI6ImY4Y2ZjNDAyLTZiYjgtNDA3ZC1iYWRjLTkyZDRkMTg3NDUyMSJ9.eyJpc3MiOiJodHRwczovL2Rpc2NpcGxpbmFyeS1yYWJiaXQtZDBibTEyM2IxNzUwLmFwLXNoYW5naGFpLnRjYi1hcGkudGVuY2VudGNsb3VkYXBpLmNvbSIsInN1YiI6ImFub24iLCJhdWQiOiJkaXNjaXBsaW5hcnktcmFiYml0LWQwYm0xMjNiMTc1MCIsImV4cCI6NDA5ODIyMjg1MSwiaWF0IjoxNzk0NTM5NjUxLCJub25jZSI6IlNiM3NnUEdTUVZxRDZHUWJaNlNEdWciLCJhdF9oYXNoIjoiU2Izc2dQR1NRVnFENkdRYlo2U0R1ZyIsIm5hbWUiOiJBbm9ueW1vdXMiLCJzY29wZSI6ImFub255bW91cyIsInByb2plY3RfaWQiOiJkaXNjaXBsaW5hcnktcmFiYml0LWQwYm0xMjNiMTc1MCIsIm1ldGEiOnsicGxhdGZvcm0iOiJQdWJsaXNoYWJsZUtleSJ9LCJyb2xlIjoiYW5vbiIsImlzX2Fub255bW91cyI6dHJ1ZSwiYXBwX21ldGFkYXRhIjp7InByb3ZpZGVyIjoiYW5vbnltb3VzIiwicHJvdmlkZXJzIjpbImFub255bW91cyJdfSwidXNlcl9tZXRhZGF0YSI6eyJuYW1lIjoiQW5vbnltb3VzIn0sInVzZXJfdHlwZSI6IiIsImNsaWVudF90eXBlIjoiY2xpZW50X3VzZXIiLCJpc19zeXN0ZW1fYWRtaW4iOmZhbHNlfQ.c75M8ekxTrsv-lAH3Q6jKK5g3gddFbJLpfa3k-x4QuaByKxhgpRArtC16I_I8CSbL5L6YkPHO-n5fW3gTgxdfCiU1brgEnziVXcq9vwIIPcWRrYk47sbX9wVpv5wNaZBrr7vpN21jXHrd3nib0TYZwyiQsLQ9Pi5dhUbFa4Pjb1JlnD9io8NLfkuLfMeWvCE7as_CpWcY8Ks5LH9xna8obP5A5QMXWSlkcBF1609PWimJi_ChvFerEFFPt3sCWGeFpiIGmGcSeuX0aJVCNaGRIJaPHrFUbJbCnStWLoEEbIgAR-ogNzu0ke6b-i2yo7iu9whLqoDA4wtZcacMxxTaw";
       const CLOUD_AUTH_API =
@@ -70,42 +48,64 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
       ];
       const CLOUD_SESSION_KEY = "investing-psychology-cloud-session-v1";
       let cloudSession = null;
-      try {
-        cloudSession = JSON.parse(
-          localStorage.getItem(CLOUD_SESSION_KEY) || "null",
-        );
-      } catch {}
+      let refreshSession = null;
       let cloudUser = null;
       let pendingVerification = null;
       function cloudMessage(message) {
         $("#cloud-status").textContent = message;
       }
       function cloudReport(error) {
-        cloudMessage(
-          "云端同步失败：" +
-            (error?.message || error) +
-            "。本机浏览器记录仍保留。",
-        );
+        cloudMessage("云端操作失败：" + (error?.message || error));
       }
       function requireCloud(result) {
         if (result?.error) throw result.error;
         return result?.data;
       }
+      function readCloudSession() {
+        try {
+          const saved = JSON.parse(localStorage.getItem(CLOUD_SESSION_KEY));
+          if (typeof saved?.access_token === "string" && typeof saved.user?.id === "string" && saved.user.id) return saved;
+        } catch {
+          // A blocked or invalid session entry should not prevent sign-in.
+        }
+        return null;
+      }
       function saveCloudSession(tokens, user) {
         cloudSession = {
           access_token: tokens.access_token,
-          refresh_token: tokens.refresh_token,
+          refresh_token: tokens.refresh_token || cloudSession?.refresh_token,
           expires_at: Date.now() + Number(tokens.expires_in || 7200) * 1000,
           user,
         };
         cloudUser = user;
-        localStorage.setItem(CLOUD_SESSION_KEY, JSON.stringify(cloudSession));
+        try {
+          localStorage.setItem(CLOUD_SESSION_KEY, JSON.stringify(cloudSession));
+        } catch {
+          // The current page can still use the session if persistence is blocked.
+        }
         return cloudSession;
       }
       function clearCloudSession() {
         cloudSession = null;
         cloudUser = null;
-        localStorage.removeItem(CLOUD_SESSION_KEY);
+        try {
+          localStorage.removeItem(CLOUD_SESSION_KEY);
+        } catch {
+          // The current page is signed out even when browser storage is blocked.
+        }
+        cloudReady = false;
+        trades = [];
+        orderHistory = null;
+        ruleTemplates = [];
+        cloudKnownIds.clear();
+        resetForm();
+        decisionCheck.reset();
+        render();
+        $("#cloud-user-controls").classList.add("hidden");
+        $("#cloud-login-controls").classList.remove("hidden");
+        $("#clear-journal").classList.add("hidden");
+        $("#order-import-status").textContent = "";
+        $("#position-import-status").textContent = "";
       }
       async function cloudFetch(
         base,
@@ -114,7 +114,8 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
       ) {
         const token = anonymous
           ? CLOUD_KEY
-          : (await cloudAccessToken()) || CLOUD_KEY;
+          : await cloudAccessToken();
+        if (!token) throw new Error("请先登录 CloudBase。");
         // Anonymous auth endpoints use CloudBase's public HTTP API shape and
         // should not send apikey/Authorization headers (which trigger CORS preflight).
         const headers = anonymous
@@ -130,6 +131,7 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
         try {
           response = await fetch(base + path, {
             method,
+            cache: "no-store",
             headers,
             body: body === undefined ? undefined : JSON.stringify(body),
           });
@@ -154,7 +156,9 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
             data?.message ||
             data?.error ||
             "HTTP " + response.status;
-          throw new Error("HTTP " + response.status + ": " + detail);
+          const error = new Error("HTTP " + response.status + ": " + detail);
+          error.status = response.status;
+          throw error;
         }
         return data;
       }
@@ -166,21 +170,32 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
           clearCloudSession();
           return null;
         }
-        try {
-          const refreshed = await cloudFetch(CLOUD_AUTH_API, "/auth/v1/token", {
-            method: "POST",
-            body: {
-              grant_type: "refresh_token",
-              refresh_token: cloudSession.refresh_token,
-            },
-            anonymous: true,
-          });
-          saveCloudSession(refreshed, cloudSession.user);
-          return cloudSession.access_token;
-        } catch (error) {
-          clearCloudSession();
-          throw new Error("登录已过期，请重新登录。" + (error?.message || ""));
-        }
+        if (refreshSession) return refreshSession;
+        const session = cloudSession;
+        refreshSession = (async () => {
+          try {
+            const refreshed = await cloudFetch(CLOUD_AUTH_API, "/auth/v1/token", {
+              method: "POST",
+              body: {
+                grant_type: "refresh_token",
+                refresh_token: session.refresh_token,
+              },
+              anonymous: true,
+            });
+            if (cloudSession !== session) throw new Error("登录状态已改变。");
+            saveCloudSession(refreshed, session.user);
+            return cloudSession.access_token;
+          } catch (error) {
+            if (cloudSession === session && [400, 401, 403].includes(error.status)) {
+              clearCloudSession();
+              throw new Error("登录已过期，请重新登录。");
+            }
+            throw error;
+          } finally {
+            refreshSession = null;
+          }
+        })();
+        return refreshSession;
       }
       async function authResult(fn) {
         try {
@@ -209,15 +224,6 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
         };
       }
       const cloudAuth = {
-        getSession: () =>
-          authResult(async () => {
-            const token = await cloudAccessToken();
-            return {
-              session: token
-                ? { user: cloudSession.user, access_token: token }
-                : null,
-            };
-          }),
         signInWithPassword: (credentials) =>
           authResult(async () => {
             const login = credentials.username || credentials.email;
@@ -385,6 +391,7 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
         };
       }
       async function cloudLoad() {
+        const account = cloudUser?.id;
         const [tr, ar] = await Promise.all([
           cloudDb
             .from("trade_records")
@@ -397,10 +404,16 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
         ]);
         const records = requireCloud(tr) || [],
           actions = requireCloud(ar) || [];
+        if (!account || cloudUser?.id !== account) throw new Error("账号已切换，请重新登录。");
         cloudKnownIds = new Set(records.map(r => r.id));
-        trades = records.map((r) => fromCloudTrade(r, actions));
-        mergeSavedOrders();
-        persist();
+        trades = records.filter(r => !r.psychology?.journalMetadata)
+          .map(r => fromCloudTrade(r, actions));
+        const metadata = kind => records.find(r => r.id === metadataId(kind))?.psychology.journalMetadata?.value;
+        const rawOrders = metadata("okx-orders");
+        orderHistory = rawOrders ? validateOrderHistory(rawOrders) : orderHistoryFromTrades(trades);
+        const templates = metadata("rule-templates");
+        ruleTemplates = Array.isArray(templates) ? templates : [];
+        cloudReady = true;
         render();
         cloudMessage(
           `已连接云端：${
@@ -409,17 +422,17 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
         );
         $("#cloud-login-controls").classList.add("hidden");
         $("#cloud-user-controls").classList.remove("hidden");
+        $("#clear-journal").classList.remove("hidden");
       }
       async function cloudWriteTrade(t, isNew = false) {
-        if (!cloudUser) return;
         const q = cloudDb.from("trade_records");
         const result = isNew
           ? await q.insert(cloudTradeRow(t))
           : await q.update(cloudTradeRow(t)).eq("id", t.id);
         requireCloud(result);
+        cloudKnownIds.add(t.id);
       }
       async function cloudWriteAction(t, a) {
-        if (!cloudUser) return;
         requireCloud(
           await cloudDb.from("trade_actions").insert({
             id: a.id,
@@ -430,15 +443,8 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
             occurred_at: a.at,
           }),
         );
-        requireCloud(
-          await cloudDb
-            .from("trade_records")
-            .update({ status: t.status, psychology: t.psychology || {}, updated_at: t.updatedAt })
-            .eq("id", t.id),
-        );
       }
-      async function cloudUpdateAction(t, a) {
-        if (!cloudUser) return;
+      async function cloudUpdateAction(a) {
         requireCloud(
           await cloudDb.from("trade_actions").update({
             action_type: a.type,
@@ -447,18 +453,56 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
             occurred_at: a.at,
           }).eq("id", a.id),
         );
-        requireCloud(
-          await cloudDb.from("trade_records")
-            .update({ status: t.status, psychology: t.psychology || {}, updated_at: t.updatedAt })
-            .eq("id", t.id),
-        );
+      }
+      function metadataId(kind) {
+        return executionId(JSON.stringify(["journal-metadata", kind, cloudUser.id]));
+      }
+      async function writeMetadata(kind, value) {
+        const id = metadataId(kind);
+        await cloudWriteTrade({
+          id, date: today(), asset: kind, maxRisk: null, status: "planned",
+          psychology: {journalMetadata: {kind, value}},
+        }, !cloudKnownIds.has(id));
+      }
+      async function runCloudWrite(task) {
+        if (!cloudReady || !cloudUser) throw new Error("请先登录并读取云端记录。");
+        if (writingCloud) throw new Error("另一项云端操作正在进行，请稍后重试。");
+        writingCloud = true;
+        try {
+          return await task();
+        } finally {
+          writingCloud = false;
+        }
       }
       async function cloudStart(user) {
+        if (!user?.id) throw new Error("登录没有返回账号标识。");
         cloudUser = user;
-        await cloudLoad();
-        await syncExecutions();
+        try {
+          await cloudLoad();
+        } catch (error) {
+          if (error.status === 401) clearCloudSession();
+          throw error;
+        }
+      }
+      async function restoreCloudSession() {
+        const saved = readCloudSession();
+        if (!saved) return;
+        const login = $("#cloud-login");
+        const register = $("#cloud-register");
+        login.disabled = register.disabled = true;
+        cloudMessage("正在恢复登录并读取云端记录…");
+        cloudSession = saved;
+        try {
+          if (await cloudAccessToken()) await cloudStart(saved.user);
+          else cloudMessage("登录已过期，请重新登录。");
+        } catch (error) {
+          cloudReport(error);
+        } finally {
+          login.disabled = register.disabled = false;
+        }
       }
       async function cloudLogin() {
+        if ($("#cloud-login").disabled || $("#cloud-register").disabled) return;
         const login = $("#cloud-user").value.trim(),
           password = $("#cloud-password").value;
         if (!login || !password) {
@@ -483,6 +527,7 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
         }
       }
       async function cloudRegister() {
+        if ($("#cloud-login").disabled || $("#cloud-register").disabled) return;
         const email = $("#cloud-user").value.trim(),
           password = $("#cloud-password").value;
         if (!email.includes("@")) {
@@ -552,100 +597,89 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
           button.disabled = false;
         }
       }
-      async function cloudImportLocal() {
-        if (!cloudUser) return;
-        const pending = localSnapshot.filter(
-          (t) => t?.id && !trades.some((c) => c.id === t.id),
-        );
-        if (!pending.length) {
-          cloudMessage("没有待导入的本机记录。");
-          return;
-        }
-        const button = $("#cloud-import-local");
-        button.disabled = true;
-        let count = 0;
+      const decisionCards = initDecisionCards({
+        $, esc, id, stamp,
+        getTrades: () => trades.filter(t => !isExecutionRecord(t)),
+        getTemplates: () => ruleTemplates,
+        async saveTemplate(template) {
+          await runCloudWrite(async () => {
+            const next = [...ruleTemplates, template];
+            await writeMetadata("rule-templates", next);
+            ruleTemplates = next;
+          });
+        },
+      });
+      async function saveQuickTrade(trade, previous, delta, refresh = render) {
         try {
-          for (const t of pending) {
-            await cloudWriteTrade(t, true);
-            for (const a of t.actions || []) await cloudWriteAction(t, a);
-            count++;
-          }
-          await cloudLoad();
-          cloudMessage(`已导入 ${count} 条本机记录到云端。`);
-        } catch (error) {
-          cloudReport(error);
-        } finally {
-          button.disabled = false;
-        }
-      }
-      async function cloudInit() {
-        if (!CLOUD_AUTH_API || !CLOUD_REST_APIS.length) {
-          cloudMessage("CloudBase 环境配置缺失。");
-          return;
-        }
-        try {
-          const result = await cloudAuth.getSession();
-          if (result?.error) throw result.error;
-          if (result?.data?.session?.user)
-            await cloudStart(result.data.session.user);
-        } catch (error) {
-          cloudReport(error);
-        }
-      }
-
-      const decisionCards = initDecisionCards({ $, esc, id, stamp, getTrades: () => trades.filter(t => !isExecutionRecord(t)) });
-      const quickWrites = new Map();
-      function saveQuickTrade(trade, previous, delta, refresh = render) {
-          const index = previous ? trades.indexOf(previous) : 0;
-          if (index < 0) return false;
-          trades.splice(index, previous ? 1 : 0, trade);
-          if (!persist()) {
-            trades.splice(index, 1, ...(previous ? [previous] : []));
-            return false;
-          }
+          await runCloudWrite(async () => {
+            const index = previous ? trades.indexOf(previous) : 0;
+            if (index < 0) throw new Error("记录已更新，请重新打开。");
+            const parent = parentTradeId(trade);
+            if (parent && (!previous || parentTradeId(previous) !== parent) &&
+              !trades.some(t => t.id === parent && canAttachPositionReview(t, trade.id))) {
+              throw new Error("这笔原交易已不可关联，请重新选择。");
+            }
+            if (parent && trades.some(t => parentTradeId(t) === trade.id)) {
+              throw new Error("这笔交易已有加减仓记录，请从卡片内补录新的操作。");
+            }
+            await cloudWriteTrade(trade, !previous && !cloudKnownIds.has(trade.id));
+            if (delta.added) await cloudWriteAction(trade, delta.added);
+            if (delta.edited) await cloudUpdateAction(delta.edited);
+            if (delta.changed) requireCloud(await cloudDb.from("trade_actions").update({note: encodeActionNote(delta.changed)}).eq("id", delta.changed.id));
+            if (delta.removed) requireCloud(await cloudDb.from("trade_actions").delete().eq("id", delta.removed));
+            trades.splice(index, previous ? 1 : 0, trade);
+          });
           refresh();
-          if (cloudUser) {
-            const pending = (quickWrites.get(trade.id) || Promise.resolve()).then(async () => {
-              await cloudWriteTrade(trade, !previous);
-              if (delta.added) await cloudWriteAction(trade, delta.added);
-              if (delta.changed) requireCloud(await cloudDb.from("trade_actions").update({note: encodeActionNote(delta.changed)}).eq("id", delta.changed.id));
-              if (delta.removed) requireCloud(await cloudDb.from("trade_actions").delete().eq("id", delta.removed));
-            });
-            quickWrites.set(trade.id, pending);
-            pending.catch(cloudReport).finally(() => { if (quickWrites.get(trade.id) === pending) quickWrites.delete(trade.id); });
-          }
           return true;
+        } catch (error) {
+          cloudReport(error);
+          alert(error.message);
+          return false;
+        }
       }
       const quickRecord = mountQuickRecord($("#quick-record"), {getTrades: () => trades, id, today, stamp, save: saveQuickTrade});
-      const decisionCheck = mountDecisionCheck($("#decision-check"), {getTrades: () => trades, id, today, stamp, save: saveQuickTrade});
+      const decisionCheck = mountDecisionCheck($("#decision-check"), {getTrades: () => trades, tradeLabel, esc, id, today, stamp, save: saveQuickTrade});
       for (const buttonId of ["open-decision-backfill", "create-decision-backfill"]) {
         $("#" + buttonId).addEventListener("click", () => openBackfill());
       }
-      function openBackfill(trade) {
+      function tradeLabel(trade) {
+        const source = isExecutionRecord(trade) ? "OKX 导入" : "决策复盘";
+        const time = trade.psychology?.stage === "after" && !isExecutionRecord(trade)
+          ? trade.date
+          : formatTime(trade.psychology?.recordedAt || trade.createdAt || trade.date);
+        return [trade.asset, trade.direction, time, source].filter(Boolean).join(" · ");
+      }
+      function openBackfill(trade, parent, action) {
         const account = cloudUser?.id;
-        backfillEditor.value.open(trade, fields => {
+        const options = listParentTrades(trades, trade?.id).map(t => ({id: t.id, asset: t.asset, label: tradeLabel(t)}));
+        backfillEditor.value.open(trade, async fields => {
           if (cloudUser?.id !== account) return "账户已切换，请重新打开补录。";
           const current = trade ? trades.find(t => t.id === trade.id) : null;
           if (trade && !current) return "找不到这条补录记录。";
           if (!fields.date || fields.date > today()) return "请选择今天或更早的日期。";
-          return saveDecisionReview(fields, current, true) ? "" : "保存失败，请重试。";
-        });
+          if (changesPosition(fields.action)) {
+            const selected = trades.find(t => t.id === fields.parentTradeId && canAttachPositionReview(t, current?.id));
+            if (!selected) return "请选择有效的原交易。";
+            fields.asset = selected.asset;
+          }
+          return await saveDecisionReview(fields, current, true) ? "" : "保存失败，请重试。";
+        }, { options, parent, action });
       }
       function openAdjustments(trade) {
         const account = cloudUser?.id;
-        adjustmentEditor.value.open(trade.psychology.exitAdjustments, adjustments => {
+        adjustmentEditor.value.open(trade.psychology.exitAdjustments, async adjustments => {
           if (cloudUser?.id !== account) return "账户已切换，请重新打开这条决策。";
           const current = trades.find(t => t.id === trade.id);
           if (!current) return "找不到这条决策。";
           const next = structuredClone(current);
           next.psychology.exitAdjustments = adjustments;
           next.updatedAt = stamp();
-          const saved = saveQuickTrade(next, current, {}, () => {
+          const saved = await saveQuickTrade(next, current, {}, () => {
             const panel = $(`#trade-list [data-id="${CSS.escape(next.id)}"] .exit-adjustments`);
             if (panel) panel.outerHTML = exitAdjustmentsMarkup(next, esc);
             renderAnalysis();
           });
-          if (!saved) return "保存失败，请重试。";
+        if (!saved) return "保存失败，请重试。";
           quickRecord.notifySaved(next.asset + " · 调整记录已保存");
           return "";
         });
@@ -655,8 +689,8 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
         const number = Number(value);
         return Number.isFinite(number) ? number : undefined;
       }
-      function saveDecisionReview(fields, previous, isBackfill = false) {
-        const {outcome, lesson, expectedResult, expectedAmount, actualPnl, actualReturnPct, date, asset, action} = fields;
+      async function saveDecisionReview(fields, previous, isBackfill = false) {
+        const {outcome, lesson, expectedResult, expectedAmount, actualPnl, actualReturnPct, date, asset, action, biasTags} = fields;
         const review = previous?.psychology.processReview;
         const at = stamp();
         const next = previous ? structuredClone(previous) : {id: id(), createdAt: at, actions: [], maxRisk: null, psychology: {}};
@@ -671,6 +705,10 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
           next.psychology.recordedAt ||= at;
           next.psychology.opportunitySkipped = outcome === "noTrade";
           next.psychology.decisionCheck = {action};
+          if (changesPosition(action)) {
+            next.psychology.decisionCheck.parentTradeId = fields.parentTradeId;
+            next.psychology.decisionCheck.changeSize = fields.changeSize.trim();
+          }
         }
         next.psychology.processReview = {
           outcome,
@@ -679,68 +717,16 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
           actualPnl: optionalNumber(actualPnl),
           actualReturnPct: optionalNumber(actualReturnPct),
           lesson: (lesson || "").trim(),
+          biasTags: readBiasTags(biasTags),
           ...(review?.result ? {result: review.result} : {}),
           at,
         };
         next.updatedAt = at;
-        if (!saveQuickTrade(next, previous, {})) return false;
+        if (!(await saveQuickTrade(next, previous, {}))) return false;
         quickRecord.notifySaved(next.asset + (isBackfill ? " · 补录已保存" : " · 决策复盘已保存"));
         return true;
       }
 
-      function load() {
-        try {
-          const current = JSON.parse(localStorage.getItem(STORE) || "null");
-          if (Array.isArray(current)) return current;
-          const old = JSON.parse(localStorage.getItem(LEGACY) || "null");
-          if (
-            old &&
-            Object.values(old).some((v) => v !== "" && v !== false && v != null)
-          ) {
-            const migrated = [
-              {
-                id: id(),
-                createdAt: stamp(),
-                date: old["trade-date"] || today(),
-                asset: old.instrument || "待补标的",
-                direction: "",
-                timeframe: "",
-                thesis: old.reason || "",
-                entry: old.entry || "",
-                invalidation: old.invalid || "",
-                size: "",
-                maxRisk: null,
-                exitPlan: old.exit || "",
-                status: "planned",
-                psychology: {
-                  anchor: !!old["anchor-check"],
-                  regret: !!old["regret-check"],
-                  evidence: !!old["evidence-check"],
-                  flatCheck: !!old["urge-check"],
-                },
-                actions: [],
-                review: old.review || "",
-                migrationNote:
-                  "从旧版单条表单迁移；请核对并补充仓位、最大风险与方向。",
-              },
-            ];
-            localStorage.setItem(STORE, JSON.stringify(migrated));
-            return migrated;
-          }
-        } catch {}
-        return [];
-      }
-      function persist() {
-        try {
-          localStorage.setItem(STORE, JSON.stringify(trades));
-          if (!cloudUser) localSnapshot = structuredClone(trades);
-          window.dispatchEvent(new Event("journal-updated"));
-          return true;
-        } catch {
-          alert("浏览器存储失败。请导出备份后清理空间，或使用其他浏览器。");
-          return false;
-        }
-      }
       function esc(value = "") {
         return String(value).replace(
           /[&<>"']/g,
@@ -919,31 +905,43 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
           (status === "all" || status === t.status) &&
           (!query || JSON.stringify(t).toLowerCase().includes(query)));
         renderSummary(records);
-        renderTradeList($("#execution-list"), records, $("#execution-sort-filter").value);
+        renderTradeList($("#execution-list"), records, $("#execution-sort-filter").value, groupPositionReviews(trades));
       }
       function renderHistory() {
         const {historyFrom: from, historyTo: to} = journalDates;
         const query = $("#search").value.trim().toLowerCase();
         const filter = $("#status-filter").value;
         const decisions = trades.filter(t => !isExecutionRecord(t));
-        const records = decisions
-          .filter(
-            (t) =>
-              matchesDate(t.date, from, to) &&
-              (filter === "all" || t.status === filter) &&
-              ($("#review-filter").value !== "pending" || needsReview(t)) &&
-              (!query || JSON.stringify(t).toLowerCase().includes(query)),
-          );
+        const relations = groupPositionReviews(trades);
+        const pendingOnly = $("#review-filter").value === "pending";
+        const matchesReview = t => matchesDate(t.date, from, to) &&
+          (!pendingOnly || needsReview(t)) &&
+          (!query || JSON.stringify(t).toLowerCase().includes(query));
+        const records = [...decisions.filter(t => !relations.parents.has(parentTradeId(t))),
+          ...trades.filter(t => isExecutionRecord(t) && relations.reviewsByParent.has(t.id))]
+          .filter(t => (filter === "all" || t.status === filter) &&
+            (matchesReview(t) || relations.reviewsByParent.get(t.id)?.some(matchesReview)));
         $("#history-count").textContent = decisions.length;
-        renderTradeList($("#trade-list"), records, $("#sort-filter").value);
+        renderTradeList($("#trade-list"), records, $("#sort-filter").value, relations);
       }
       function render() {
         quickRecord.refreshAssets();
+        decisionCheck.refreshParents();
         renderHistory();
         renderExecutions();
         renderAnalysis();
       }
-      function renderTradeList(list, records, sortOrder) {
+      function positionReviewMarkup(trade, relations) {
+        const reviews = [...(relations.reviewsByParent.get(trade.id) || [])]
+          .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.createdAt || '').localeCompare(b.createdAt || ''));
+        const canAdd = canAttachPositionReview(trade);
+        if (!reviews.length && !canAdd) return "";
+        return `<section class="position-reviews" aria-label="加减仓记录">
+          ${canAdd ? '<div class="position-review-actions"><button class="secondary" type="button" data-action="record-position-change" data-change="add">记录加仓</button><button class="secondary" type="button" data-action="record-position-change" data-change="reduce">记录减仓 / 部分止盈</button></div>' : ''}
+          ${reviews.length ? `<details open><summary>加减仓记录（${reviews.length}）</summary>${reviews.map(review => decisionReviewMarkup(review, esc)).join("")}</details>` : ''}
+        </section>`;
+      }
+      function renderTradeList(list, records, sortOrder, relations) {
         records.sort((a, b) =>
           sortOrder === "newest"
             ? (b.createdAt || "").localeCompare(a.createdAt || "")
@@ -956,16 +954,18 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
         }
         list.innerHTML = records
           .map((t) => {
-            if (t.psychology?.decisionCheck) return decisionReviewMarkup(t, esc);
+            const positionReviews = positionReviewMarkup(t, relations);
+            const missingParent = changesPosition(t.psychology?.decisionCheck?.action) && !relations.parents.has(parentTradeId(t));
+            if (t.psychology?.decisionCheck) return decisionReviewMarkup(t, esc, positionReviews, missingParent);
             if (t.psychology?.positionHistory) {
               const p = t.psychology.positionHistory;
               const moneyField = n => n == null ? "未提供" : amount(n, p.currency);
               return `<article class="panel trade-card" data-id="${esc(t.id)}"><div class="trade-name"><h3>${esc(t.asset)}</h3><span class="tag">OKX 仓位 CSV</span><span>${esc(t.direction)} · ${p.closed ? "已平仓" : esc(p.type)}</span></div>
                 <p>${esc(formatTime(p.openedAt))} → ${esc(formatTime(p.updated))}</p>
                 <strong>${p.closed ? "整笔净盈亏" : "截至导出时已实现净额"} · ${moneyField(p.net)}</strong>
-                <p>平仓盈亏 ${moneyField(p.gross)} · 手续费 ${moneyField(p.fee)} · 资金费 ${moneyField(p.funding)} · 强平清算费 ${moneyField(p.liquidation)}</p></article>`;
+                <p>平仓盈亏 ${moneyField(p.gross)} · 手续费 ${moneyField(p.fee)} · 资金费 ${moneyField(p.funding)} · 强平清算费 ${moneyField(p.liquidation)}</p>${positionReviews}</article>`;
             }
-            if (t.psychology?.orderExecution) return orderExecutionMarkup(t);
+            if (t.psychology?.orderExecution) return orderExecutionMarkup(t, positionReviews);
             const executionRecord = isExecutionRecord(t);
             const result = tradeResult(t);
             const pnl = result.pnl;
@@ -1065,11 +1065,11 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
                     .join("")
                 : '<div class="empty" style="padding:17px">还没有后续操作。进场、调整、退出和复盘都可追加在这里。</div>'
             }</div>
-          </details></article>`;
+          </details>${positionReviews}</article>`;
           })
           .join("");
       }
-      function orderExecutionMarkup(t) {
+      function orderExecutionMarkup(t, positionReviews) {
         const x = t.psychology.orderExecution;
         const label = x.complete ? "已平仓" : x.startMissing ? "缺少期初开仓" : x.issue ? "数量或方向待核对" : "导出末尾未平完";
         const net = x.moneyKnown ? amount(x.gross + x.fees, x.currency) : "金额待核对";
@@ -1079,7 +1079,7 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
           <div class="trade-stats"><div><div class="metric-label">${x.complete ? "已平仓净额" : "范围内已实现净额"} · 不含资金费</div><div class="pnl ${x.gross + x.fees < 0 ? "negative" : "positive"}">${net}</div></div></div>
           <p class="privacy">已实现盈亏 ${amount(x.gross,x.currency)} · 手续费 ${amount(x.fees,x.currency)}${x.complete ? "" : " · 范围未闭合，不计入完整交易胜率；不代表当前真实持仓。"}</p>
           ${t.review ? `<p class="privacy">备注 · ${esc(t.review)}</p>` : ""}
-          <details class="trade-details"><summary>展开开仓、加减仓与平仓明细</summary><div class="timeline">${x.orders.map(o => `<div class="event"><div>${esc(o['Order Time'])}</div><div><strong>${esc(({ 'Open long':'开多', 'Close long':'平多', 'Open short':'开空', 'Close short':'平空' })[o.Side] || o.Side)}</strong><div>${esc(o['Filled Amount'])} ${esc(o['Amount Unit'])} · 均价 ${amount(o['Avg. Filled Price'],o['Price Unit'])}</div><small>订单 ${esc(o['Order ID'])}</small></div><div>盈亏 ${amount(o.PNL,o['Price Unit'])}<br>费用 ${amount(o.Fee,o['Fee Unit'])}</div></div>`).join("")}</div></details></article>`;
+          <details class="trade-details"><summary>展开开仓、加减仓与平仓明细</summary><div class="timeline">${x.orders.map(o => `<div class="event"><div>${esc(o['Order Time'])}</div><div><strong>${esc(({ 'Open long':'开多', 'Close long':'平多', 'Open short':'开空', 'Close short':'平空' })[o.Side] || o.Side)}</strong><div>${esc(o['Filled Amount'])} ${esc(o['Amount Unit'])} · 均价 ${amount(o['Avg. Filled Price'],o['Price Unit'])}</div><small>订单 ${esc(o['Order ID'])}</small></div><div>盈亏 ${amount(o.PNL,o['Price Unit'])}<br>费用 ${amount(o.Fee,o['Fee Unit'])}</div></div>`).join("")}</div></details>${positionReviews}</article>`;
       }
       function detail(label, value) {
         return `<div class="detail-cell"><strong>${label}</strong><div>${
@@ -1096,6 +1096,7 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
             <label class="field"><span>整笔最终净盈亏 *</span><input name="netPnl" type="number" step="any" required ${skippedOpportunity ? 'readonly value="0"' : `value="${result.netPnl != null ? esc(result.netPnl) : calculated.known ? esc(calculated.pnl) : ""}"`} placeholder="亏损填负数，持平请明确填 0"><small>${result.stale ? "复盘后流水或状态有变，预填的旧净额需要重新核对；确认前不计入结果分析。" : result.netPnl != null ? "已保存的最终净额" : calculated.known ? "已预填流水合计，请核对是否包含所有成本。" : "未填写不会被当作持平。"}</small></label>
             <label class="field"><span>盈亏币种 *</span><input name="currency" required pattern="[A-Za-z0-9]{2,10}" maxlength="10" value="${esc(t.psychology?.decisionCard?.currency || calculated.currency)}" placeholder="如 USDT、USD、BTC"></label>
             ${decisionCards.reviewFields(t)}
+            ${biasFieldsMarkup(result.biasTags)}
             <label class="field"><span>整笔交易实际执行情况 *</span><select name="discipline" required><option value="">结束后重新核对</option>${Object.entries(DISCIPLINES).map(([key, label]) => `<option value="${key}" ${result.discipline === key ? "selected" : ""}>${label}</option>`).join("")}</select><small>从进场、持仓到退出一起核对，和入场时的自我判断分开保存。</small></label>
             <label class="field"><span>当时的行情情况（选填）</span><input name="context" value="${esc(result.context || "")}" placeholder="例如：上涨趋势 / 震荡 / 突发消息"></label>
             <label class="field full"><span>实际偏离了哪些规则？（选填）</span><textarea name="deviation" placeholder="例如：止损往外移、提前止盈、盘中临时加仓">${esc(result.deviation || "")}</textarea></label>
@@ -1334,7 +1335,7 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
         $("#cancel-edit").classList.remove("hidden");
         $("#close-edit-modal").focus();
       }
-      $("#trade-form").addEventListener("submit", (e) => {
+      $("#trade-form").addEventListener("submit", async (e) => {
         e.preventDefault();
         const f = e.currentTarget;
         const entryStage = f.entryStage.value;
@@ -1463,54 +1464,51 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
         }).filter((item) => item.asset);
         if (!items.length) return;
         const isNew = !editingId;
-        const savedTrades = [];
-        if (editingId) {
-          const saved = trades.find((x) => x.id === editingId);
-          if (saved) {
-            if (card && previousCard?.actual !== card.actual && ["planned", "skipped"].includes(saved.status) && !saved.actions?.length) {
-              saved.status = card.actual === "skip" ? "skipped" : "planned";
-              items[0].psychology.opportunitySkipped = saved.status === "skipped";
-            }
-            Object.assign(saved, items[0], { updatedAt: stamp() });
-            savedTrades.push(saved);
-          }
-          $("#form-status").textContent = "当时状态已更新，原有操作流水和结束复盘保留。";
-        } else {
-          const alreadyEntered = entryStage === "after";
-          for (const item of items) {
-            const saved = { ...item, id: id(), createdAt: stamp(), status: item.psychology.decisionCard?.actual === "skip" ? "skipped" : alreadyEntered ? "open" : "planned", actions: [], review: "" };
-            if (alreadyEntered && saved.status !== "skipped") saved.actions.push({
-              id: id(), at: stamp(), type: "entry",
-              note: `先下单后补记。情绪：${item.psychology.emotion || "未记录"}；${item.psychology.skipped || "未填写跳过项"}`,
-              pnl: null,
-            });
-            trades.unshift(saved); savedTrades.push(saved);
-          }
-          $("#form-status").textContent = alreadyEntered
-            ? `已保存 ${savedTrades.length} 条持仓记录，并标记为下单后补记。`
-            : `已保存 ${savedTrades.length} 条心理记录，可在「决策复盘」回看。`;
+        const previous = editingId && trades.find(t => t.id === editingId);
+        const alreadyEntered = entryStage === "after";
+        const savedTrades = previous ? [{
+          ...previous, ...items[0], updatedAt: stamp(),
+        }] : items.map(item => {
+          const saved = { ...item, id: id(), createdAt: stamp(), status: item.psychology.decisionCard?.actual === "skip" ? "skipped" : alreadyEntered ? "open" : "planned", actions: [], review: "" };
+          if (alreadyEntered && saved.status !== "skipped") saved.actions.push({
+            id: id(), at: stamp(), type: "entry",
+            note: `先下单后补记。情绪：${item.psychology.emotion || "未记录"}；${item.psychology.skipped || "未填写跳过项"}`,
+            pnl: null,
+          });
+          return saved;
+        });
+        if (previous && card && previousCard?.actual !== card.actual && ["planned", "skipped"].includes(previous.status) && !previous.actions?.length) {
+          savedTrades[0].status = card.actual === "skip" ? "skipped" : "planned";
+          savedTrades[0].psychology.opportunitySkipped = savedTrades[0].status === "skipped";
         }
-        if (persist()) {
+        if (!(await confirmSave(e.target))) return;
+        try {
+          await runCloudWrite(async () => {
+            for (const saved of savedTrades) {
+              await cloudWriteTrade(saved, isNew);
+              if (isNew) for (const action of saved.actions) await cloudWriteAction(saved, action);
+            }
+            if (previous) trades.splice(trades.indexOf(previous), 1, savedTrades[0]);
+            else trades.unshift(...savedTrades);
+          });
           render();
           resetForm();
           quickRecord.notifySaved(isNew ? "保存成功 · " + savedTrades.length + " 条记录" : "修改已保存");
-          if (cloudUser && savedTrades.length)
-            Promise.all(savedTrades.map(async (saved) => {
-              await cloudWriteTrade(saved, isNew);
-              if (isNew) for (const action of saved.actions) await cloudWriteAction(saved, action);
-            }))
-              .then(() => cloudMessage("当时状态已保存并同步到云端。"))
-              .catch(cloudReport);
-          setTimeout(() => ($("#form-status").textContent = ""), 3500);
+        } catch (error) {
+          $("#form-status").textContent = error.message;
         }
       });
-      $("#cancel-edit").addEventListener("click", resetForm);
-      $("#close-edit-modal").addEventListener("click", resetForm);
+      async function cancelTradeEdit() {
+        if (!writingCloud && await confirmCancel()) resetForm();
+      }
+      $("#reset-trade-form").addEventListener("click", cancelTradeEdit);
+      $("#cancel-edit").addEventListener("click", cancelTradeEdit);
+      $("#close-edit-modal").addEventListener("click", cancelTradeEdit);
       $("#edit-modal").addEventListener("click", (event) => {
-        if (event.target.id === "edit-modal") resetForm();
+        if (event.target.id === "edit-modal") cancelTradeEdit();
       });
       document.addEventListener("keydown", (event) => {
-        if (event.key === "Escape" && editingId) resetForm();
+        if (event.key === "Escape" && editingId && !$(".el-message-box")) cancelTradeEdit();
       });
       $("#trade-form").addEventListener("reset", () =>
         setTimeout(() => {
@@ -1533,6 +1531,13 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
         }
       }
       document.addEventListener("click", async (e) => {
+        const biasButton = e.target.closest("[data-bias-option]");
+        if (biasButton) {
+          const selected = biasButton.getAttribute("aria-pressed") !== "true";
+          biasButton.setAttribute("aria-pressed", String(selected));
+          biasButton.nextElementSibling.disabled = !selected;
+          return;
+        }
         const tab = e.target.closest("[data-tab]");
         if (tab) {
           setTab(tab.dataset.tab);
@@ -1556,6 +1561,9 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
           decisionCheck.openEdit(t);
         }
         if (btn.dataset.action === "edit-decision-backfill") openBackfill(t);
+        if (btn.dataset.action === "record-position-change" && canAttachPositionReview(t) && changesPosition(btn.dataset.change)) {
+          openBackfill(null, t, btn.dataset.change);
+        }
         if (btn.dataset.action === "edit-exit-adjustments") openAdjustments(t);
         if (btn.dataset.action === "undo-entry" && confirmedEntry(t)) {
           if (!(await confirmTradeDeletion(btn, "撤销这次进场确认并删除对应的操作流水？", "确认撤销"))) return;
@@ -1569,7 +1577,7 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
           delete next.psychology.entryPreviousStatus;
           delete next.psychology.openingCheck;
           next.updatedAt = stamp();
-          saveQuickTrade(next, current, {removed: action.id});
+          await saveQuickTrade(next, current, {removed: action.id});
         }
         if (btn.dataset.action === "edit") {
           if (t.psychology?.quickRecord) quickRecord.openEdit(t);
@@ -1580,26 +1588,20 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
           const row = btn.closest(".event");
           if (action && row) row.innerHTML = editEventMarkup(action);
         }
-        if (btn.dataset.action === "cancel-event-edit") render();
+        if (btn.dataset.action === "cancel-event-edit" && await confirmCancel()) render();
         if (btn.dataset.action === "delete") {
           if (!(await confirmTradeDeletion(btn, `删除 ${t.asset} 的整笔记录及其操作流水？此操作无法撤销。`)) ||
             !trades.some(trade => trade.id === t.id)) return;
-          const previous = trades;
-          trades = trades.filter((x) => x.id !== t.id);
-          if (!persist()) {
-            trades = previous;
-            quickRecord.notifySaved("删除失败，请重试。");
-            return;
-          }
-          render();
-          if (cloudUser)
-            cloudDb
-              .from("trade_records")
-              .delete()
-              .eq("id", t.id)
-              .then(requireCloud)
-              .then(() => cloudMessage("云端记录已删除。"))
-              .catch(cloudReport);
+          try {
+            await runCloudWrite(async () => {
+              requireCloud(await cloudDb.from("trade_actions").delete().eq("trade_id", t.id));
+              requireCloud(await cloudDb.from("trade_records").delete().eq("id", t.id));
+              cloudKnownIds.delete(t.id);
+              trades = trades.filter(x => x.id !== t.id);
+            });
+            render();
+            quickRecord.notifySaved("云端记录已删除。");
+          } catch (error) { cloudReport(error); alert(error.message); }
         }
         if (btn.dataset.action === "remove-event") {
           if (!(await confirmTradeDeletion(btn, "删除这条操作及其盈亏记录？"))) return;
@@ -1611,10 +1613,10 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
           invalidateReview(next, removedAction.type, removedAction.pnl);
           next.actions = next.actions.filter(a => a.id !== eventId);
           next.updatedAt = stamp();
-          if (!saveQuickTrade(next, current, {removed: eventId})) quickRecord.notifySaved("删除失败，请重试。");
+          if (!(await saveQuickTrade(next, current, {removed: eventId}))) quickRecord.notifySaved("删除失败，请重试。");
         }
       });
-      document.addEventListener("change", (e) => {
+      document.addEventListener("change", async (e) => {
         if (e.target.matches('[data-process-review] [name=expectedResult]')) {
           e.target.form.elements.expectedAmount.disabled = !e.target.value;
         }
@@ -1636,129 +1638,86 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
         if (statusSelect.value === "skipped" && (trade.actions || []).some(a => ["entry", "add"].includes(a.type))) {
           alert("这笔已有进场流水，不能当作未持仓跳过。请使用已结束 / 已取消状态。"); render(); return;
         }
-        trade.status = statusSelect.value;
-        trade.psychology ||= {};
-        trade.psychology.opportunitySkipped = trade.status === "skipped";
-        if (trade.status !== "closed") invalidateReview(trade, "status");
-        trade.updatedAt = stamp();
-        if (persist()) {
-          render();
-          if (cloudUser)
-            cloudDb.from("trade_records")
-              .update({ status: trade.status === "skipped" ? "cancelled" : trade.status, psychology: trade.psychology || {}, updated_at: trade.updatedAt })
-              .eq("id", trade.id)
-              .then(requireCloud)
-              .then(() => cloudMessage("记录状态已修改并同步到云端。"))
-              .catch(cloudReport);
-        }
+        const next = structuredClone(trade);
+        next.status = statusSelect.value;
+        statusSelect.value = trade.status;
+        if (!(await confirmSave(null, next.status === "cancelled" ? "确认将这笔交易标记为已取消？" : "确认修改并保存这笔交易的状态？"))) return;
+        next.psychology ||= {};
+        next.psychology.opportunitySkipped = next.status === "skipped";
+        if (next.status !== "closed") invalidateReview(next, "status");
+        next.updatedAt = stamp();
+        await saveQuickTrade(next, trade, {});
       });
-      document.addEventListener("submit", (e) => {
-        const processForm = e.target.closest("[data-process-review]");
-        if (processForm) {
-          e.preventDefault();
-          const t = trades.find(item => item.id === processForm.dataset.processReview);
-          if (!t?.psychology?.decisionCheck || !processForm.reportValidity()) return;
-          const fields = Object.fromEntries(new FormData(processForm));
-          if (!saveDecisionReview(fields, t)) quickRecord.notifySaved("保存失败，请重试。");
-          return;
-        }
-        const reviewForm = e.target.closest("[data-review-form]");
-        if (reviewForm) {
-          e.preventDefault();
-          if (!reviewForm.reportValidity()) return;
-          const t = trades.find(x => x.id === reviewForm.dataset.reviewForm);
-          if (!t) return;
-          const fd = new FormData(reviewForm);
-          const skipOpportunity = t.status === "skipped" && !(t.actions || []).some(a => ["entry", "add"].includes(a.type));
-          const netPnl = skipOpportunity ? 0 : Number(fd.get("netPnl"));
-          const discipline = String(fd.get("discipline"));
-          if (String(fd.get("netPnl")).trim() === "" || !Number.isFinite(netPnl) || !Object.hasOwn(DISCIPLINES, discipline)) return;
-          t.psychology = { ...t.psychology, result: {
-            ...t.psychology?.result,
-            ...decisionCards.comparisonData(fd, t),
-            stale: false,
-            netPnl,
-            currency: String(fd.get("currency")).trim().toUpperCase(),
-            discipline,
-            context: String(fd.get("context")).trim(),
-            deviation: String(fd.get("deviation")).trim(),
-            reviewedAt: stamp(),
-          } };
-          t.review = String(fd.get("review")).trim();
-          t.status = skipOpportunity ? "skipped" : "closed";
-          t.updatedAt = stamp();
-          if (persist()) {
-            render();
-            quickRecord.notifySaved("复盘已保存 · " + t.asset);
-            if (cloudUser) cloudWriteTrade(t).then(() => cloudMessage("整笔结果与执行复盘已同步。" )).catch(cloudReport);
-          }
-          return;
-        }
-        const editForm = e.target.closest("[data-event-edit]");
-        if (editForm) {
-          e.preventDefault();
-          const card = editForm.closest("[data-id]");
-          const t = trades.find((x) => x.id === card?.dataset.id);
-          const action = t?.actions.find((item) => item.id === editForm.dataset.eventId);
-          if (!t || !action) return;
-          const fd = new FormData(editForm);
-          const date = new Date(String(fd.get("at")));
-          if (Number.isNaN(date.getTime())) return;
-          invalidateReview(t, action.type, action.pnl);
-          invalidateReview(t, String(fd.get("type")), fd.get("pnl"));
-          action.at = date.toISOString();
-          action.type = String(fd.get("type"));
-          action.note = String(fd.get("note")).trim();
-          action.size = String(fd.get("size") || "").trim();
-          action.price = String(fd.get("price") || "").trim();
-          const rawPnl = String(fd.get("pnl")).trim();
-          action.pnl = action.type === "mark" || rawPnl === "" ? null : Number(rawPnl);
-          const rawUnrealized = String(fd.get("unrealizedPnl")).trim();
-          action.unrealizedPnl = rawUnrealized === "" ? null : Number(rawUnrealized);
-          t.updatedAt = stamp();
-          if (persist()) {
-            render();
-            if (cloudUser)
-              cloudUpdateAction(t, action)
-                .then(() => cloudMessage("操作流水已修改并同步到云端。"))
-                .catch(cloudReport);
-          }
-          return;
-        }
-        const form = e.target.closest("[data-action-form]");
+      document.addEventListener("submit", async (e) => {
+        const form = e.target.closest("[data-process-review], [data-review-form], [data-event-edit], [data-action-form]");
         if (!form) return;
         e.preventDefault();
-        const t = trades.find((x) => x.id === form.dataset.actionForm);
+        if (!form.reportValidity() || form.dataset.saving) return;
+        const t = trades.find(trade => trade.id === (form.dataset.processReview || form.dataset.reviewForm ||
+          form.dataset.actionForm || form.closest("[data-id]")?.dataset.id));
         if (!t) return;
         const fd = new FormData(form);
-        const type = String(fd.get("type"));
-        const raw = String(fd.get("pnl")).trim();
-        const ev = {
-          id: id(),
-          at: stamp(),
-          type,
-          note: String(fd.get("note")).trim(),
-          size: String(fd.get("size") || "").trim(),
-          price: String(fd.get("price") || "").trim(),
-          pnl: type === "mark" || raw === "" ? null : Number(raw),
-          unrealizedPnl: String(fd.get("unrealizedPnl")).trim() === "" ? null : Number(fd.get("unrealizedPnl")),
-        };
-        if (["entry", "add"].includes(type) && ["planned", "skipped"].includes(t.status)) {
-          quickRecord.openPositionCheck(t, ev);
-          return;
+        const next = structuredClone(t);
+        const delta = {};
+        if (form.hasAttribute("data-review-form")) {
+          const skip = t.status === "skipped" && !(t.actions || []).some(a => ["entry", "add"].includes(a.type));
+          const netPnl = skip ? 0 : Number(fd.get("netPnl"));
+          const discipline = String(fd.get("discipline"));
+          if (String(fd.get("netPnl")).trim() === "" || !Number.isFinite(netPnl) || !Object.hasOwn(DISCIPLINES, discipline)) return;
+          next.psychology = { ...t.psychology, result: {
+            ...t.psychology?.result,
+            ...decisionCards.comparisonData(fd, t),
+            stale: false, netPnl, discipline,
+            currency: String(fd.get("currency")).trim().toUpperCase(),
+            context: String(fd.get("context")).trim(),
+            deviation: String(fd.get("deviation")).trim(),
+            biasTags: readBiasTags(fd.getAll("biasTags")),
+            reviewedAt: stamp(),
+          } };
+          next.review = String(fd.get("review")).trim();
+          next.status = skip ? "skipped" : "closed";
         }
-        t.actions.push(ev);
-        invalidateReview(t, ev.type, ev.pnl);
-        t.updatedAt = stamp();
-        if (type === "entry" || type === "add") { t.status = "open"; t.psychology.opportunitySkipped = false; }
-        if (type === "exit" || type === "stopped") t.status = "closed";
-        if (type === "cancel") t.status = "cancelled";
-        if (persist()) {
-          render();
-          if (cloudUser)
-            cloudWriteAction(t, ev)
-              .then(() => cloudMessage("后续操作已同步到云端。"))
-              .catch(cloudReport);
+        if (form.hasAttribute("data-event-edit") || form.hasAttribute("data-action-form")) {
+          const editing = form.hasAttribute("data-event-edit");
+          const action = editing ? next.actions.find(item => item.id === form.dataset.eventId) : { id: id() };
+          const at = editing ? new Date(String(fd.get("at"))) : new Date();
+          if (!action || !Number.isFinite(at.getTime())) return;
+          if (editing) invalidateReview(next, action.type, action.pnl);
+          const type = String(fd.get("type"));
+          Object.assign(action, {
+            at: at.toISOString(), type,
+            note: String(fd.get("note")).trim(),
+            size: String(fd.get("size") || "").trim(),
+            price: String(fd.get("price") || "").trim(),
+            pnl: type === "mark" ? null : optionalNumber(fd.get("pnl")) ?? null,
+            unrealizedPnl: optionalNumber(fd.get("unrealizedPnl")) ?? null,
+          });
+          if (!editing && ["entry", "add"].includes(type) && ["planned", "skipped"].includes(t.status)) {
+            quickRecord.openPositionCheck(t, action);
+            return;
+          }
+          invalidateReview(next, type, action.pnl);
+          if (editing) delta.edited = action;
+          else {
+            next.actions.push(action);
+            delta.added = action;
+            if (type === "entry" || type === "add") { next.status = "open"; next.psychology.opportunitySkipped = false; }
+            if (type === "exit" || type === "stopped") next.status = "closed";
+            if (type === "cancel") next.status = "cancelled";
+          }
+        }
+        form.dataset.saving = "true";
+        try {
+          const message = fd.get("type") === "cancel" ? "确认保存这次取消计划的记录？" : undefined;
+          if (!(await confirmSave(form, message))) return;
+          if (form.hasAttribute("data-process-review")) {
+            await saveDecisionReview({...Object.fromEntries(fd), biasTags: fd.getAll("biasTags")}, t);
+          } else {
+            next.updatedAt = stamp();
+            if (await saveQuickTrade(next, t, delta)) quickRecord.notifySaved("已保存 · " + t.asset);
+          }
+        } finally {
+          delete form.dataset.saving;
         }
       });
       $("#search").addEventListener("input", renderHistory);
@@ -1781,27 +1740,6 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
         $("#analysis-currency").value = "all";
         renderAnalysis();
       });
-      $("#export-btn").addEventListener("click", () => {
-        const blob = new Blob(
-          [
-            JSON.stringify(
-              {
-                schema: "investing-psychology-journal-v2",
-                exportedAt: stamp(),
-                trades,
-              },
-              null,
-              2,
-            ),
-          ],
-          { type: "application/json;charset=utf-8" },
-        );
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(blob);
-        a.download = `交易日志备份-${today()}.json`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-      });
       $("#import-btn").addEventListener("click", () =>
         $("#import-file").click(),
       );
@@ -1814,218 +1752,170 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
         setTab("orders-view");
         renderExecutions();
       }
-      $("#view-position-history").addEventListener("click", e => {
-        const { from, to } = e.currentTarget.dataset;
-        showExecutions("execution", from, to);
-        const details = $("#execution-details");
-        details.open = true;
-        $("#execution-history").scrollIntoView({block: "start"});
-      });
       async function importPositions(tables) {
         const message = $("#position-import-status");
-        try {
-          const batches = tables.map(parsePositionTable);
-          const old = trades;
-          trades = mergePositionCsv(old, batches.flat());
-          const previous = new Map(old.map(t => [t.id, t]));
-          const changed = trades.filter(t => previous.get(t.id) !== t);
-          if (changed.length && !persist()) { trades = old; throw new Error("本机空间不足，未保存本次导入"); }
-          const added = trades.length - old.length;
-          const read = batches.reduce((total, rows) => total + rows.length, 0);
-          message.textContent = `已读取仓位历史 ${read} 行，新增 ${added} 条，更新 ${changed.length - added} 条。${read && !changed.length ? "本机已有相同或更新的仓位记录。" : ""}`;
-          showExecutions("position");
-          if (cloudUser) await syncExecutions();
-        } catch (err) { message.textContent = "导入失败：" + err.message; }
+        const positions = tables.flatMap(parsePositionTable);
+        const account = cloudUser?.id;
+        if (!(await confirmSave(null, "确认将 OKX 仓位历史导入当前云端账号？"))) return;
+        const {added, count} = await runCloudWrite(async () => {
+          if (cloudUser.id !== account) throw new Error("账号已切换，请重新选择文件。");
+          const previous = new Map(trades.map(t => [t.id, t]));
+          const merged = mergePositionCsv(trades, positions);
+          const changed = merged.filter(t => previous.get(t.id) !== t);
+          for (const trade of changed) await cloudWriteTrade(trade, !cloudKnownIds.has(trade.id));
+          const added = merged.length - trades.length;
+          trades = merged;
+          return {added, count: changed.length};
+        });
+        message.textContent = `云端已保存仓位历史 ${positions.length} 行，新增 ${added} 条，更新 ${count - added} 条。`;
+        $("#execution-details").open = true;
+        showExecutions("position");
       }
       async function readImportTables(files) {
         const account = cloudUser?.id;
         const tables = await Promise.all(files.map(async file => readOkxTable(await file.text())));
-        if (cloudUser?.id !== account) throw new Error("账户已切换，请重新选择文件");
+        if (cloudUser?.id !== account) throw new Error("账号已切换，请重新选择文件。");
         return tables;
       }
       $("#position-csv").addEventListener("change", async e => {
         const files = Array.from(e.target.files || []);
         e.target.value = "";
         if (!files.length) return;
-        try { await importPositions(await readImportTables(files)); }
-        catch (error) { $("#position-import-status").textContent = "导入失败：" + error.message; }
+        try {
+          if (!cloudReady) throw new Error("请先登录并读取云端记录。");
+          await importPositions(await readImportTables(files));
+        } catch (error) {
+          $("#position-import-status").textContent = "导入失败：" + error.message;
+        }
       });
+      async function writeOrderHistory(data) {
+        validateOrderHistory(data);
+        const merged = mergeOrderExecutions(trades, buildOrderExecutions(data));
+        for (const trade of merged.filter(t => t.psychology?.orderExecution)) {
+          await cloudWriteTrade(trade, !cloudKnownIds.has(trade.id));
+        }
+        await writeMetadata("okx-orders", data);
+        trades = merged;
+        orderHistory = data;
+        $("#execution-type-filter").value = "execution";
+        setTab("orders-view");
+        render();
+      }
       async function importFile(e) {
         const file = e.target.files?.[0];
         if (!file) return;
+        e.target.value = "";
         const fromOrders = e.target.id === "order-import-file";
         const status = $("#order-import-status");
+        const account = cloudUser?.id;
         try {
+          if (!cloudReady) throw new Error("请先登录并读取云端记录。");
           if (/\.csv$/i.test(file.name)) {
             const [table] = await readImportTables([file]);
             if (table.headers.includes("Position Create Time")) {
               setTab("orders-view");
-              await importPositions([table]);
+              try { await importPositions([table]); }
+              catch (error) { $("#position-import-status").textContent = "导入失败：" + error.message; }
               return;
             }
             const batch = parseOrderTable(table);
-            const saved = localStorage.getItem(ORDER_HISTORY_KEY);
-            const previous = saved ? validateOrderHistory(JSON.parse(saved)) : null;
-            const { data, added, updated } = mergeOrderCsv(previous, batch);
-            if (added || updated) importOrderHistory(data);
-            const kind = batch.isFill ? "成交" : "委托";
-            status.textContent = `已读取${kind} ${batch.records.length} 行，新增 ${added} 条，更新 ${updated} 条。`;
-            setTab("orders-view");
+            if (!(await confirmSave(null, "确认导入 OKX 明细到当前云端账号？"))) return;
+            await runCloudWrite(async () => {
+              if (cloudUser.id !== account) throw new Error("账号已切换，请重新选择文件。");
+              const { data, added, updated } = mergeOrderCsv(orderHistory, batch);
+              if (added || updated) await writeOrderHistory(data);
+              const kind = batch.isFill ? "成交" : "委托";
+              status.textContent = `已读取${kind} ${batch.records.length} 行，云端新增 ${added} 条，更新 ${updated} 条。`;
+              setTab("orders-view");
+            });
             return;
           }
           const data = JSON.parse((await file.text()).replace(/^\uFEFF/, ""));
-          if (fromOrders || data?.schema === ORDER_HISTORY_KEY) {
-            importOrderHistory(data);
-            status.textContent = `已导入委托成交 JSON，共 ${data.orders.length} 条委托。`;
-            setTab("orders-view");
-            return;
-          }
-          const incoming = Array.isArray(data) ? data : data.trades;
-          if (!Array.isArray(incoming)) throw new Error("备份格式不正确");
-          const existing = new Map(trades.filter((t) => t?.id).map((t) => [t.id, t]));
-          const fresh = incoming.filter((t) => t && t.id && !existing.has(t.id));
-          const missingActions = incoming.flatMap((t) => {
-            if (!t?.id || !existing.has(t.id) || !Array.isArray(t.actions)) return [];
-            const knownActionIds = new Set((existing.get(t.id).actions || []).map((a) => a.id));
-            return t.actions
-              .filter((a) => a?.id && !knownActionIds.has(a.id))
-              .map((action) => ({ trade: t, action }));
-          });
-          if (!fresh.length && !missingActions.length) {
-            alert("备份中没有新的记录。");
-            return;
-          }
-
-          if (cloudUser) {
-            const button = $("#import-btn");
-            button.disabled = true;
-            cloudMessage("正在导入记录并同步到 CloudBase…");
-            let writtenTrades = 0;
-            let writtenActions = 0;
-            try {
-              for (const t of fresh) {
-                const normalized = {
-                  ...t,
-                  actions: Array.isArray(t.actions) ? t.actions : [],
-                };
-                await cloudWriteTrade(normalized, true);
-                writtenTrades++;
-                for (const action of normalized.actions) {
-                  await cloudWriteAction(normalized, action);
-                  writtenActions++;
-                }
-              }
-              for (const { trade, action } of missingActions) {
-                await cloudWriteAction(existing.get(trade.id), action);
-                writtenActions++;
-              }
-              if (fresh.some(isExecutionRecord)) $("#execution-type-filter").value = "execution";
-              await cloudLoad();
-              alert(`已同步到 CloudBase：新增 ${fresh.length} 条记录，补齐 ${missingActions.length} 条操作流水。`);
-            } catch (err) {
-              try { await cloudLoad(); } catch {}
-              cloudMessage(`导入中断：已写入 ${writtenTrades} 条新记录和 ${writtenActions} 条流水；可再次导入同一备份补齐。`);
-              alert(`云端同步未完成：${err.message}\n已写入 ${writtenTrades} 条新记录和 ${writtenActions} 条操作流水。再次导入同一备份可补齐未完成部分。`);
-            } finally {
-              button.disabled = false;
+          if (fromOrders || data?.schema === ORDER_HISTORY_KEY) validateOrderHistory(data);
+          else if (!Array.isArray(data) && !Array.isArray(data?.trades)) throw new Error("备份格式不正确");
+          if (!(await confirmSave(null, "确认导入文件到当前云端账号？"))) return;
+          await runCloudWrite(async () => {
+            if (cloudUser.id !== account) throw new Error("账号已切换，请重新选择文件。");
+            if (fromOrders || data?.schema === ORDER_HISTORY_KEY) {
+              await writeOrderHistory(data);
+              status.textContent = `云端已保存委托成交 JSON，共 ${data.orders.length} 条委托。`;
+              return;
             }
-            return;
+            const incoming = Array.isArray(data) ? data : data.trades;
+            const existing = new Map(trades.map(t => [t.id, t]));
+            let added = 0, actionCount = 0;
+            for (const trade of new Map(incoming.filter(t => t?.id).map(t => [t.id, t])).values()) {
+              if (!trade?.id || !trade.asset || !trade.date) continue;
+              const knownTrade = existing.get(trade.id);
+              const target = knownTrade || {...trade, actions: []};
+              if (!knownTrade && !cloudKnownIds.has(trade.id)) {
+                await cloudWriteTrade(target, true);
+                added++;
+              }
+              const actions = Array.isArray(trade.actions) ? trade.actions : [];
+              const currentIds = new Set((target.actions || []).map(a => a.id));
+              for (const action of actions) {
+                if (!action?.id || currentIds.has(action.id)) continue;
+                await cloudWriteAction(target, action);
+                currentIds.add(action.id);
+                actionCount++;
+              }
+            }
+            await cloudLoad();
+            alert(`已保存到云端：新增 ${added} 条记录，补齐 ${actionCount} 条操作流水。`);
+          });
+        } catch (error) {
+          if (cloudReady && cloudUser?.id === account && !writingCloud) {
+            try { await cloudLoad(); } catch {}
           }
-
-          const additionsByTrade = new Map();
-          for (const { trade, action } of missingActions) {
-            const additions = additionsByTrade.get(trade.id) || [];
-            additions.push(action);
-            additionsByTrade.set(trade.id, additions);
-          }
-          trades = [
-            ...fresh,
-            ...trades.map((trade) => {
-              const additions = additionsByTrade.get(trade.id);
-              return additions
-                ? { ...trade, actions: [...(trade.actions || []), ...additions] }
-                : trade;
-            }),
-          ];
-          if (fresh.some(isExecutionRecord)) $("#execution-type-filter").value = "execution";
-          if (persist()) {
-            render();
-            alert(`已导入到当前浏览器：新增 ${fresh.length} 条记录，补齐 ${missingActions.length} 条操作流水。登录 CloudBase 后请再次导入同一备份以同步到云端。`);
-          }
-        } catch (err) {
-          if (fromOrders) status.textContent = "导入失败：" + err.message;
-          else alert("导入失败：" + err.message);
-        } finally {
-          e.target.value = "";
+          if (fromOrders) status.textContent = "导入失败：" + error.message;
+          else alert("导入失败：" + error.message);
         }
       }
       $("#import-file").addEventListener("change", importFile);
       $("#order-import-file").addEventListener("change", importFile);
       $("#clear-journal").addEventListener("click", async () => {
-        if (!cloudUser) {
-          alert("请先登录云端账号，再清空浏览器和云端复盘记录。");
+        if (!cloudReady) {
+          alert("请先登录云端账号。");
           return;
         }
         const button = $("#clear-journal");
-        if (!(await confirmTradeDeletion(button, "永久清空当前账号云端和当前浏览器的交易日志、复盘、操作流水及已导入的 OKX 仓位记录？此操作无法撤销。原始委托与成交数据会保留。", "确认清空"))) return;
-        button.disabled = true;
+        if (!(await confirmTradeDeletion(button, "永久清空当前账号云端的交易日志、复盘、操作流水和已整理的执行记录？原始委托与成交会保留。", "确认清空"))) return;
         try {
-          // Fetch the current account's IDs, independent of visible filters.
-          const records = requireCloud(await cloudDb.from("trade_records").select("id")) || [];
-          for (const record of records) {
-            requireCloud(await cloudDb.from("trade_actions").delete().eq("trade_id", record.id));
-            requireCloud(await cloudDb.from("trade_records").delete().eq("id", record.id));
-          }
-          const remaining = requireCloud(await cloudDb.from("trade_records").select("id")) || [];
-          const remainingActions = requireCloud(await cloudDb.from("trade_actions").select("id")) || [];
-          if (remaining.length || remainingActions.length) throw new Error("云端仍有记录或流水，请重试清空");
-          localStorage.setItem(STORE, "[]");
-          localStorage.removeItem(LEGACY);
-          localSnapshot = [];
-          trades = [];
-          editingId = null;
-          render();
-          cloudMessage("浏览器和云端交易与复盘记录及流水已全部清空；OKX 委托与成交数据已保留。");
+          await runCloudWrite(async () => {
+            if (orderHistory && !cloudKnownIds.has(metadataId("okx-orders"))) await writeMetadata("okx-orders", orderHistory);
+            for (const trade of trades) {
+              requireCloud(await cloudDb.from("trade_actions").delete().eq("trade_id", trade.id));
+              requireCloud(await cloudDb.from("trade_records").delete().eq("id", trade.id));
+            }
+            editingId = null;
+            await cloudLoad();
+            cloudMessage("云端交易日志、复盘和操作流水已清空。");
+          });
         } catch (error) {
-          try { await cloudLoad(); } catch {}
-          cloudMessage("清空未完成，可能已有部分记录删除，请重试：" + error.message);
-        } finally { button.disabled = false; }
+          if (!writingCloud && cloudReady) {
+            try { await cloudLoad(); } catch {}
+          }
+          cloudMessage("清空未完成：" + error.message);
+        }
       });
       $("#cloud-login").addEventListener("click", cloudLogin);
       $("#cloud-register").addEventListener("click", cloudRegister);
       $("#cloud-password").addEventListener("keydown", (e) => {
         if (e.key === "Enter") cloudLogin();
       });
-      $("#cloud-import-local").addEventListener("click", cloudImportLocal);
       $("#cloud-logout").addEventListener("click", async () => {
-        try {
-          const result = await cloudAuth.signOut();
-          if (result?.error) throw result.error;
-          cloudUser = null;
-          trades = structuredClone(localSnapshot);
-          mergeSavedOrders();
-          persist();
-          render();
-          $("#cloud-user-controls").classList.add("hidden");
-          $("#cloud-login-controls").classList.remove("hidden");
-          cloudMessage("已退出云端账户；本机原有记录仍保留。");
-        } catch (error) {
-          cloudReport(error);
+        if (writingCloud) {
+          cloudMessage("云端保存正在进行，请完成后退出。");
+          return;
         }
+        const result = await cloudAuth.signOut();
+        requireCloud(result);
+        cloudMessage("已退出云端账号。");
       });
-      window.addEventListener(ORDER_HISTORY_EVENT, () => {
-        mergeSavedOrders();
-        persist();
-        $("#execution-type-filter").value = "execution";
-        renderExecutions();
-        syncExecutions();
-      });
-      mergeSavedOrders();
-      persist();
-      if (trades.some(t => !isExecutionRecord(t))) $("#analysis-stage").value = "all";
       journalDates.trade = today();
       addPosition();
       render();
-      cloudInit();
+      restoreCloudSession();
     });
 }

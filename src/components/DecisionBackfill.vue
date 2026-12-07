@@ -5,6 +5,7 @@
     width="min(680px, calc(100% - 24px))"
     top="6vh"
     :close-on-click-modal="false"
+    :before-close="cancel"
     append-to-body
     @opened="assetInput?.focus()"
   >
@@ -43,6 +44,7 @@
             id="backfill-asset"
             ref="assetInput"
             v-model="draft.asset"
+            :readonly="changesPosition(draft.action)"
             maxlength="80"
             placeholder="例如 BTC"
           />
@@ -63,6 +65,32 @@
               :value="value"
             />
           </el-select>
+        </el-form-item>
+      </div>
+      <div
+        v-if="changesPosition(draft.action)"
+        class="backfill-fields"
+      >
+        <el-form-item label="对应的原交易">
+          <el-select
+            v-model="draft.parentTradeId"
+            filterable
+            placeholder="按标的、方向或日期选择"
+          >
+            <el-option
+              v-for="parent in parents"
+              :key="parent.id"
+              :label="parent.label"
+              :value="parent.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="调整数量 / 比例（选填）">
+          <el-input
+            v-model="draft.changeSize"
+            maxlength="80"
+            placeholder="例如减当前仓位的 50%"
+          />
         </el-form-item>
       </div>
       <div class="backfill-fields">
@@ -130,7 +158,9 @@
             :controls="false"
             placeholder="选填，亏损填负数"
           >
-            <template #suffix>刀</template>
+            <template #suffix>
+              刀
+            </template>
           </el-input-number>
         </el-form-item>
         <el-form-item label="实际收益率">
@@ -139,7 +169,9 @@
             :controls="false"
             placeholder="选填，如 -5"
           >
-            <template #suffix>%</template>
+            <template #suffix>
+              %
+            </template>
           </el-input-number>
         </el-form-item>
       </div>
@@ -156,6 +188,26 @@
           placeholder="选填，可记下次想改的一件事"
         />
       </el-form-item>
+      <details class="review-biases">
+        <summary>心理标签（选填，可多选）</summary>
+        <div
+          class="review-bias-options"
+          role="group"
+          aria-label="心理标签"
+        >
+          <button
+            v-for="([label, prompt], key) in reviewBiases"
+            :key="key"
+            type="button"
+            class="bias-option"
+            :aria-pressed="draft.biasTags.includes(key)"
+            @click="toggleBias(key)"
+          >
+            <span>{{ label }}</span>
+            <span class="bias-option-prompt">{{ prompt }}</span>
+          </button>
+        </div>
+      </details>
       <div class="backfill-footer">
         <p
           v-if="error"
@@ -163,7 +215,10 @@
         >
           {{ error }}
         </p>
-        <el-button @click="visible = false">
+        <el-button
+          :disabled="saving"
+          @click="cancel()"
+        >
           取消
         </el-button>
         <el-button
@@ -179,8 +234,11 @@
 </template>
 
 <script setup>
-import { nextTick, reactive, ref } from 'vue';
+import { confirmCancel, confirmSave } from '../composables/journalDialogs';
+import { reviewBiases, readBiasTags } from '../composables/reviewBiases';
+import { nextTick, reactive, ref, watch } from 'vue';
 import { backfillActions, outcomes, pnlDirections } from '../composables/decisionCheck';
+import { changesPosition, parentTradeId } from '../composables/positionReviews.mjs';
 import { localDay } from '../composables/journalDates';
 import { readExpectedDollars } from '../composables/reconciliationReturns.mjs';
 
@@ -192,6 +250,7 @@ const error = ref('');
 const form = ref(null);
 const assetInput = ref(null);
 const draft = reactive({});
+const parents = ref([]);
 let save;
 
 const rules = {
@@ -205,19 +264,23 @@ function isFuture(date) {
   return localDay(date) > localDay(new Date());
 }
 
-function open(trade, onSave) {
+function open(trade, onSave, { options, parent, action } = {}) {
   const review = trade?.psychology.processReview;
   const amount = readExpectedDollars(review?.expectedAmount);
+  parents.value = options || [];
   Object.assign(draft, {
     date: trade?.date || localDay(new Date()),
-    asset: trade?.asset || '',
-    action: trade?.psychology.decisionCheck.action || '',
+    asset: trade?.asset || parent?.asset || '',
+    action: trade?.psychology.decisionCheck.action || action || '',
+    parentTradeId: trade ? parentTradeId(trade) || '' : parent?.id || '',
+    changeSize: trade?.psychology.decisionCheck.changeSize || '',
     outcome: review?.outcome || '',
     expectedResult: review?.expectedResult || '',
     expectedAmount: amount ?? undefined,
     actualPnl: review?.actualPnl ?? undefined,
     actualReturnPct: review?.actualReturnPct ?? undefined,
     lesson: review?.lesson || '',
+    biasTags: readBiasTags(review?.biasTags),
   });
   oldAmount.value = amount === null ? review?.expectedAmount || '' : '';
   editing.value = Boolean(trade);
@@ -227,14 +290,35 @@ function open(trade, onSave) {
   nextTick(() => form.value?.clearValidate());
 }
 
+watch(() => [draft.action, draft.parentTradeId], ([action, id]) => {
+  const parent = parents.value.find(trade => trade.id === id);
+  if (parent && changesPosition(action)) draft.asset = parent.asset;
+});
+
+function toggleBias(key) {
+  draft.biasTags = draft.biasTags.includes(key)
+    ? draft.biasTags.filter(value => value !== key)
+    : [...draft.biasTags, key];
+}
+
+async function cancel(done) {
+  if (saving.value || !(await confirmCancel())) return;
+  if (typeof done === 'function') done();
+  else visible.value = false;
+}
+
 async function submit() {
   if (!visible.value || saving.value) return;
   saving.value = true;
   error.value = '';
   try {
+    if (changesPosition(draft.action) && !parents.value.some(parent => parent.id === draft.parentTradeId)) {
+      error.value = '请选择对应的原交易。';
+      return;
+    }
     if (!(await form.value.validate().catch(() => false))) return;
-    if (!visible.value) return;
-    error.value = save({...draft, expectedResult: draft.expectedResult || ''});
+    if (!visible.value || !(await confirmSave())) return;
+    error.value = await save({...draft, expectedResult: draft.expectedResult || ''});
     if (!error.value) visible.value = false;
   } finally {
     saving.value = false;

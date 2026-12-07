@@ -5,6 +5,7 @@
     width="min(640px, calc(100% - 24px))"
     top="6vh"
     :close-on-click-modal="false"
+    :before-close="cancel"
     append-to-body
   >
     <el-form
@@ -121,7 +122,10 @@
         {{ error }}
       </p>
       <div class="adjustment-footer">
-        <el-button @click="visible = false">
+        <el-button
+          :disabled="saving"
+          @click="cancel()"
+        >
           取消
         </el-button>
         <el-button
@@ -139,7 +143,7 @@
 <script setup>
 import { ref } from 'vue';
 import { adjustmentReasons, adjustmentTargets, targetsForAdjustment } from '../composables/exitAdjustments';
-import { confirmDeletion } from '../composables/journalDialogs';
+import { confirmCancel, confirmDeletion, confirmSave } from '../composables/journalDialogs';
 
 const visible = ref(false);
 const status = ref('');
@@ -184,6 +188,12 @@ async function removeItem(key, index) {
   }
 }
 
+async function cancel(done) {
+  if (saving.value || !(await confirmCancel())) return;
+  if (typeof done === 'function') done();
+  else visible.value = false;
+}
+
 async function submit() {
   if (!visible.value || saving.value) return;
   if (!status.value) {
@@ -197,7 +207,8 @@ async function submit() {
   error.value = '';
   saving.value = true;
   try {
-    if (status.value === 'none' && items.value.length && !(await confirmDeletion('标记为「未调整」会删除这笔决策的所有调整记录。'))) return;
+    const message = status.value === 'none' && items.value.length ? '确认保存为「未调整」？这会清除这笔决策已有的调整记录。' : undefined;
+    if (!(await confirmSave(null, message))) return;
     const entries = status.value === 'changed' ? items.value.map(({targets, reason, note, changes}) => ({
       targets: [...targets],
       reason,
@@ -206,7 +217,7 @@ async function submit() {
         target, {from: changes[target].from.trim(), to: changes[target].to.trim()},
       ])),
     })) : [];
-    error.value = save({status: status.value, items: entries});
+    error.value = await save({status: status.value, items: entries});
     if (!error.value) visible.value = false;
   } finally {
     saving.value = false;

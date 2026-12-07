@@ -1,0 +1,5696 @@
+[
+  {
+    "value": "投资心理学 · 个人交易日志",
+    "file": "src\\App.vue",
+    "line": 4,
+    "category": "vue-text"
+  },
+  {
+    "value": "交易心理清单",
+    "file": "src\\App.vue",
+    "line": 8,
+    "category": "vue-text"
+  },
+  {
+    "value": "想开仓、重新开仓或加仓时，先记下当时的判断。持仓中的调整可以在决策复盘里补记。",
+    "file": "src\\App.vue",
+    "line": 10,
+    "category": "vue-text"
+  },
+  {
+    "value": "导入 OKX / 日志备份",
+    "file": "src\\App.vue",
+    "line": 19,
+    "category": "vue-text"
+  },
+  {
+    "value": "CloudBase 账号",
+    "file": "src\\App.vue",
+    "line": 35,
+    "category": "vue-text"
+  },
+  {
+    "value": "清空交易日志与已导入的仓位记录",
+    "file": "src\\App.vue",
+    "line": 42,
+    "category": "vue-text"
+  },
+  {
+    "value": "交易日志导航",
+    "file": "src\\App.vue",
+    "line": 47,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "看单自检",
+    "file": "src\\App.vue",
+    "line": 54,
+    "category": "vue-text"
+  },
+  {
+    "value": "决策复盘",
+    "file": "src\\App.vue",
+    "line": 61,
+    "category": "vue-text"
+  },
+  {
+    "value": "决策对账",
+    "file": "src\\App.vue",
+    "line": 68,
+    "category": "vue-text"
+  },
+  {
+    "value": "OKX 统计",
+    "file": "src\\App.vue",
+    "line": 75,
+    "category": "vue-text"
+  },
+  {
+    "value": "看单自检与计划检查",
+    "file": "src\\App.vue",
+    "line": 86,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "编辑当时状态",
+    "file": "src\\App.vue",
+    "line": 119,
+    "category": "vue-text"
+  },
+  {
+    "value": "放弃修改并关闭编辑弹框",
+    "file": "src\\App.vue",
+    "line": 125,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "关闭弹框",
+    "file": "src\\App.vue",
+    "line": 127,
+    "category": "vue-text"
+  },
+  {
+    "value": "云端同步",
+    "file": "src\\components\\CloudSyncPanel.vue",
+    "line": 4,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "CloudBase 云端同步",
+    "file": "src\\components\\CloudSyncPanel.vue",
+    "line": 7,
+    "category": "vue-text"
+  },
+  {
+    "value": "登录后可读取和保存云端记录。",
+    "file": "src\\components\\CloudSyncPanel.vue",
+    "line": 12,
+    "category": "vue-text"
+  },
+  {
+    "value": "用户名或邮箱",
+    "file": "src\\components\\CloudSyncPanel.vue",
+    "line": 22,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "密码",
+    "file": "src\\components\\CloudSyncPanel.vue",
+    "line": 27,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "邮箱验证码",
+    "file": "src\\components\\CloudSyncPanel.vue",
+    "line": 33,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "登录 CloudBase",
+    "file": "src\\components\\CloudSyncPanel.vue",
+    "line": 39,
+    "category": "vue-text"
+  },
+  {
+    "value": "注册新账号",
+    "file": "src\\components\\CloudSyncPanel.vue",
+    "line": 45,
+    "category": "vue-text"
+  },
+  {
+    "value": "退出云端登录",
+    "file": "src\\components\\CloudSyncPanel.vue",
+    "line": 57,
+    "category": "vue-text"
+  },
+  {
+    "value": "编辑补录",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 4,
+    "category": "js-string"
+  },
+  {
+    "value": "补录决策",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 4,
+    "category": "js-string"
+  },
+  {
+    "value": "发生日期",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 23,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "选择日期",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 32,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "标的",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 40,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "例如 BTC",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 49,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "当时的操作",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 53,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "选择操作",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 59,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "对应的原交易",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 74,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "按标的、方向或日期选择",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 78,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "调整数量 / 比例（选填）",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 88,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "例如减当前仓位的 50%",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 92,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "执行情况",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 98,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "选择执行情况",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 104,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "初次预期盈亏",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 115,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "选填",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 121,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "初次预期金额",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 133,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "刀",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 145,
+    "category": "vue-text"
+  },
+  {
+    "value": "原金额 ·",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 151,
+    "category": "vue-text"
+  },
+  {
+    "value": "最终实际盈亏",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 155,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "选填，亏损填负数",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 159,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "实际收益率",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 166,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "选填，如 -5",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 170,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "备注",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 179,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "选填，可记下次想改的一件事",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 188,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "心理标签（选填，可多选）",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 192,
+    "category": "vue-text"
+  },
+  {
+    "value": "心理标签",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 196,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "取消",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 222,
+    "category": "vue-text"
+  },
+  {
+    "value": "保存修改",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 229,
+    "category": "js-string"
+  },
+  {
+    "value": "保存补录",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 229,
+    "category": "js-string"
+  },
+  {
+    "value": "请选择发生日期",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 257,
+    "category": "js-string"
+  },
+  {
+    "value": "请填写标的",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 258,
+    "category": "js-string"
+  },
+  {
+    "value": "请选择当时的操作",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 259,
+    "category": "js-string"
+  },
+  {
+    "value": "请选择执行情况",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 260,
+    "category": "js-string"
+  },
+  {
+    "value": "请选择对应的原交易。",
+    "file": "src\\components\\DecisionBackfill.vue",
+    "line": 316,
+    "category": "js-string"
+  },
+  {
+    "value": "OKX 仓位与最终盈亏",
+    "file": "src\\components\\ExecutionHistory.vue",
+    "line": 4,
+    "category": "vue-text"
+  },
+  {
+    "value": "导入 OKX 仓位 CSV",
+    "file": "src\\components\\ExecutionHistory.vue",
+    "line": 6,
+    "category": "vue-text"
+  },
+  {
+    "value": "导入 OKX 明细",
+    "file": "src\\components\\ExecutionHistory.vue",
+    "line": 12,
+    "category": "vue-text"
+  },
+  {
+    "value": "执行日期",
+    "file": "src\\components\\ExecutionHistory.vue",
+    "line": 31,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "仓位按平仓或最近更新日期筛选，委托整理的交易按最后一次委托日期筛选。",
+    "file": "src\\components\\ExecutionHistory.vue",
+    "line": 35,
+    "category": "vue-text"
+  },
+  {
+    "value": "执行记录来源",
+    "file": "src\\components\\ExecutionHistory.vue",
+    "line": 40,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "全部来源",
+    "file": "src\\components\\ExecutionHistory.vue",
+    "line": 43,
+    "category": "vue-text"
+  },
+  {
+    "value": "OKX 仓位历史",
+    "file": "src\\components\\ExecutionHistory.vue",
+    "line": 46,
+    "category": "vue-text"
+  },
+  {
+    "value": "按委托整理的交易",
+    "file": "src\\components\\ExecutionHistory.vue",
+    "line": 49,
+    "category": "vue-text"
+  },
+  {
+    "value": "搜索标的或内容",
+    "file": "src\\components\\ExecutionHistory.vue",
+    "line": 55,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "搜索执行记录",
+    "file": "src\\components\\ExecutionHistory.vue",
+    "line": 56,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "执行记录状态",
+    "file": "src\\components\\ExecutionHistory.vue",
+    "line": 60,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "全部状态",
+    "file": "src\\components\\ExecutionHistory.vue",
+    "line": 63,
+    "category": "vue-text"
+  },
+  {
+    "value": "持仓中",
+    "file": "src\\components\\ExecutionHistory.vue",
+    "line": 66,
+    "category": "vue-text"
+  },
+  {
+    "value": "已结束",
+    "file": "src\\components\\ExecutionHistory.vue",
+    "line": 69,
+    "category": "vue-text"
+  },
+  {
+    "value": "执行记录排序",
+    "file": "src\\components\\ExecutionHistory.vue",
+    "line": 74,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "最新优先",
+    "file": "src\\components\\ExecutionHistory.vue",
+    "line": 77,
+    "category": "vue-text"
+  },
+  {
+    "value": "最早优先",
+    "file": "src\\components\\ExecutionHistory.vue",
+    "line": 80,
+    "category": "vue-text"
+  },
+  {
+    "value": "仓位与执行明细",
+    "file": "src\\components\\ExecutionHistory.vue",
+    "line": 89,
+    "category": "vue-text"
+  },
+  {
+    "value": "止盈止损调整",
+    "file": "src\\components\\ExitAdjustments.vue",
+    "line": 4,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "持仓期间是否调整？",
+    "file": "src\\components\\ExitAdjustments.vue",
+    "line": 17,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "持仓期间是否调整止盈止损",
+    "file": "src\\components\\ExitAdjustments.vue",
+    "line": 20,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "未调整",
+    "file": "src\\components\\ExitAdjustments.vue",
+    "line": 24,
+    "category": "vue-text"
+  },
+  {
+    "value": "有调整",
+    "file": "src\\components\\ExitAdjustments.vue",
+    "line": 27,
+    "category": "vue-text"
+  },
+  {
+    "value": "第",
+    "file": "src\\components\\ExitAdjustments.vue",
+    "line": 38,
+    "category": "vue-text"
+  },
+  {
+    "value": "次",
+    "file": "src\\components\\ExitAdjustments.vue",
+    "line": 38,
+    "category": "vue-text"
+  },
+  {
+    "value": "删除第 ",
+    "file": "src\\components\\ExitAdjustments.vue",
+    "line": 42,
+    "category": "js-string"
+  },
+  {
+    "value": " 次调整",
+    "file": "src\\components\\ExitAdjustments.vue",
+    "line": 42,
+    "category": "js-string"
+  },
+  {
+    "value": "删除",
+    "file": "src\\components\\ExitAdjustments.vue",
+    "line": 45,
+    "category": "vue-text"
+  },
+  {
+    "value": "调整了什么",
+    "file": "src\\components\\ExitAdjustments.vue",
+    "line": 49,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "可同时选择止盈、止损",
+    "file": "src\\components\\ExitAdjustments.vue",
+    "line": 53,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "调整原因",
+    "file": "src\\components\\ExitAdjustments.vue",
+    "line": 63,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "选择原因",
+    "file": "src\\components\\ExitAdjustments.vue",
+    "line": 66,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "原位（选填）",
+    "file": "src\\components\\ExitAdjustments.vue",
+    "line": 81,
+    "category": "js-string"
+  },
+  {
+    "value": "价格或条件",
+    "file": "src\\components\\ExitAdjustments.vue",
+    "line": 85,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "新位（选填）",
+    "file": "src\\components\\ExitAdjustments.vue",
+    "line": 88,
+    "category": "js-string"
+  },
+  {
+    "value": "备注（选填）",
+    "file": "src\\components\\ExitAdjustments.vue",
+    "line": 98,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "例如 跌破昨低",
+    "file": "src\\components\\ExitAdjustments.vue",
+    "line": 103,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "再记一次调整",
+    "file": "src\\components\\ExitAdjustments.vue",
+    "line": 114,
+    "category": "vue-text"
+  },
+  {
+    "value": "保存调整记录",
+    "file": "src\\components\\ExitAdjustments.vue",
+    "line": 136,
+    "category": "vue-text"
+  },
+  {
+    "value": "删除第 {0} 次止盈止损调整？保存后会应用这次删除。",
+    "file": "src\\components\\ExitAdjustments.vue",
+    "line": 186,
+    "category": "js-template"
+  },
+  {
+    "value": "请选择是否调整过止盈止损。",
+    "file": "src\\components\\ExitAdjustments.vue",
+    "line": 200,
+    "category": "js-string"
+  },
+  {
+    "value": "请至少记录一次调整，并为每次填写调整项目和原因。",
+    "file": "src\\components\\ExitAdjustments.vue",
+    "line": 204,
+    "category": "js-string"
+  },
+  {
+    "value": "确认保存为「未调整」？这会清除这笔决策已有的调整记录。",
+    "file": "src\\components\\ExitAdjustments.vue",
+    "line": 210,
+    "category": "js-string"
+  },
+  {
+    "value": "回看计划执行情况和每次决策的盈亏预期。",
+    "file": "src\\components\\PsychologyAnalysis.vue",
+    "line": 8,
+    "category": "vue-text"
+  },
+  {
+    "value": "决策日期",
+    "file": "src\\components\\PsychologyAnalysis.vue",
+    "line": 19,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "详细统计与模拟对照",
+    "file": "src\\components\\PsychologyAnalysis.vue",
+    "line": 24,
+    "category": "vue-text"
+  },
+  {
+    "value": "记录时机",
+    "file": "src\\components\\PsychologyAnalysis.vue",
+    "line": 30,
+    "category": "vue-text"
+  },
+  {
+    "value": "下单前记录",
+    "file": "src\\components\\PsychologyAnalysis.vue",
+    "line": 30,
+    "category": "vue-text"
+  },
+  {
+    "value": "全部时机（含补记）",
+    "file": "src\\components\\PsychologyAnalysis.vue",
+    "line": 30,
+    "category": "vue-text"
+  },
+  {
+    "value": "下单后补记",
+    "file": "src\\components\\PsychologyAnalysis.vue",
+    "line": 30,
+    "category": "vue-text"
+  },
+  {
+    "value": "时机未记录 / 导入",
+    "file": "src\\components\\PsychologyAnalysis.vue",
+    "line": 30,
+    "category": "vue-text"
+  },
+  {
+    "value": "盈亏币种",
+    "file": "src\\components\\PsychologyAnalysis.vue",
+    "line": 31,
+    "category": "vue-text"
+  },
+  {
+    "value": "全部 · 分币种显示",
+    "file": "src\\components\\PsychologyAnalysis.vue",
+    "line": 31,
+    "category": "vue-text"
+  },
+  {
+    "value": "重置筛选",
+    "file": "src\\components\\PsychologyAnalysis.vue",
+    "line": 37,
+    "category": "vue-text"
+  },
+  {
+    "value": "感觉介入以后，比固定规则多了什么？",
+    "file": "src\\components\\PsychologyAnalysis.vue",
+    "line": 45,
+    "category": "vue-text"
+  },
+  {
+    "value": "A 是按事前方法补算的模拟结果，C 是实际决定；跳过机会的 C 收益为 0。合计和每机会平均仅使用同一批完整配对样本，未完成的机会不计 0。ΔR = (C − A) ÷ 事前共用参考风险。模拟不等同实盘，也不能直接解释为个人能力或 alpha。请检查样本覆盖和最大单次差异，避免少数交易主导结论。B 因子过滤对照暂不启用，先积累 A / C。",
+    "file": "src\\components\\PsychologyAnalysis.vue",
+    "line": 56,
+    "category": "vue-text"
+  },
+  {
+    "value": "已执行交易的心理与结果",
+    "file": "src\\components\\PsychologyAnalysis.vue",
+    "line": 58,
+    "category": "vue-text"
+  },
+  {
+    "value": "按什么比较？",
+    "file": "src\\components\\PsychologyAnalysis.vue",
+    "line": 64,
+    "category": "vue-text"
+  },
+  {
+    "value": "分析维度",
+    "file": "src\\components\\PsychologyAnalysis.vue",
+    "line": 66,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "主要下单动机",
+    "file": "src\\components\\PsychologyAnalysis.vue",
+    "line": 67,
+    "category": "vue-text"
+  },
+  {
+    "value": "当时的情绪",
+    "file": "src\\components\\PsychologyAnalysis.vue",
+    "line": 67,
+    "category": "vue-text"
+  },
+  {
+    "value": "冲动强度",
+    "file": "src\\components\\PsychologyAnalysis.vue",
+    "line": 67,
+    "category": "vue-text"
+  },
+  {
+    "value": "最终规则执行",
+    "file": "src\\components\\PsychologyAnalysis.vue",
+    "line": 67,
+    "category": "vue-text"
+  },
+  {
+    "value": "动机 × 规则执行",
+    "file": "src\\components\\PsychologyAnalysis.vue",
+    "line": 67,
+    "category": "vue-text"
+  },
+  {
+    "value": "守规则和盈亏，分开看",
+    "file": "src\\components\\PsychologyAnalysis.vue",
+    "line": 74,
+    "category": "vue-text"
+  },
+  {
+    "value": "按规则亏损和违规赚钱都如实计入。最终执行情况以结束时的复盘为准。",
+    "file": "src\\components\\PsychologyAnalysis.vue",
+    "line": 77,
+    "category": "vue-text"
+  },
+  {
+    "value": "统计口径：一笔交易只计一次；仅“已结束且已填写盈亏”的交易参与结果分析，0 计为持平。未执行计划、已取消记录不计入样本。交易占比的分母为当前筛选内所有已执行交易；亏损占比按每笔最终净亏损的绝对值计算。不同币种分别统计。这里显示的是相关性，不能直接证明心理导致盈亏；小样本、仓位和行情差异都会影响结果。",
+    "file": "src\\components\\PsychologyAnalysis.vue",
+    "line": 84,
+    "category": "vue-text"
+  },
+  {
+    "value": "固定规则 → 我的决定",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 3,
+    "category": "vue-text"
+  },
+  {
+    "value": "每个符合观察场景的机会都可记录，包括最后没做的机会。先留对照，再看结果。",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 5,
+    "category": "vue-text"
+  },
+  {
+    "value": "对照规则版本 *",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 8,
+    "category": "vue-text"
+  },
+  {
+    "value": "尚无固定规则",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 11,
+    "category": "vue-text"
+  },
+  {
+    "value": "创建固定规则 / 新版本",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 21,
+    "category": "vue-text"
+  },
+  {
+    "value": "保存会新增一个不可覆盖的版本；没有预设有效阈值，请填写自己的规则。保存后的模板保存在当前 CloudBase 账号。",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 23,
+    "category": "vue-text"
+  },
+  {
+    "value": "规则名称",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 26,
+    "category": "vue-text"
+  },
+  {
+    "value": "例如：日线趋势 + 4h 回调",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 28,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "版本号",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 30,
+    "category": "vue-text"
+  },
+  {
+    "value": "例如 v1",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 32,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "适用场景",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 34,
+    "category": "vue-text"
+  },
+  {
+    "value": "明确品种范围、周期和市场环境",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 36,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "可核对的入场条件",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 38,
+    "category": "vue-text"
+  },
+  {
+    "value": "写成可判断是 / 否的条件，避免‘位置舒服’",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 40,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "退出 / 失效条件",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 42,
+    "category": "vue-text"
+  },
+  {
+    "value": "何时止损、止盈、超时退出",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 44,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "仓位和风险边界",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 46,
+    "category": "vue-text"
+  },
+  {
+    "value": "不能被其他信号抵消的风险限制",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 48,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "A 对照的测量方法",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 50,
+    "category": "vue-text"
+  },
+  {
+    "value": "事前固定：可成交价格、退出时点 / 规则、仓位、手续费、滑点和资金费口径。A 与 C 使用相同机会和风险基准。",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 52,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "规则验证状态（自述）",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 54,
+    "category": "vue-text"
+  },
+  {
+    "value": "尚未验证",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 54,
+    "category": "vue-text"
+  },
+  {
+    "value": "仅探索 / 历史观察",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 54,
+    "category": "vue-text"
+  },
+  {
+    "value": "已做前向检验（自行核对）",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 54,
+    "category": "vue-text"
+  },
+  {
+    "value": "保存为新规则版本",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 61,
+    "category": "vue-text"
+  },
+  {
+    "value": "本次机会的事前决定",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 73,
+    "category": "vue-text"
+  },
+  {
+    "value": "A · 固定规则会怎么做？ *",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 75,
+    "category": "vue-text"
+  },
+  {
+    "value": "请选择",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 75,
+    "category": "vue-text"
+  },
+  {
+    "value": "开仓",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 75,
+    "category": "vue-text"
+  },
+  {
+    "value": "不开仓",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 75,
+    "category": "vue-text"
+  },
+  {
+    "value": "条件不明确 / 没有规则",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 75,
+    "category": "vue-text"
+  },
+  {
+    "value": "C · 我这次决定怎么做？ *",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 76,
+    "category": "vue-text"
+  },
+  {
+    "value": "开仓（进场前保存为待执行）",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 76,
+    "category": "vue-text"
+  },
+  {
+    "value": "跳过这次机会（未持仓）",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 76,
+    "category": "vue-text"
+  },
+  {
+    "value": "继续等待",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 76,
+    "category": "vue-text"
+  },
+  {
+    "value": "我对原规则做了什么改变？ *",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 77,
+    "category": "vue-text"
+  },
+  {
+    "value": "按原规则",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 77,
+    "category": "vue-text"
+  },
+  {
+    "value": "提前入场",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 77,
+    "category": "vue-text"
+  },
+  {
+    "value": "过滤 / 跳过",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 77,
+    "category": "vue-text"
+  },
+  {
+    "value": "改变仓位",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 77,
+    "category": "vue-text"
+  },
+  {
+    "value": "规则外开仓",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 77,
+    "category": "vue-text"
+  },
+  {
+    "value": "其他干预",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 77,
+    "category": "vue-text"
+  },
+  {
+    "value": "这次统一对照的币种 *",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 78,
+    "category": "vue-text"
+  },
+  {
+    "value": "如 USDT",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 82,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "事前固定的参考风险金额（选填）",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 84,
+    "category": "vue-text"
+  },
+  {
+    "value": "A / C 共用的 1R 金额",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 89,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "用于净盈亏 ÷ 事前参考风险；缺失时不计算 R。",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 90,
+    "category": "vue-text"
+  },
+  {
+    "value": "我额外相信什么？为什么改变？",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 91,
+    "category": "vue-text"
+  },
+  {
+    "value": "例如：规则还没确认，但我认为不会再回踩；如果不加这个判断，我会继续等。",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 93,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "有干预时填写。",
+    "file": "src\\components\\RuleDecisionCard.vue",
+    "line": 94,
+    "category": "vue-text"
+  },
+  {
+    "value": "从",
+    "file": "src\\components\\TradeDateFilter.vue",
+    "line": 8,
+    "category": "vue-text"
+  },
+  {
+    "value": "开始日期",
+    "file": "src\\components\\TradeDateFilter.vue",
+    "line": 14,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "到",
+    "file": "src\\components\\TradeDateFilter.vue",
+    "line": 20,
+    "category": "vue-text"
+  },
+  {
+    "value": "结束日期",
+    "file": "src\\components\\TradeDateFilter.vue",
+    "line": 26,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "快捷日期范围",
+    "file": "src\\components\\TradeDateFilter.vue",
+    "line": 31,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "全部日期",
+    "file": "src\\components\\TradeDateFilter.vue",
+    "line": 40,
+    "category": "vue-text"
+  },
+  {
+    "value": "近 7 天",
+    "file": "src\\components\\TradeDateFilter.vue",
+    "line": 52,
+    "category": "js-string"
+  },
+  {
+    "value": "近 1 个月",
+    "file": "src\\components\\TradeDateFilter.vue",
+    "line": 52,
+    "category": "js-string"
+  },
+  {
+    "value": "近 3 个月",
+    "file": "src\\components\\TradeDateFilter.vue",
+    "line": 52,
+    "category": "js-string"
+  },
+  {
+    "value": "记下此刻的自己",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 10,
+    "category": "vue-text"
+  },
+  {
+    "value": "先记动机、情绪和规则。平仓后再回来核对结果。",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 11,
+    "category": "vue-text"
+  },
+  {
+    "value": "取消编辑并关闭弹框",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 18,
+    "category": "vue-text"
+  },
+  {
+    "value": "新建记录",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 26,
+    "category": "vue-text"
+  },
+  {
+    "value": "不需要写完整分析，先留下当时的真实想法。",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 26,
+    "category": "vue-text"
+  },
+  {
+    "value": "保留做决定时的状态。",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 35,
+    "category": "vue-text"
+  },
+  {
+    "value": "已经下单，补记状态",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 40,
+    "category": "vue-text"
+  },
+  {
+    "value": "分析时可单独查看补记样本。",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 40,
+    "category": "vue-text"
+  },
+  {
+    "value": "原记录时机不详",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 48,
+    "category": "vue-text"
+  },
+  {
+    "value": "保留未知状态，不推测当时何时记录。",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 48,
+    "category": "vue-text"
+  },
+  {
+    "value": "01 · 这笔交易",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 53,
+    "category": "vue-text"
+  },
+  {
+    "value": "每笔单独记录，避免把不同心理混在一起。",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 53,
+    "category": "vue-text"
+  },
+  {
+    "value": "＋ 同状态的其他品种",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 58,
+    "category": "vue-text"
+  },
+  {
+    "value": "交易日期",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 62,
+    "category": "vue-text"
+  },
+  {
+    "value": "选择交易日期",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 69,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "02 · 我现在为什么想做这笔单？",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 82,
+    "category": "vue-text"
+  },
+  {
+    "value": "最主要的下单动机 *",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 85,
+    "category": "vue-text"
+  },
+  {
+    "value": "请选择真实原因",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 85,
+    "category": "vue-text"
+  },
+  {
+    "value": "规则信号：满足了预设条件",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 85,
+    "category": "vue-text"
+  },
+  {
+    "value": "纯靠感觉：觉得会涨 / 会跌",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 85,
+    "category": "vue-text"
+  },
+  {
+    "value": "临时冲动：突然就想下单",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 85,
+    "category": "vue-text"
+  },
+  {
+    "value": "害怕错过：怕行情跑了",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 85,
+    "category": "vue-text"
+  },
+  {
+    "value": "想追回亏损：想扳回一笔",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 85,
+    "category": "vue-text"
+  },
+  {
+    "value": "其他原因",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 85,
+    "category": "vue-text"
+  },
+  {
+    "value": "记不清了",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 85,
+    "category": "vue-text"
+  },
+  {
+    "value": "当时最明显的情绪 *",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 86,
+    "category": "vue-text"
+  },
+  {
+    "value": "平静",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 86,
+    "category": "vue-text"
+  },
+  {
+    "value": "兴奋 / 急迫",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 86,
+    "category": "vue-text"
+  },
+  {
+    "value": "焦虑 / 害怕错过",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 86,
+    "category": "vue-text"
+  },
+  {
+    "value": "害怕亏损",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 86,
+    "category": "vue-text"
+  },
+  {
+    "value": "懊恼 / 想追回",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 86,
+    "category": "vue-text"
+  },
+  {
+    "value": "过度自信",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 86,
+    "category": "vue-text"
+  },
+  {
+    "value": "疲惫 / 分心",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 86,
+    "category": "vue-text"
+  },
+  {
+    "value": "有多想立刻下单？（事前必填）",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 90,
+    "category": "vue-text"
+  },
+  {
+    "value": "0–10 分；补记时回忆不清可留空",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 90,
+    "category": "vue-text"
+  },
+  {
+    "value": "0 · 没有冲动",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 90,
+    "category": "vue-text"
+  },
+  {
+    "value": "10 · 非常强",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 90,
+    "category": "vue-text"
+  },
+  {
+    "value": "冲动较强。记下触发点，留待以后比较。",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 93,
+    "category": "vue-text"
+  },
+  {
+    "value": "是什么触发了我？（选填）",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 94,
+    "category": "vue-text"
+  },
+  {
+    "value": "例如：刚止损、突然拉升、看到别人赚钱",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 96,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "留一句当时的原话（选填）",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 98,
+    "category": "vue-text"
+  },
+  {
+    "value": "例如：没什么信号，但我觉得这次一定会涨，忍不住想买。",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 100,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "还有其他心理信号？（可多选）",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 104,
+    "category": "vue-text"
+  },
+  {
+    "value": "害怕错过",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 108,
+    "category": "vue-text"
+  },
+  {
+    "value": "先行动后思考",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 112,
+    "category": "vue-text"
+  },
+  {
+    "value": "想缓解情绪 / 证明自己",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 116,
+    "category": "vue-text"
+  },
+  {
+    "value": "已经偏离规则",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 120,
+    "category": "vue-text"
+  },
+  {
+    "value": "03 · 此刻的规则情况",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 125,
+    "category": "vue-text"
+  },
+  {
+    "value": "这次入场是否符合自己的规则？ *",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 127,
+    "category": "vue-text"
+  },
+  {
+    "value": "完全符合",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 127,
+    "category": "vue-text"
+  },
+  {
+    "value": "有部分偏离",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 127,
+    "category": "vue-text"
+  },
+  {
+    "value": "明知不符合，仍然想做 / 已经做了",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 127,
+    "category": "vue-text"
+  },
+  {
+    "value": "我没有明确规则",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 127,
+    "category": "vue-text"
+  },
+  {
+    "value": "暂时无法判断",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 127,
+    "category": "vue-text"
+  },
+  {
+    "value": "这里只记录入场判断；整笔交易是否守规则，在结束时单独核对。",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 127,
+    "category": "vue-text"
+  },
+  {
+    "value": "对照哪条规则？（选填）",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 128,
+    "category": "vue-text"
+  },
+  {
+    "value": "例如：等回踩确认；单笔风险不超过 1%",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 130,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "我跳过 / 改变了什么？（选填）",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 132,
+    "category": "vue-text"
+  },
+  {
+    "value": "例如：没等确认就追了；临时加大仓位；没有偏离则留空。",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 134,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "补充交易假设与开仓检查（选填）",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 139,
+    "category": "vue-text"
+  },
+  {
+    "value": "观察周期",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 141,
+    "category": "vue-text"
+  },
+  {
+    "value": "例如 1h",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 144,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "交易理由 / 假设",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 146,
+    "category": "vue-text"
+  },
+  {
+    "value": "如果需要，再补充策略依据。",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 149,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "开仓检查（可选）",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 156,
+    "category": "vue-text"
+  },
+  {
+    "value": "用于保留额外的计划信息，不代替实际执行复盘。",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 160,
+    "category": "vue-text"
+  },
+  {
+    "value": "策略条件成立",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 165,
+    "category": "vue-text"
+  },
+  {
+    "value": "失效 / 止损条件明确",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 169,
+    "category": "vue-text"
+  },
+  {
+    "value": "仓位与风险已核算",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 173,
+    "category": "vue-text"
+  },
+  {
+    "value": "能接受计划止损",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 177,
+    "category": "vue-text"
+  },
+  {
+    "value": "保存当时状态",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 188,
+    "category": "vue-text"
+  },
+  {
+    "value": "清空表单",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 194,
+    "category": "vue-text"
+  },
+  {
+    "value": "请先补全以下内容",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 203,
+    "category": "vue-text"
+  },
+  {
+    "value": "今天",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 221,
+    "category": "js-string"
+  },
+  {
+    "value": "昨天",
+    "file": "src\\components\\TradeEntryForm.vue",
+    "line": 222,
+    "category": "js-string"
+  },
+  {
+    "value": "回看当时的判断和计划，记下实际动作与当时预期的盈亏。",
+    "file": "src\\components\\TradeHistory.vue",
+    "line": 7,
+    "category": "vue-text"
+  },
+  {
+    "value": "已跳过机会",
+    "file": "src\\components\\TradeHistory.vue",
+    "line": 30,
+    "category": "vue-text"
+  },
+  {
+    "value": "计划中",
+    "file": "src\\components\\TradeHistory.vue",
+    "line": 33,
+    "category": "vue-text"
+  },
+  {
+    "value": "已取消",
+    "file": "src\\components\\TradeHistory.vue",
+    "line": 42,
+    "category": "vue-text"
+  },
+  {
+    "value": "复盘状态",
+    "file": "src\\components\\TradeHistory.vue",
+    "line": 46,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "全部复盘状态",
+    "file": "src\\components\\TradeHistory.vue",
+    "line": 49,
+    "category": "vue-text"
+  },
+  {
+    "value": "待复盘",
+    "file": "src\\components\\TradeHistory.vue",
+    "line": 51,
+    "category": "vue-text"
+  },
+  {
+    "value": "复盘日期",
+    "file": "src\\components\\TradeHistory.vue",
+    "line": 67,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "OKX 完整交易汇总",
+    "file": "src\\components\\TradeSummary.vue",
+    "line": 2,
+    "category": "vue-attribute"
+  },
+  {
+    "value": "当前筛选没有可汇总的 OKX 交易。",
+    "file": "src\\components\\TradeSummary.vue",
+    "line": 7,
+    "category": "vue-text"
+  },
+  {
+    "value": "已整理交易组",
+    "file": "src\\components\\TradeSummary.vue",
+    "line": 15,
+    "category": "vue-text"
+  },
+  {
+    "value": "含已平仓与范围未闭合的交易组",
+    "file": "src\\components\\TradeSummary.vue",
+    "line": 22,
+    "category": "vue-text"
+  },
+  {
+    "value": "范围待核对",
+    "file": "src\\components\\TradeSummary.vue",
+    "line": 27,
+    "category": "vue-text"
+  },
+  {
+    "value": "缺少开仓、未平完或金额不完整",
+    "file": "src\\components\\TradeSummary.vue",
+    "line": 34,
+    "category": "vue-text"
+  },
+  {
+    "value": "完整交易扣费后盈亏",
+    "file": "src\\components\\TradeSummary.vue",
+    "line": 39,
+    "category": "vue-text"
+  },
+  {
+    "value": "按完整平仓记录汇总",
+    "file": "src\\components\\TradeSummary.vue",
+    "line": 49,
+    "category": "vue-text"
+  },
+  {
+    "value": "已平仓胜率",
+    "file": "src\\components\\TradeSummary.vue",
+    "line": 54,
+    "category": "vue-text"
+  },
+  {
+    "value": "自动计算，不需要填写心理或复盘",
+    "file": "src\\components\\TradeSummary.vue",
+    "line": 64,
+    "category": "vue-text"
+  },
+  {
+    "value": "自述已做前向检验",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 3,
+    "category": "js-string"
+  },
+  {
+    "value": "未注明验证状态",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 14,
+    "category": "js-string"
+  },
+  {
+    "value": "场景",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 14,
+    "category": "js-string"
+  },
+  {
+    "value": "入场",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 14,
+    "category": "js-string"
+  },
+  {
+    "value": "退出",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 14,
+    "category": "js-string"
+  },
+  {
+    "value": "风险边界",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 14,
+    "category": "js-string"
+  },
+  {
+    "value": "对照方法",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 14,
+    "category": "js-string"
+  },
+  {
+    "value": "未填写",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 14,
+    "category": "js-string"
+  },
+  {
+    "value": "没有固定规则时，可记录心理和结果，但不推测 A 对照。",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 14,
+    "category": "js-string"
+  },
+  {
+    "value": "请填全名称、版本、场景、入场、退出、风险边界与测量方法。",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 24,
+    "category": "js-string"
+  },
+  {
+    "value": "这个名称与版本已存在，请使用新的版本号，旧版本保持不变。",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 25,
+    "category": "js-string"
+  },
+  {
+    "value": "已新增固定版本。以后修改请保存为另一版本。",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 39,
+    "category": "js-string"
+  },
+  {
+    "value": "A：固定规则的决定",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 60,
+    "category": "js-string"
+  },
+  {
+    "value": "C：本次实际决定",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 60,
+    "category": "js-string"
+  },
+  {
+    "value": "对原规则的改变",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 60,
+    "category": "js-string"
+  },
+  {
+    "value": "明确的 A 对照需要选择固定规则版本",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 62,
+    "category": "js-string"
+  },
+  {
+    "value": "干预理由：我额外相信什么",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 63,
+    "category": "js-string"
+  },
+  {
+    "value": "A 与 C 决定不同，请如实选择干预类型",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 64,
+    "category": "js-string"
+  },
+  {
+    "value": "已经持仓的交易不能标记为未持仓跳过；请改为开仓，或选择事前记录",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 65,
+    "category": "js-string"
+  },
+  {
+    "value": "有效的对照币种",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 66,
+    "category": "js-string"
+  },
+  {
+    "value": "参考风险必须大于 0，或留空",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 67,
+    "category": "js-string"
+  },
+  {
+    "value": "A：{0} → C 当时决定：{1} · {2}",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 80,
+    "category": "js-markup"
+  },
+  {
+    "value": "事前理由：{0}",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 80,
+    "category": "js-markup"
+  },
+  {
+    "value": "参考风险：{0} {1} · {2}",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 80,
+    "category": "js-markup"
+  },
+  {
+    "value": "未固定规则",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 80,
+    "category": "js-string"
+  },
+  {
+    "value": "未额外干预",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 80,
+    "category": "js-string"
+  },
+  {
+    "value": "未记录",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 80,
+    "category": "js-string"
+  },
+  {
+    "value": "事前留档",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 80,
+    "category": "js-string"
+  },
+  {
+    "value": "补记 / 时机不详",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 80,
+    "category": "js-string"
+  },
+  {
+    "value": "查看冻结的规则与测量口径",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 80,
+    "category": "js-markup"
+  },
+  {
+    "value": "场景：{0}",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 80,
+    "category": "js-markup"
+  },
+  {
+    "value": "入场：{0}",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 80,
+    "category": "js-markup"
+  },
+  {
+    "value": "退出：{0}",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 80,
+    "category": "js-markup"
+  },
+  {
+    "value": "风险：{0}",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 80,
+    "category": "js-markup"
+  },
+  {
+    "value": "验证状态：{0}",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 80,
+    "category": "js-markup"
+  },
+  {
+    "value": "测量方法：{0}",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 80,
+    "category": "js-markup"
+  },
+  {
+    "value": "A 固定规则对照（模拟）",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 85,
+    "category": "js-markup"
+  },
+  {
+    "value": "同一次机会，按冻结规则和测量方法补算。与实际资金盈亏分开；不开仓计 0，缺失不计 0。",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 85,
+    "category": "js-markup"
+  },
+  {
+    "value": "R 基准：{0} {1}",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 85,
+    "category": "js-markup"
+  },
+  {
+    "value": "A · 含成本的模拟净盈亏 {0}",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 85,
+    "category": "js-markup"
+  },
+  {
+    "value": "未算清可留空",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 85,
+    "category": "js-markup"
+  },
+  {
+    "value": "已按事前冻结的方法核对可成交价格、退出、仓位与所有适用成本",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 85,
+    "category": "js-markup"
+  },
+  {
+    "value": "A 按规则不开仓：该机会收益为 0。",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 85,
+    "category": "js-string"
+  },
+  {
+    "value": "A 条件不明确，保留记录，不生成模拟收益。",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 85,
+    "category": "js-string"
+  },
+  {
+    "value": "事前未填写，无法计算 R",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 85,
+    "category": "js-string"
+  },
+  {
+    "value": "当前 {0} 次机会，包括 {1} 次未持仓跳过；{2} 次有完整 A / C 对照。每行固定规则版本、留档时机、币种与干预类型，避免混合计算。",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 94,
+    "category": "js-template"
+  },
+  {
+    "value": "A 固定规则模拟 vs C 实际决定 · 按同一次机会配对",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 96,
+    "category": "js-markup"
+  },
+  {
+    "value": "规则 / 干预",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 96,
+    "category": "js-markup"
+  },
+  {
+    "value": "机会 / 跳过 / 配对",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 96,
+    "category": "js-markup"
+  },
+  {
+    "value": "A 模拟合计",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 96,
+    "category": "js-markup"
+  },
+  {
+    "value": "C 实际合计",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 96,
+    "category": "js-markup"
+  },
+  {
+    "value": "C − A 合计 / 每机会",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 96,
+    "category": "js-markup"
+  },
+  {
+    "value": "改善 / 变差 / 相同",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 96,
+    "category": "js-markup"
+  },
+  {
+    "value": "平均 ΔR / 有 R 样本",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 96,
+    "category": "js-markup"
+  },
+  {
+    "value": "最大单次绝对差",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 96,
+    "category": "js-markup"
+  },
+  {
+    "value": "事前记录",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 96,
+    "category": "js-string"
+  },
+  {
+    "value": "先选择固定规则并记录一次机会，包括没有做的信号。旧交易继续保留在下方心理统计中。",
+    "file": "src\\composables\\decisionCards.mjs",
+    "line": 96,
+    "category": "js-markup-string"
+  },
+  {
+    "value": "拿不准",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 8,
+    "category": "js-string"
+  },
+  {
+    "value": "很兴奋，想马上开",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 8,
+    "category": "js-string"
+  },
+  {
+    "value": "怕错过反弹",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 8,
+    "category": "js-string"
+  },
+  {
+    "value": "止损后想赚回来",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 9,
+    "category": "js-string"
+  },
+  {
+    "value": "信号到了，但怕亏",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 9,
+    "category": "js-string"
+  },
+  {
+    "value": "已触发",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 11,
+    "category": "js-string"
+  },
+  {
+    "value": "还没触发",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 11,
+    "category": "js-string"
+  },
+  {
+    "value": "说不清",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 11,
+    "category": "js-string"
+  },
+  {
+    "value": "算过，能接受",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 12,
+    "category": "js-string"
+  },
+  {
+    "value": "超出预算",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 12,
+    "category": "js-string"
+  },
+  {
+    "value": "还没算清",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 12,
+    "category": "js-string"
+  },
+  {
+    "value": "按计划开仓",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 13,
+    "category": "js-string"
+  },
+  {
+    "value": "开了仓，执行有偏离",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 13,
+    "category": "js-string"
+  },
+  {
+    "value": "最后没有开仓",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 13,
+    "category": "js-string"
+  },
+  {
+    "value": "按计划执行",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 14,
+    "category": "js-string"
+  },
+  {
+    "value": "执行了，有偏离",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 14,
+    "category": "js-string"
+  },
+  {
+    "value": "最后没有执行",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 14,
+    "category": "js-string"
+  },
+  {
+    "value": "重新开仓",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 15,
+    "category": "js-string"
+  },
+  {
+    "value": "改止损",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 16,
+    "category": "js-string"
+  },
+  {
+    "value": "改止盈",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 16,
+    "category": "js-string"
+  },
+  {
+    "value": "止损离场",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 17,
+    "category": "js-string"
+  },
+  {
+    "value": "止盈离场",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 17,
+    "category": "js-string"
+  },
+  {
+    "value": "主动平仓",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 17,
+    "category": "js-string"
+  },
+  {
+    "value": "其他",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 17,
+    "category": "js-string"
+  },
+  {
+    "value": "盈利",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 18,
+    "category": "js-string"
+  },
+  {
+    "value": "亏损",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 18,
+    "category": "js-string"
+  },
+  {
+    "value": "基本持平",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 18,
+    "category": "js-string"
+  },
+  {
+    "value": "支持理由一",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 22,
+    "category": "js-string"
+  },
+  {
+    "value": "哪条预设信号已经出现？",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 22,
+    "category": "js-string"
+  },
+  {
+    "value": "支持理由二",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 23,
+    "category": "js-string"
+  },
+  {
+    "value": "还有什么独立证据支持入场？",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 23,
+    "category": "js-string"
+  },
+  {
+    "value": "反对理由一",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 24,
+    "category": "js-string"
+  },
+  {
+    "value": "最有分量的反向证据是什么？",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 24,
+    "category": "js-string"
+  },
+  {
+    "value": "反对理由二 · 失效条件",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 25,
+    "category": "js-string"
+  },
+  {
+    "value": "出现什么可观察的情况，入场逻辑就失效？",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 25,
+    "category": "js-string"
+  },
+  {
+    "value": "计划止损",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 26,
+    "category": "js-string"
+  },
+  {
+    "value": "写下价格或触发条件",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 26,
+    "category": "js-string"
+  },
+  {
+    "value": "触发止损时预计亏多少？",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 27,
+    "category": "js-string"
+  },
+  {
+    "value": "例如 20 USDT",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 27,
+    "category": "js-string"
+  },
+  {
+    "value": "计划止盈",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 28,
+    "category": "js-string"
+  },
+  {
+    "value": "触发止盈时预计赚多少？",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 29,
+    "category": "js-string"
+  },
+  {
+    "value": "例如 40 USDT",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 29,
+    "category": "js-string"
+  },
+  {
+    "value": "原计划是什么？",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 32,
+    "category": "js-string"
+  },
+  {
+    "value": "写下原仓位、止损或止盈计划",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 32,
+    "category": "js-string"
+  },
+  {
+    "value": "现在想改成什么？",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 33,
+    "category": "js-string"
+  },
+  {
+    "value": "写下调整后的仓位、价格或条件",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 33,
+    "category": "js-string"
+  },
+  {
+    "value": "什么新证据值得我改？",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 34,
+    "category": "js-string"
+  },
+  {
+    "value": "还没有新证据时，可以直接写下来",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 34,
+    "category": "js-string"
+  },
+  {
+    "value": "调整后，整笔仓位触发止损预计亏多少？",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 35,
+    "category": "js-string"
+  },
+  {
+    "value": "例如 30 USDT",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 35,
+    "category": "js-string"
+  },
+  {
+    "value": "例如 BTC 或 SNDK",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 55,
+    "category": "js-markup"
+  },
+  {
+    "value": "我想做什么？",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 56,
+    "category": "js-markup"
+  },
+  {
+    "value": "计划调整数量 / 比例（选填）",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 61,
+    "category": "js-markup"
+  },
+  {
+    "value": "我为什么突然想行动？",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 63,
+    "category": "js-markup"
+  },
+  {
+    "value": "写下心里的原话。例如，刚止损，看到价格拉起来，怕再错过反弹。",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 63,
+    "category": "js-markup"
+  },
+  {
+    "value": "我现在对行情的判断是什么？依据是什么？",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 64,
+    "category": "js-markup"
+  },
+  {
+    "value": "写下判断和新出现的证据。还没看到新信号，也可以直接写下来。",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 64,
+    "category": "js-markup"
+  },
+  {
+    "value": "假设上一笔盈亏为零，我还会现在做同一个动作吗？",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 65,
+    "category": "js-markup"
+  },
+  {
+    "value": "保存当下",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 67,
+    "category": "js-markup"
+  },
+  {
+    "value": "新记一条",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 68,
+    "category": "js-markup"
+  },
+  {
+    "value": "计划检查",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 71,
+    "category": "js-markup"
+  },
+  {
+    "value": "把上面的判断填入支持理由一",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 72,
+    "category": "js-markup"
+  },
+  {
+    "value": "请选择这次操作对应的原交易",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 97,
+    "category": "js-string"
+  },
+  {
+    "value": "先记录开仓决策或导入 OKX 仓位",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 97,
+    "category": "js-string"
+  },
+  {
+    "value": "准备开仓？核对正反理由与风险",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 109,
+    "category": "js-string"
+  },
+  {
+    "value": "准备调整？核对原计划与新证据",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 109,
+    "category": "js-string"
+  },
+  {
+    "value": "保存开仓计划",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 110,
+    "category": "js-string"
+  },
+  {
+    "value": "保存调整计划",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 110,
+    "category": "js-string"
+  },
+  {
+    "value": "行动的触发点",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 150,
+    "category": "js-string"
+  },
+  {
+    "value": "对行情的判断和依据",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 150,
+    "category": "js-string"
+  },
+  {
+    "value": "请填写「{0}」。",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 157,
+    "category": "js-template"
+  },
+  {
+    "value": "原记录已找不到。你可以点「新记一条」。",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 164,
+    "category": "js-string"
+  },
+  {
+    "value": "这条自检已有复盘。要记录其他标的或动作，请点「新记一条」。",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 178,
+    "category": "js-string"
+  },
+  {
+    "value": "保存失败，请重试。",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 197,
+    "category": "js-string"
+  },
+  {
+    "value": "{0} · {1}，可以在「决策复盘」回看。",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 203,
+    "category": "js-template"
+  },
+  {
+    "value": "计划已保存",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 203,
+    "category": "js-string"
+  },
+  {
+    "value": "当时的想法已保存",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 203,
+    "category": "js-string"
+  },
+  {
+    "value": "所选日期范围内还没有看单自检。",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 211,
+    "category": "js-markup-string"
+  },
+  {
+    "value": "看单自检与实际执行 · 按自检日期统计",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 218,
+    "category": "js-markup"
+  },
+  {
+    "value": "想做的动作或旧记录状态",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 218,
+    "category": "js-markup"
+  },
+  {
+    "value": "次数",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 218,
+    "category": "js-markup"
+  },
+  {
+    "value": "执行有偏离",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 218,
+    "category": "js-markup"
+  },
+  {
+    "value": "没有执行",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 218,
+    "category": "js-markup"
+  },
+  {
+    "value": "入场信号 · {0}　止损风险 · {1}",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 222,
+    "category": "js-markup"
+  },
+  {
+    "value": "未填",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 222,
+    "category": "js-string"
+  },
+  {
+    "value": "为什么想行动",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 226,
+    "category": "js-markup"
+  },
+  {
+    "value": "当时的判断与依据",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 227,
+    "category": "js-markup"
+  },
+  {
+    "value": "当时确认的计划",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 228,
+    "category": "js-string"
+  },
+  {
+    "value": "当时记录的计划草稿",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 228,
+    "category": "js-string"
+  },
+  {
+    "value": "未填预期",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 243,
+    "category": "js-string"
+  },
+  {
+    "value": "{0} 刀",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 245,
+    "category": "js-template"
+  },
+  {
+    "value": "开单前状态",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 275,
+    "category": "js-string"
+  },
+  {
+    "value": "已复盘",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 282,
+    "category": "js-markup"
+  },
+  {
+    "value": "待复盘 {0} 次",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 282,
+    "category": "js-markup"
+  },
+  {
+    "value": "按计划执行率",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 283,
+    "category": "js-markup"
+  },
+  {
+    "value": "按计划 {0} / 实际有执行 {1}",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 283,
+    "category": "js-markup"
+  },
+  {
+    "value": "执行偏离",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 284,
+    "category": "js-markup"
+  },
+  {
+    "value": "最后没有执行 {0} 次",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 284,
+    "category": "js-markup"
+  },
+  {
+    "value": "对账收益 · 最终实际",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 285,
+    "category": "js-markup"
+  },
+  {
+    "value": "整笔实际金额覆盖 {0} / {1} 笔",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 286,
+    "category": "js-markup"
+  },
+  {
+    "value": "初次预估 {0}",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 287,
+    "category": "js-markup"
+  },
+  {
+    "value": "{0} 刀（{1} / {2} 笔）",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 287,
+    "category": "js-template"
+  },
+  {
+    "value": "实际行动与当时的盈亏预期",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 289,
+    "category": "js-markup"
+  },
+  {
+    "value": "实际行动",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 289,
+    "category": "js-markup"
+  },
+  {
+    "value": "已填预期",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 289,
+    "category": "js-markup"
+  },
+  {
+    "value": "预期盈 / 亏 / 平",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 289,
+    "category": "js-markup"
+  },
+  {
+    "value": "所选日期内没有决策记录",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 290,
+    "category": "js-markup-string"
+  },
+  {
+    "value": "逐笔对账",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 291,
+    "category": "js-markup"
+  },
+  {
+    "value": "标的与当时动作",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 291,
+    "category": "js-markup"
+  },
+  {
+    "value": "最终实际",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 291,
+    "category": "js-markup"
+  },
+  {
+    "value": "初次预估",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 291,
+    "category": "js-markup"
+  },
+  {
+    "value": "选择实际行动",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 298,
+    "category": "js-markup"
+  },
+  {
+    "value": "初次预期盈亏（选填）",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 299,
+    "category": "js-markup"
+  },
+  {
+    "value": "初次预期金额（刀，选填）",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 300,
+    "category": "js-markup"
+  },
+  {
+    "value": "例如 20",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 300,
+    "category": "js-markup"
+  },
+  {
+    "value": "最终实际盈亏（刀，选填）",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 301,
+    "category": "js-markup"
+  },
+  {
+    "value": "亏损填负数",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 301,
+    "category": "js-markup"
+  },
+  {
+    "value": "实际收益率（%，选填）",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 302,
+    "category": "js-markup"
+  },
+  {
+    "value": "例如 -5",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 302,
+    "category": "js-markup"
+  },
+  {
+    "value": "一句话备注（选填）",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 304,
+    "category": "js-markup"
+  },
+  {
+    "value": "可记下次想改的一件事。",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 304,
+    "category": "js-markup"
+  },
+  {
+    "value": "原金额 · {0}",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 300,
+    "category": "js-markup"
+  },
+  {
+    "value": "事后补录 · ",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 311,
+    "category": "js-string"
+  },
+  {
+    "value": "想做 · ",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 311,
+    "category": "js-string"
+  },
+  {
+    "value": "开单前 · ",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 311,
+    "category": "js-string"
+  },
+  {
+    "value": "状态未填",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 311,
+    "category": "js-string"
+  },
+  {
+    "value": "删除这条判断",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 329,
+    "category": "js-markup"
+  },
+  {
+    "value": "本次调整",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 314,
+    "category": "js-string"
+  },
+  {
+    "value": "计划调整",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 314,
+    "category": "js-string"
+  },
+  {
+    "value": "请编辑这条记录，选一下对应的原交易。",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 315,
+    "category": "js-markup-string"
+  },
+  {
+    "value": "此前手填的实际结果 · {0}",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 322,
+    "category": "js-markup"
+  },
+  {
+    "value": "保存复盘",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 327,
+    "category": "js-markup"
+  },
+  {
+    "value": "查看或补计划",
+    "file": "src\\composables\\decisionCheck.js",
+    "line": 328,
+    "category": "js-markup-string"
+  },
+  {
+    "value": "止损",
+    "file": "src\\composables\\exitAdjustments.js",
+    "line": 1,
+    "category": "js-string"
+  },
+  {
+    "value": "止盈",
+    "file": "src\\composables\\exitAdjustments.js",
+    "line": 1,
+    "category": "js-string"
+  },
+  {
+    "value": "按原定规则移动",
+    "file": "src\\composables\\exitAdjustments.js",
+    "line": 3,
+    "category": "js-string"
+  },
+  {
+    "value": "出现新的行情信号",
+    "file": "src\\composables\\exitAdjustments.js",
+    "line": 4,
+    "category": "js-string"
+  },
+  {
+    "value": "仓位或风险变化",
+    "file": "src\\composables\\exitAdjustments.js",
+    "line": 5,
+    "category": "js-string"
+  },
+  {
+    "value": "担心盈利回吐",
+    "file": "src\\composables\\exitAdjustments.js",
+    "line": 6,
+    "category": "js-string"
+  },
+  {
+    "value": "不愿按原位止损",
+    "file": "src\\composables\\exitAdjustments.js",
+    "line": 7,
+    "category": "js-string"
+  },
+  {
+    "value": "{0} {1} 次{2}",
+    "file": "src\\composables\\exitAdjustments.js",
+    "line": 29,
+    "category": "js-template"
+  },
+  {
+    "value": "（最后改到 {0}）",
+    "file": "src\\composables\\exitAdjustments.js",
+    "line": 29,
+    "category": "js-template"
+  },
+  {
+    "value": "查看每次调整",
+    "file": "src\\composables\\exitAdjustments.js",
+    "line": 44,
+    "category": "js-markup"
+  },
+  {
+    "value": "编辑调整",
+    "file": "src\\composables\\exitAdjustments.js",
+    "line": 51,
+    "category": "js-string"
+  },
+  {
+    "value": "记录调整",
+    "file": "src\\composables\\exitAdjustments.js",
+    "line": 51,
+    "category": "js-string"
+  },
+  {
+    "value": "规则信号",
+    "file": "src\\composables\\journalAnalysis.mjs",
+    "line": 2,
+    "category": "js-string"
+  },
+  {
+    "value": "纯靠感觉",
+    "file": "src\\composables\\journalAnalysis.mjs",
+    "line": 2,
+    "category": "js-string"
+  },
+  {
+    "value": "临时冲动",
+    "file": "src\\composables\\journalAnalysis.mjs",
+    "line": 2,
+    "category": "js-string"
+  },
+  {
+    "value": "想追回亏损",
+    "file": "src\\composables\\journalAnalysis.mjs",
+    "line": 3,
+    "category": "js-string"
+  },
+  {
+    "value": "多种动机",
+    "file": "src\\composables\\journalAnalysis.mjs",
+    "line": 3,
+    "category": "js-string"
+  },
+  {
+    "value": "未记录动机",
+    "file": "src\\composables\\journalAnalysis.mjs",
+    "line": 3,
+    "category": "js-string"
+  },
+  {
+    "value": "完全按规则",
+    "file": "src\\composables\\journalAnalysis.mjs",
+    "line": 6,
+    "category": "js-string"
+  },
+  {
+    "value": "部分偏离",
+    "file": "src\\composables\\journalAnalysis.mjs",
+    "line": 6,
+    "category": "js-string"
+  },
+  {
+    "value": "明显违规",
+    "file": "src\\composables\\journalAnalysis.mjs",
+    "line": 6,
+    "category": "js-string"
+  },
+  {
+    "value": "没有明确规则",
+    "file": "src\\composables\\journalAnalysis.mjs",
+    "line": 7,
+    "category": "js-string"
+  },
+  {
+    "value": "尚未核对规则",
+    "file": "src\\composables\\journalAnalysis.mjs",
+    "line": 7,
+    "category": "js-string"
+  },
+  {
+    "value": "未记录情绪",
+    "file": "src\\composables\\journalAnalysis.mjs",
+    "line": 45,
+    "category": "js-string"
+  },
+  {
+    "value": "未记录冲动强度",
+    "file": "src\\composables\\journalAnalysis.mjs",
+    "line": 48,
+    "category": "js-string"
+  },
+  {
+    "value": "0–3 · 低",
+    "file": "src\\composables\\journalAnalysis.mjs",
+    "line": 48,
+    "category": "js-string"
+  },
+  {
+    "value": "4–6 · 中",
+    "file": "src\\composables\\journalAnalysis.mjs",
+    "line": 48,
+    "category": "js-string"
+  },
+  {
+    "value": "7–10 · 高",
+    "file": "src\\composables\\journalAnalysis.mjs",
+    "line": 48,
+    "category": "js-string"
+  },
+  {
+    "value": "返回",
+    "file": "src\\composables\\journalDialogs.js",
+    "line": 6,
+    "category": "js-string"
+  },
+  {
+    "value": "确认保存这次修改到云端？",
+    "file": "src\\composables\\journalDialogs.js",
+    "line": 11,
+    "category": "js-string"
+  },
+  {
+    "value": "确认保存",
+    "file": "src\\composables\\journalDialogs.js",
+    "line": 13,
+    "category": "js-string"
+  },
+  {
+    "value": "确认放弃这次未保存的内容？",
+    "file": "src\\composables\\journalDialogs.js",
+    "line": 17,
+    "category": "js-string"
+  },
+  {
+    "value": "确认取消",
+    "file": "src\\composables\\journalDialogs.js",
+    "line": 19,
+    "category": "js-string"
+  },
+  {
+    "value": "放弃修改",
+    "file": "src\\composables\\journalDialogs.js",
+    "line": 19,
+    "category": "js-string"
+  },
+  {
+    "value": "确认删除",
+    "file": "src\\composables\\journalDialogs.js",
+    "line": 22,
+    "category": "js-string"
+  },
+  {
+    "value": "CSV 引号未闭合",
+    "file": "src\\composables\\okxCsv.mjs",
+    "line": 16,
+    "category": "js-string"
+  },
+  {
+    "value": "无法识别 OKX 明细，缺少 ",
+    "file": "src\\composables\\okxOrderCsv.mjs",
+    "line": 16,
+    "category": "js-string"
+  },
+  {
+    "value": "。实际表头：",
+    "file": "src\\composables\\okxOrderCsv.mjs",
+    "line": 16,
+    "category": "js-string"
+  },
+  {
+    "value": "第 {0} 行的列数与表头不符",
+    "file": "src\\composables\\okxOrderCsv.mjs",
+    "line": 20,
+    "category": "js-template"
+  },
+  {
+    "value": "第 {0} 行缺少订单号、品种或其他必要字段",
+    "file": "src\\composables\\okxOrderCsv.mjs",
+    "line": 22,
+    "category": "js-template"
+  },
+  {
+    "value": " 至 ",
+    "file": "src\\composables\\okxOrderCsv.mjs",
+    "line": 72,
+    "category": "js-string"
+  },
+  {
+    "value": "日期格式不符",
+    "file": "src\\composables\\okxPositions.mjs",
+    "line": 6,
+    "category": "js-string"
+  },
+  {
+    "value": "日期无效",
+    "file": "src\\composables\\okxPositions.mjs",
+    "line": 8,
+    "category": "js-string"
+  },
+  {
+    "value": "请选择含 UID 和下载时区的原始 OKX Position History CSV",
+    "file": "src\\composables\\okxPositions.mjs",
+    "line": 19,
+    "category": "js-string"
+  },
+  {
+    "value": "缺少仓位历史字段，请选 OKX 仓位历史原文件",
+    "file": "src\\composables\\okxPositions.mjs",
+    "line": 21,
+    "category": "js-string"
+  },
+  {
+    "value": "第 {0} 行的列数不符",
+    "file": "src\\composables\\okxPositions.mjs",
+    "line": 23,
+    "category": "js-template"
+  },
+  {
+    "value": "第 {0} 行的 {1} 不是数字",
+    "file": "src\\composables\\okxPositions.mjs",
+    "line": 28,
+    "category": "js-template"
+  },
+  {
+    "value": "第 {0} 行缺少仓位标识或币种",
+    "file": "src\\composables\\okxPositions.mjs",
+    "line": 33,
+    "category": "js-template"
+  },
+  {
+    "value": "第 {0} 行的更新时间早于开仓时间",
+    "file": "src\\composables\\okxPositions.mjs",
+    "line": 36,
+    "category": "js-template"
+  },
+  {
+    "value": "做多",
+    "file": "src\\composables\\okxPositions.mjs",
+    "line": 45,
+    "category": "js-string"
+  },
+  {
+    "value": "做空",
+    "file": "src\\composables\\okxPositions.mjs",
+    "line": 45,
+    "category": "js-string"
+  },
+  {
+    "value": "跳过",
+    "file": "src\\composables\\opportunityAnalysis.mjs",
+    "line": 3,
+    "category": "js-string"
+  },
+  {
+    "value": "不明确",
+    "file": "src\\composables\\opportunityAnalysis.mjs",
+    "line": 3,
+    "category": "js-string"
+  },
+  {
+    "value": "OKX {0} · 订单 {1}",
+    "file": "src\\composables\\orderExecutions.mjs",
+    "line": 47,
+    "category": "js-template"
+  },
+  {
+    "value": "待核对方向",
+    "file": "src\\composables\\orderExecutions.mjs",
+    "line": 52,
+    "category": "js-string"
+  },
+  {
+    "value": "请选择整理后的 OKX 委托成交 JSON",
+    "file": "src\\composables\\orderHistory.mjs",
+    "line": 4,
+    "category": "js-string"
+  },
+  {
+    "value": "委托格式错误或订单号重复",
+    "file": "src\\composables\\orderHistory.mjs",
+    "line": 7,
+    "category": "js-string"
+  },
+  {
+    "value": "开多",
+    "file": "src\\composables\\orderHistoryAnalysis.mjs",
+    "line": 2,
+    "category": "js-string"
+  },
+  {
+    "value": "平多",
+    "file": "src\\composables\\orderHistoryAnalysis.mjs",
+    "line": 2,
+    "category": "js-string"
+  },
+  {
+    "value": "开空",
+    "file": "src\\composables\\orderHistoryAnalysis.mjs",
+    "line": 2,
+    "category": "js-string"
+  },
+  {
+    "value": "平空",
+    "file": "src\\composables\\orderHistoryAnalysis.mjs",
+    "line": 2,
+    "category": "js-string"
+  },
+  {
+    "value": "买入",
+    "file": "src\\composables\\orderHistoryAnalysis.mjs",
+    "line": 2,
+    "category": "js-string"
+  },
+  {
+    "value": "卖出",
+    "file": "src\\composables\\orderHistoryAnalysis.mjs",
+    "line": 2,
+    "category": "js-string"
+  },
+  {
+    "value": "原计划仍成立",
+    "file": "src\\composables\\positionCheck.mjs",
+    "line": 2,
+    "category": "js-string"
+  },
+  {
+    "value": "已经触发止损或退出条件",
+    "file": "src\\composables\\positionCheck.mjs",
+    "line": 3,
+    "category": "js-string"
+  },
+  {
+    "value": "证据有冲突，还需核对",
+    "file": "src\\composables\\positionCheck.mjs",
+    "line": 4,
+    "category": "js-string"
+  },
+  {
+    "value": "当时没定，或现在记不清",
+    "file": "src\\composables\\positionCheck.mjs",
+    "line": 5,
+    "category": "js-string"
+  },
+  {
+    "value": "按原计划处理",
+    "file": "src\\composables\\positionCheck.mjs",
+    "line": 9,
+    "category": "js-string"
+  },
+  {
+    "value": "想放宽止损，等反弹或回本",
+    "file": "src\\composables\\positionCheck.mjs",
+    "line": 10,
+    "category": "js-string"
+  },
+  {
+    "value": "想摊低成本，或补回错过的仓位",
+    "file": "src\\composables\\positionCheck.mjs",
+    "line": 11,
+    "category": "js-string"
+  },
+  {
+    "value": "浮亏让我想提前离场",
+    "file": "src\\composables\\positionCheck.mjs",
+    "line": 12,
+    "category": "js-string"
+  },
+  {
+    "value": "怕利润回吐，想提前止盈",
+    "file": "src\\composables\\positionCheck.mjs",
+    "line": 13,
+    "category": "js-string"
+  },
+  {
+    "value": "遮住成本价，再读一次原定的失效条件。如果改变止损的理由只有“想等回本”，保留原止损。",
+    "file": "src\\composables\\positionCheck.mjs",
+    "line": 17,
+    "category": "js-string"
+  },
+  {
+    "value": "假设你现在空仓，眼前有什么独立的新信号？核对加仓条件和加仓后的总风险。没有新触发时，保持原仓位也是完整决定。",
+    "file": "src\\composables\\positionCheck.mjs",
+    "line": 18,
+    "category": "js-string"
+  },
+  {
+    "value": "先看原定失效条件和风险预算。若两者仍满足，可以等原定检查点；若风险已经越界，按风险计划处理。",
+    "file": "src\\composables\\positionCheck.mjs",
+    "line": 19,
+    "category": "js-string"
+  },
+  {
+    "value": "假设上一笔盈亏是零，你还会在这里止盈吗？把当前证据与原定止盈条件放在一起核对。",
+    "file": "src\\composables\\positionCheck.mjs",
+    "line": 20,
+    "category": "js-string"
+  },
+  {
+    "value": "记下下一次需要行动的价格、信号或检查时间，再把注意力移开。",
+    "file": "src\\composables\\positionCheck.mjs",
+    "line": 21,
+    "category": "js-string"
+  },
+  {
+    "value": "先按原先约定的退出条件处理。持仓检查可以稍后再记，等回本或补仓都不会消除已经发生的触发。",
+    "file": "src\\composables\\positionCheck.mjs",
+    "line": 25,
+    "category": "js-string"
+  },
+  {
+    "value": "可以如实记下缺少计划。先核对当前敞口和可承担的损失，再决定下一步。",
+    "file": "src\\composables\\positionCheck.mjs",
+    "line": 27,
+    "category": "js-string"
+  },
+  {
+    "value": "写下一条可能推翻当前判断的事实，以及下一次核对它的时点。",
+    "file": "src\\composables\\positionCheck.mjs",
+    "line": 28,
+    "category": "js-string"
+  },
+  {
+    "value": "如果遮住成本价和浮动盈亏，你还会做同样的决定吗？",
+    "file": "src\\composables\\positionCheck.mjs",
+    "line": 30,
+    "category": "js-string"
+  },
+  {
+    "value": "开仓后核对",
+    "file": "src\\composables\\positionCheck.mjs",
+    "line": 37,
+    "category": "js-markup"
+  },
+  {
+    "value": "原计划现在还成立吗？",
+    "file": "src\\composables\\positionCheck.mjs",
+    "line": 39,
+    "category": "js-markup"
+  },
+  {
+    "value": "选择当前情况",
+    "file": "src\\composables\\positionCheck.mjs",
+    "line": 39,
+    "category": "js-markup"
+  },
+  {
+    "value": "此刻最想做什么？（选填）",
+    "file": "src\\composables\\positionCheck.mjs",
+    "line": 40,
+    "category": "js-markup"
+  },
+  {
+    "value": "选择最贴近的想法",
+    "file": "src\\composables\\positionCheck.mjs",
+    "line": 40,
+    "category": "js-markup"
+  },
+  {
+    "value": "遮住成本价和盈亏，什么事实会让你行动？（选填）",
+    "file": "src\\composables\\positionCheck.mjs",
+    "line": 43,
+    "category": "js-markup"
+  },
+  {
+    "value": "例如，等这根 1h K 线收盘，再核对原定退出条件",
+    "file": "src\\composables\\positionCheck.mjs",
+    "line": 43,
+    "category": "js-markup"
+  },
+  {
+    "value": "加仓",
+    "file": "src\\composables\\positionReviews.mjs",
+    "line": 1,
+    "category": "js-string"
+  },
+  {
+    "value": "减仓 / 部分止盈",
+    "file": "src\\composables\\positionReviews.mjs",
+    "line": 1,
+    "category": "js-string"
+  },
+  {
+    "value": "事先定义的入场信号已触发，入场理由比“跌多了”更具体",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 5,
+    "category": "js-string"
+  },
+  {
+    "value": "已明确止损价，并按本次仓位算出触发止损时预计亏多少钱",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 6,
+    "category": "js-string"
+  },
+  {
+    "value": "我没有因为担心错过反弹而临时开仓",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 7,
+    "category": "js-string"
+  },
+  {
+    "value": "本次入场没有在同一信号下重复抄底",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 8,
+    "category": "js-string"
+  },
+  {
+    "value": "计入这笔后，所有持仓的合计风险仍在账户预算内",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 9,
+    "category": "js-string"
+  },
+  {
+    "value": "预设信号",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 12,
+    "category": "js-string"
+  },
+  {
+    "value": "止损后想买回",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 13,
+    "category": "js-string"
+  },
+  {
+    "value": "刚开仓",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 15,
+    "category": "js-string"
+  },
+  {
+    "value": "考虑开仓",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 15,
+    "category": "js-string"
+  },
+  {
+    "value": "先观察 / 跳过",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 15,
+    "category": "js-string"
+  },
+  {
+    "value": "当时的决定",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 25,
+    "category": "js-markup"
+  },
+  {
+    "value": "本次实际触发的入场信号",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 30,
+    "category": "js-markup"
+  },
+  {
+    "value": "哪条规则在什么周期刚刚触发？",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 30,
+    "category": "js-markup"
+  },
+  {
+    "value": "开仓时定的止损或失效条件",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 31,
+    "category": "js-markup"
+  },
+  {
+    "value": "例如，1h 收盘跌破计划区间下沿",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 31,
+    "category": "js-markup"
+  },
+  {
+    "value": "按原止损预计亏多少？（含单位）",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 32,
+    "category": "js-markup"
+  },
+  {
+    "value": "例如 20 USDT；记不清可留空",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 32,
+    "category": "js-markup"
+  },
+  {
+    "value": "动机（选填，可多选）",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 35,
+    "category": "js-markup"
+  },
+  {
+    "value": "离开下单界面重看信号后，我仍愿意承担这笔计划内亏损。",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 37,
+    "category": "js-markup"
+  },
+  {
+    "value": "开仓前五项检查",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 38,
+    "category": "js-markup"
+  },
+  {
+    "value": "先停一下，只勾选此刻能确认的项目。",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 38,
+    "category": "js-markup"
+  },
+  {
+    "value": "入场价与仓位（选填）",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 39,
+    "category": "js-markup"
+  },
+  {
+    "value": "入场价",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 40,
+    "category": "js-markup"
+  },
+  {
+    "value": "仓位（含单位）",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 41,
+    "category": "js-markup"
+  },
+  {
+    "value": "例如 800 USD 或 2 股",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 41,
+    "category": "js-markup"
+  },
+  {
+    "value": "检查已有持仓",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 42,
+    "category": "js-markup"
+  },
+  {
+    "value": "保存记录",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 42,
+    "category": "js-markup"
+  },
+  {
+    "value": "修改刚才的记录",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 43,
+    "category": "js-markup"
+  },
+  {
+    "value": "修改下单记录",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 44,
+    "category": "js-markup"
+  },
+  {
+    "value": " 已成交，登记进场",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 70,
+    "category": "js-string"
+  },
+  {
+    "value": "已核对五项。可以保存计划，也可以选“先观察 / 跳过”。",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 113,
+    "category": "js-string"
+  },
+  {
+    "value": "先离开下单界面，看一眼刚才写的信号。假如上一笔盈亏是零，你还会做这一笔吗？没有独立的新触发，可以直接选“先观察 / 跳过”。",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 118,
+    "category": "js-string"
+  },
+  {
+    "value": "保存待进场计划",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 124,
+    "category": "js-string"
+  },
+  {
+    "value": "确认已成交，记录开仓",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 124,
+    "category": "js-string"
+  },
+  {
+    "value": "记录这次不进场",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 124,
+    "category": "js-string"
+  },
+  {
+    "value": "这条记录已不存在。",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 170,
+    "category": "js-string"
+  },
+  {
+    "value": "请填写标的。",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 172,
+    "category": "js-string"
+  },
+  {
+    "value": "请写下实际信号与失效条件。想等一等，可以直接保存观察。",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 180,
+    "category": "js-string"
+  },
+  {
+    "value": "开仓前检查 ",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 184,
+    "category": "js-string"
+  },
+  {
+    "value": "，已修改。",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 228,
+    "category": "js-string"
+  },
+  {
+    "value": "，已保存。",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 228,
+    "category": "js-string"
+  },
+  {
+    "value": "修改已保存",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 229,
+    "category": "js-string"
+  },
+  {
+    "value": "保存成功",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 229,
+    "category": "js-string"
+  },
+  {
+    "value": " · 持仓检查",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 251,
+    "category": "js-string"
+  },
+  {
+    "value": " · 核对成交",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 251,
+    "category": "js-string"
+  },
+  {
+    "value": "原入场依据：",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 253,
+    "category": "js-string"
+  },
+  {
+    "value": "原失效条件：",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 254,
+    "category": "js-string"
+  },
+  {
+    "value": "原退出计划：",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 255,
+    "category": "js-string"
+  },
+  {
+    "value": "原止损预计亏损：",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 256,
+    "category": "js-string"
+  },
+  {
+    "value": "原计划预计亏损：",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 257,
+    "category": "js-string"
+  },
+  {
+    "value": "这条记录没有写下原计划，可以选择“当时没定，或现在记不清”。",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 258,
+    "category": "js-string"
+  },
+  {
+    "value": "保存这次持仓检查",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 259,
+    "category": "js-string"
+  },
+  {
+    "value": "这条记录已经变化。请返回后重新核对。",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 272,
+    "category": "js-string"
+  },
+  {
+    "value": "持仓检查 · ",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 279,
+    "category": "js-string"
+  },
+  {
+    "value": "已确认实际进场；当时心理记录保留。",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 279,
+    "category": "js-string"
+  },
+  {
+    "value": "保存失败，可以重试。",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 292,
+    "category": "js-string"
+  },
+  {
+    "value": " · 持仓检查已记录",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 299,
+    "category": "js-string"
+  },
+  {
+    "value": " · 已登记进场",
+    "file": "src\\composables\\quickRecord.js",
+    "line": 299,
+    "category": "js-string"
+  },
+  {
+    "value": "损失厌恶",
+    "file": "src\\composables\\reviewBiases.js",
+    "line": 2,
+    "category": "js-string"
+  },
+  {
+    "value": "我想改止损时，最难接受的是这笔亏损真正落地吗？",
+    "file": "src\\composables\\reviewBiases.js",
+    "line": 2,
+    "category": "js-string"
+  },
+  {
+    "value": "锚定",
+    "file": "src\\composables\\reviewBiases.js",
+    "line": 3,
+    "category": "js-string"
+  },
+  {
+    "value": "我坚持看的成本价、前高或整数位，还有当前的依据吗？",
+    "file": "src\\composables\\reviewBiases.js",
+    "line": 3,
+    "category": "js-string"
+  },
+  {
+    "value": "羊群效应",
+    "file": "src\\composables\\reviewBiases.js",
+    "line": 4,
+    "category": "js-string"
+  },
+  {
+    "value": "如果没看到别人都在做同一个方向，我还会做同一个决定吗？",
+    "file": "src\\composables\\reviewBiases.js",
+    "line": 4,
+    "category": "js-string"
+  },
+  {
+    "value": "确认偏差",
+    "file": "src\\composables\\reviewBiases.js",
+    "line": 5,
+    "category": "js-string"
+  },
+  {
+    "value": "我看到了什么反对证据？后来是怎么把它解释掉的？",
+    "file": "src\\composables\\reviewBiases.js",
+    "line": 5,
+    "category": "js-string"
+  },
+  {
+    "value": "我是否高估了信号的可靠性，因而忽略仓位、频率或成本？",
+    "file": "src\\composables\\reviewBiases.js",
+    "line": 6,
+    "category": "js-string"
+  },
+  {
+    "value": "代表性启发",
+    "file": "src\\composables\\reviewBiases.js",
+    "line": 7,
+    "category": "js-string"
+  },
+  {
+    "value": "我觉得这次像上次成功的例子。两次行情有哪些关键差异？",
+    "file": "src\\composables\\reviewBiases.js",
+    "line": 7,
+    "category": "js-string"
+  },
+  {
+    "value": "可得性启发",
+    "file": "src\\composables\\reviewBiases.js",
+    "line": 8,
+    "category": "js-string"
+  },
+  {
+    "value": "有没有一个特别鲜明的案例，让我高估了它发生的频率？",
+    "file": "src\\composables\\reviewBiases.js",
+    "line": 8,
+    "category": "js-string"
+  },
+  {
+    "value": "近因偏差",
+    "file": "src\\composables\\reviewBiases.js",
+    "line": 9,
+    "category": "js-string"
+  },
+  {
+    "value": "我是否把最近几次涨跌或盈亏当成了长期规律？",
+    "file": "src\\composables\\reviewBiases.js",
+    "line": 9,
+    "category": "js-string"
+  },
+  {
+    "value": "处置效应",
+    "file": "src\\composables\\reviewBiases.js",
+    "line": 10,
+    "category": "js-string"
+  },
+  {
+    "value": "我是否因为账面是盈利或亏损，而用不同标准决定去留？",
+    "file": "src\\composables\\reviewBiases.js",
+    "line": 10,
+    "category": "js-string"
+  },
+  {
+    "value": "参照点变化",
+    "file": "src\\composables\\reviewBiases.js",
+    "line": 11,
+    "category": "js-string"
+  },
+  {
+    "value": "我原先按什么判断？后来是否改成按回本线、浮盈或上一笔结果判断？",
+    "file": "src\\composables\\reviewBiases.js",
+    "line": 11,
+    "category": "js-string"
+  },
+  {
+    "value": "概率加权",
+    "file": "src\\composables\\reviewBiases.js",
+    "line": 12,
+    "category": "js-string"
+  },
+  {
+    "value": "我是否为了小概率的快速反弹，低估了继续下跌的可能性？",
+    "file": "src\\composables\\reviewBiases.js",
+    "line": 12,
+    "category": "js-string"
+  },
+  {
+    "value": "心理账户",
+    "file": "src\\composables\\reviewBiases.js",
+    "line": 13,
+    "category": "js-string"
+  },
+  {
+    "value": "如果这笔钱来自别的账户或上一笔没有赚到，我还会承担同样的风险吗？",
+    "file": "src\\composables\\reviewBiases.js",
+    "line": 13,
+    "category": "js-string"
+  },
+  {
+    "value": "规避后悔",
+    "file": "src\\composables\\reviewBiases.js",
+    "line": 14,
+    "category": "js-string"
+  },
+  {
+    "value": "我当时更怕错过机会、承认判断有误，还是确实看到了新的证据？",
+    "file": "src\\composables\\reviewBiases.js",
+    "line": 14,
+    "category": "js-string"
+  },
+  {
+    "value": "错失恐惧",
+    "file": "src\\composables\\reviewBiases.js",
+    "line": 15,
+    "category": "js-string"
+  },
+  {
+    "value": "如果价格没有刚刚启动，我还会认为必须现在行动吗？",
+    "file": "src\\composables\\reviewBiases.js",
+    "line": 15,
+    "category": "js-string"
+  },
+  {
+    "value": "报复性交易",
+    "file": "src\\composables\\reviewBiases.js",
+    "line": 16,
+    "category": "js-string"
+  },
+  {
+    "value": "如果上一笔盈亏为零，我还会以同样的理由和仓位重新入场吗？",
+    "file": "src\\composables\\reviewBiases.js",
+    "line": 16,
+    "category": "js-string"
+  },
+  {
+    "value": "风险感知变化",
+    "file": "src\\composables\\reviewBiases.js",
+    "line": 17,
+    "category": "js-string"
+  },
+  {
+    "value": "真实风险变了什么？我是否只是因为最近平稳或刚经历亏损而改变了感受？",
+    "file": "src\\composables\\reviewBiases.js",
+    "line": 17,
+    "category": "js-string"
+  },
+  {
+    "value": "云端操作失败：",
+    "file": "src\\composables\\useJournal.js",
+    "line": 58,
+    "category": "js-string"
+  },
+  {
+    "value": "请先登录 CloudBase。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 118,
+    "category": "js-string"
+  },
+  {
+    "value": "浏览器无法连接 CloudBase 接口：",
+    "file": "src\\composables\\useJournal.js",
+    "line": 140,
+    "category": "js-string"
+  },
+  {
+    "value": "网络请求失败",
+    "file": "src\\composables\\useJournal.js",
+    "line": 141,
+    "category": "js-string"
+  },
+  {
+    "value": "登录状态已改变。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 185,
+    "category": "js-string"
+  },
+  {
+    "value": "登录已过期，请重新登录。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 191,
+    "category": "js-string"
+  },
+  {
+    "value": "无法连接 CloudBase PostgreSQL 接口",
+    "file": "src\\composables\\useJournal.js",
+    "line": 332,
+    "category": "js-string"
+  },
+  {
+    "value": "账号已切换，请重新登录。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 407,
+    "category": "js-string"
+  },
+  {
+    "value": "已连接云端：{0}，共 {1} 条记录。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 419,
+    "category": "js-template"
+  },
+  {
+    "value": "当前账户",
+    "file": "src\\composables\\useJournal.js",
+    "line": 420,
+    "category": "js-string"
+  },
+  {
+    "value": "请先登录并读取云端记录。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 468,
+    "category": "js-string"
+  },
+  {
+    "value": "另一项云端操作正在进行，请稍后重试。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 469,
+    "category": "js-string"
+  },
+  {
+    "value": "登录没有返回账号标识。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 478,
+    "category": "js-string"
+  },
+  {
+    "value": "正在恢复登录并读取云端记录…",
+    "file": "src\\composables\\useJournal.js",
+    "line": 493,
+    "category": "js-string"
+  },
+  {
+    "value": "请输入用户名或邮箱，以及密码。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 509,
+    "category": "js-string"
+  },
+  {
+    "value": "正在登录并读取云端记录…",
+    "file": "src\\composables\\useJournal.js",
+    "line": 513,
+    "category": "js-string"
+  },
+  {
+    "value": "登录没有返回用户信息",
+    "file": "src\\composables\\useJournal.js",
+    "line": 520,
+    "category": "js-string"
+  },
+  {
+    "value": "注册时请在“用户名或邮箱”中填写邮箱地址。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 534,
+    "category": "js-string"
+  },
+  {
+    "value": "请先设置登录密码。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 538,
+    "category": "js-string"
+  },
+  {
+    "value": "没有取得验证码编号，请确认身份认证中已启用邮箱验证码。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 550,
+    "category": "js-string"
+  },
+  {
+    "value": "验证并完成注册",
+    "file": "src\\composables\\useJournal.js",
+    "line": 554,
+    "category": "js-string"
+  },
+  {
+    "value": "验证码已发送到 {0}，输入邮件中的验证码后再点“验证并完成注册”。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 556,
+    "category": "js-template"
+  },
+  {
+    "value": "请输入邮箱收到的验证码。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 562,
+    "category": "js-string"
+  },
+  {
+    "value": "账号注册成功，已登录并连接云端。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 593,
+    "category": "js-string"
+  },
+  {
+    "value": "记录已更新，请重新打开。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 616,
+    "category": "js-string"
+  },
+  {
+    "value": "这笔原交易已不可关联，请重新选择。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 620,
+    "category": "js-string"
+  },
+  {
+    "value": "这笔交易已有加减仓记录，请从卡片内补录新的操作。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 623,
+    "category": "js-string"
+  },
+  {
+    "value": "OKX 导入",
+    "file": "src\\composables\\useJournal.js",
+    "line": 646,
+    "category": "js-string"
+  },
+  {
+    "value": "账户已切换，请重新打开补录。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 656,
+    "category": "js-string"
+  },
+  {
+    "value": "找不到这条补录记录。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 658,
+    "category": "js-string"
+  },
+  {
+    "value": "请选择今天或更早的日期。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 659,
+    "category": "js-string"
+  },
+  {
+    "value": "请选择有效的原交易。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 662,
+    "category": "js-string"
+  },
+  {
+    "value": "账户已切换，请重新打开这条决策。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 671,
+    "category": "js-string"
+  },
+  {
+    "value": "找不到这条决策。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 673,
+    "category": "js-string"
+  },
+  {
+    "value": " · 调整记录已保存",
+    "file": "src\\composables\\useJournal.js",
+    "line": 683,
+    "category": "js-string"
+  },
+  {
+    "value": " · 补录已保存",
+    "file": "src\\composables\\useJournal.js",
+    "line": 726,
+    "category": "js-string"
+  },
+  {
+    "value": " · 决策复盘已保存",
+    "file": "src\\composables\\useJournal.js",
+    "line": 726,
+    "category": "js-string"
+  },
+  {
+    "value": "执行进场",
+    "file": "src\\composables\\useJournal.js",
+    "line": 780,
+    "category": "js-string"
+  },
+  {
+    "value": "减仓",
+    "file": "src\\composables\\useJournal.js",
+    "line": 782,
+    "category": "js-string"
+  },
+  {
+    "value": "调整止损",
+    "file": "src\\composables\\useJournal.js",
+    "line": 783,
+    "category": "js-string"
+  },
+  {
+    "value": "部分止盈",
+    "file": "src\\composables\\useJournal.js",
+    "line": 784,
+    "category": "js-string"
+  },
+  {
+    "value": "完全退出",
+    "file": "src\\composables\\useJournal.js",
+    "line": 785,
+    "category": "js-string"
+  },
+  {
+    "value": "止损退出",
+    "file": "src\\composables\\useJournal.js",
+    "line": 786,
+    "category": "js-string"
+  },
+  {
+    "value": "重新评估",
+    "file": "src\\composables\\useJournal.js",
+    "line": 787,
+    "category": "js-string"
+  },
+  {
+    "value": "取消计划",
+    "file": "src\\composables\\useJournal.js",
+    "line": 788,
+    "category": "js-string"
+  },
+  {
+    "value": "浮动盈亏更新",
+    "file": "src\\composables\\useJournal.js",
+    "line": 790,
+    "category": "js-string"
+  },
+  {
+    "value": "按 OKX 仓位 CSV 汇总，含已计入的手续费与资金费",
+    "file": "src\\composables\\useJournal.js",
+    "line": 829,
+    "category": "js-string"
+  },
+  {
+    "value": "按 OKX 委托整理的完整交易汇总，未含资金费",
+    "file": "src\\composables\\useJournal.js",
+    "line": 830,
+    "category": "js-string"
+  },
+  {
+    "value": "按旧版 OKX 导入记录汇总",
+    "file": "src\\composables\\useJournal.js",
+    "line": 831,
+    "category": "js-string"
+  },
+  {
+    "value": "当前筛选同时有两种来源，汇总采用仓位 CSV（含手续费与已计入的资金费）",
+    "file": "src\\composables\\useJournal.js",
+    "line": 839,
+    "category": "js-string"
+  },
+  {
+    "value": "盈利 {0} / 亏损 {1} / 持平 {2} · 仅完整且有结果的交易",
+    "file": "src\\composables\\useJournal.js",
+    "line": 847,
+    "category": "js-template"
+  },
+  {
+    "value": "结果少于 20 笔，谨慎解读",
+    "file": "src\\composables\\useJournal.js",
+    "line": 853,
+    "category": "js-markup-string"
+  },
+  {
+    "value": "起始日期不能晚于结束日期。请调整筛选。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 867,
+    "category": "js-markup-string"
+  },
+  {
+    "value": "请调整日期范围。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 873,
+    "category": "js-string"
+  },
+  {
+    "value": "按手填的详细交易记录统计。当前筛选含 {0} 笔交易，其中 {1} 笔有最终结果。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 878,
+    "category": "js-template"
+  },
+  {
+    "value": "当前交易样本",
+    "file": "src\\composables\\useJournal.js",
+    "line": 879,
+    "category": "js-markup"
+  },
+  {
+    "value": "不含未执行与已取消",
+    "file": "src\\composables\\useJournal.js",
+    "line": 879,
+    "category": "js-markup"
+  },
+  {
+    "value": "有最终结果",
+    "file": "src\\composables\\useJournal.js",
+    "line": 879,
+    "category": "js-markup"
+  },
+  {
+    "value": "盈利 {0} / 亏损 {1} / 持平 {2}",
+    "file": "src\\composables\\useJournal.js",
+    "line": 879,
+    "category": "js-markup"
+  },
+  {
+    "value": "已结束胜率",
+    "file": "src\\composables\\useJournal.js",
+    "line": 879,
+    "category": "js-markup"
+  },
+  {
+    "value": "盈利笔数 / 有结果的已结束笔数",
+    "file": "src\\composables\\useJournal.js",
+    "line": 879,
+    "category": "js-markup"
+  },
+  {
+    "value": "最终净盈亏",
+    "file": "src\\composables\\useJournal.js",
+    "line": 879,
+    "category": "js-markup"
+  },
+  {
+    "value": "按整笔净额，分币种累计",
+    "file": "src\\composables\\useJournal.js",
+    "line": 879,
+    "category": "js-markup"
+  },
+  {
+    "value": "按所选维度比较交易占比和最终结果",
+    "file": "src\\composables\\useJournal.js",
+    "line": 880,
+    "category": "js-markup"
+  },
+  {
+    "value": "分组",
+    "file": "src\\composables\\useJournal.js",
+    "line": 880,
+    "category": "js-markup"
+  },
+  {
+    "value": "交易笔数",
+    "file": "src\\composables\\useJournal.js",
+    "line": 880,
+    "category": "js-markup"
+  },
+  {
+    "value": "交易占比",
+    "file": "src\\composables\\useJournal.js",
+    "line": 880,
+    "category": "js-markup"
+  },
+  {
+    "value": "有结果 / 待结果",
+    "file": "src\\composables\\useJournal.js",
+    "line": 880,
+    "category": "js-markup"
+  },
+  {
+    "value": "盈 / 亏 / 平",
+    "file": "src\\composables\\useJournal.js",
+    "line": 880,
+    "category": "js-markup"
+  },
+  {
+    "value": "胜率",
+    "file": "src\\composables\\useJournal.js",
+    "line": 880,
+    "category": "js-markup"
+  },
+  {
+    "value": "净盈亏",
+    "file": "src\\composables\\useJournal.js",
+    "line": 880,
+    "category": "js-markup"
+  },
+  {
+    "value": "平均每笔结果",
+    "file": "src\\composables\\useJournal.js",
+    "line": 880,
+    "category": "js-markup"
+  },
+  {
+    "value": "占全部净亏损",
+    "file": "src\\composables\\useJournal.js",
+    "line": 880,
+    "category": "js-markup"
+  },
+  {
+    "value": "还没有可比较的交易",
+    "file": "src\\composables\\useJournal.js",
+    "line": 880,
+    "category": "js-markup-string"
+  },
+  {
+    "value": "先记录一笔交易的心理状态；实际进场后计入样本，结束后补上盈亏。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 880,
+    "category": "js-markup-string"
+  },
+  {
+    "value": "实际执行与结果对照",
+    "file": "src\\composables\\useJournal.js",
+    "line": 881,
+    "category": "js-markup"
+  },
+  {
+    "value": "最终执行情况",
+    "file": "src\\composables\\useJournal.js",
+    "line": 881,
+    "category": "js-markup"
+  },
+  {
+    "value": "赚钱 / 亏损 / 持平",
+    "file": "src\\composables\\useJournal.js",
+    "line": 881,
+    "category": "js-markup"
+  },
+  {
+    "value": "加减仓记录",
+    "file": "src\\composables\\useJournal.js",
+    "line": 939,
+    "category": "js-markup"
+  },
+  {
+    "value": "记录加仓",
+    "file": "src\\composables\\useJournal.js",
+    "line": 940,
+    "category": "js-markup-string"
+  },
+  {
+    "value": "记录减仓 / 部分止盈",
+    "file": "src\\composables\\useJournal.js",
+    "line": 940,
+    "category": "js-markup-string"
+  },
+  {
+    "value": "加减仓记录（{0}）",
+    "file": "src\\composables\\useJournal.js",
+    "line": 941,
+    "category": "js-markup"
+  },
+  {
+    "value": "当前筛选下没有记录",
+    "file": "src\\composables\\useJournal.js",
+    "line": 952,
+    "category": "js-markup-string"
+  },
+  {
+    "value": "未提供",
+    "file": "src\\composables\\useJournal.js",
+    "line": 962,
+    "category": "js-string"
+  },
+  {
+    "value": "OKX 仓位 CSV",
+    "file": "src\\composables\\useJournal.js",
+    "line": 963,
+    "category": "js-markup"
+  },
+  {
+    "value": "平仓盈亏 {0} · 手续费 {1} · 资金费 {2} · 强平清算费 {3}",
+    "file": "src\\composables\\useJournal.js",
+    "line": 966,
+    "category": "js-markup"
+  },
+  {
+    "value": "已平仓",
+    "file": "src\\composables\\useJournal.js",
+    "line": 963,
+    "category": "js-string"
+  },
+  {
+    "value": "整笔净盈亏",
+    "file": "src\\composables\\useJournal.js",
+    "line": 965,
+    "category": "js-string"
+  },
+  {
+    "value": "截至导出时已实现净额",
+    "file": "src\\composables\\useJournal.js",
+    "line": 965,
+    "category": "js-string"
+  },
+  {
+    "value": "仓位 {0}",
+    "file": "src\\composables\\useJournal.js",
+    "line": 987,
+    "category": "js-template"
+  },
+  {
+    "value": "最大风险 {0}",
+    "file": "src\\composables\\useJournal.js",
+    "line": 988,
+    "category": "js-template"
+  },
+  {
+    "value": "{0} {1} · {2} 条后续记录",
+    "file": "src\\composables\\useJournal.js",
+    "line": 997,
+    "category": "js-markup"
+  },
+  {
+    "value": "当时动机",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1007,
+    "category": "js-markup"
+  },
+  {
+    "value": "情绪 / 冲动",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1007,
+    "category": "js-markup"
+  },
+  {
+    "value": "未命名标的",
+    "file": "src\\composables\\useJournal.js",
+    "line": 992,
+    "category": "js-string"
+  },
+  {
+    "value": "执行历史",
+    "file": "src\\composables\\useJournal.js",
+    "line": 993,
+    "category": "js-string"
+  },
+  {
+    "value": "心理记录",
+    "file": "src\\composables\\useJournal.js",
+    "line": 993,
+    "category": "js-string"
+  },
+  {
+    "value": "开仓日期",
+    "file": "src\\composables\\useJournal.js",
+    "line": 997,
+    "category": "js-string"
+  },
+  {
+    "value": "整笔最终净盈亏",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1000,
+    "category": "js-string"
+  },
+  {
+    "value": "已填流水合计",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1000,
+    "category": "js-string"
+  },
+  {
+    "value": "流水有变，请重新核对",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1002,
+    "category": "js-string"
+  },
+  {
+    "value": "最新浮动盈亏",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1002,
+    "category": "js-markup"
+  },
+  {
+    "value": "强度未填",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1007,
+    "category": "js-string"
+  },
+  {
+    "value": "开仓后首次核对",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1008,
+    "category": "js-markup"
+  },
+  {
+    "value": "做一次持仓检查",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1009,
+    "category": "js-string"
+  },
+  {
+    "value": "已实际成交？登记开仓",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1009,
+    "category": "js-string"
+  },
+  {
+    "value": "撤销进场确认",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1009,
+    "category": "js-markup-string"
+  },
+  {
+    "value": "补结果 / 核对规则",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1009,
+    "category": "js-string"
+  },
+  {
+    "value": "查看 / 修改复盘",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1009,
+    "category": "js-string"
+  },
+  {
+    "value": "结束 / 复盘",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1009,
+    "category": "js-string"
+  },
+  {
+    "value": "OKX 导入 · 事后数据",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1011,
+    "category": "js-markup-string"
+  },
+  {
+    "value": "当前状态",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1011,
+    "category": "js-markup"
+  },
+  {
+    "value": "修改{0}状态",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1011,
+    "category": "js-markup"
+  },
+  {
+    "value": "删除记录",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1011,
+    "category": "js-markup"
+  },
+  {
+    "value": "该记录",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1011,
+    "category": "js-string"
+  },
+  {
+    "value": "执行数据与盈亏详情",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1012,
+    "category": "js-string"
+  },
+  {
+    "value": "当时记录与操作流水",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1012,
+    "category": "js-string"
+  },
+  {
+    "value": "交易理由",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1014,
+    "category": "js-string"
+  },
+  {
+    "value": "进场触发",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1015,
+    "category": "js-string"
+  },
+  {
+    "value": "判断失效 / 止损",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1017,
+    "category": "js-string"
+  },
+  {
+    "value": "退出 / 重新评估",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1018,
+    "category": "js-string"
+  },
+  {
+    "value": "下单时心理记录",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1020,
+    "category": "js-string"
+  },
+  {
+    "value": "OKX 执行历史（事后导入）；源文件不含事前心理信息。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1020,
+    "category": "js-string"
+  },
+  {
+    "value": "事后复盘",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1021,
+    "category": "js-string"
+  },
+  {
+    "value": "迁移提醒",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1023,
+    "category": "js-string"
+  },
+  {
+    "value": "事前检查未全部通过 · 请调整后再考虑执行",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1024,
+    "category": "js-markup-string"
+  },
+  {
+    "value": "OKX 仓位历史只提供实际开平仓与盈亏，不包含事前决策和心理记录。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1025,
+    "category": "js-markup-string"
+  },
+  {
+    "value": "追加后续操作",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1026,
+    "category": "js-markup"
+  },
+  {
+    "value": "操作类型",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1029,
+    "category": "js-markup"
+  },
+  {
+    "value": "本次数量 / 金额（可空）",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1030,
+    "category": "js-markup"
+  },
+  {
+    "value": "例如 0.2 BTC 或 500 USD",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1030,
+    "category": "js-markup"
+  },
+  {
+    "value": "成交 / 观察价格（可空）",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1031,
+    "category": "js-markup"
+  },
+  {
+    "value": "例如 68000",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1031,
+    "category": "js-markup"
+  },
+  {
+    "value": "操作说明",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1033,
+    "category": "js-markup"
+  },
+  {
+    "value": "发生了什么？为什么这样处理？",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1033,
+    "category": "js-markup"
+  },
+  {
+    "value": "本次已实现盈亏 USD（浮动盈亏更新请留空）",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1034,
+    "category": "js-markup"
+  },
+  {
+    "value": "当前浮动盈亏 USD（仅“浮动盈亏更新”填写）",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1035,
+    "category": "js-markup"
+  },
+  {
+    "value": "追加记录",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1035,
+    "category": "js-markup"
+  },
+  {
+    "value": "这条记录已结束 / 取消；补录“执行进场”或“加仓”会重新标记为持仓中。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1026,
+    "category": "js-markup-string"
+  },
+  {
+    "value": "数量 / 金额：{0} ",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1051,
+    "category": "js-template"
+  },
+  {
+    "value": "· 价格：{0}",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1051,
+    "category": "js-template"
+  },
+  {
+    "value": "浮动 {0}",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1058,
+    "category": "js-template"
+  },
+  {
+    "value": "编辑这条操作",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1061,
+    "category": "js-markup"
+  },
+  {
+    "value": "编辑",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1061,
+    "category": "js-markup"
+  },
+  {
+    "value": "删除这条操作",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1063,
+    "category": "js-markup"
+  },
+  {
+    "value": "还没有后续操作。进场、调整、退出和复盘都可追加在这里。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1066,
+    "category": "js-markup-string"
+  },
+  {
+    "value": "缺少期初开仓",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1074,
+    "category": "js-string"
+  },
+  {
+    "value": "数量或方向待核对",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1074,
+    "category": "js-string"
+  },
+  {
+    "value": "导出末尾未平完",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1074,
+    "category": "js-string"
+  },
+  {
+    "value": "金额待核对",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1075,
+    "category": "js-string"
+  },
+  {
+    "value": "{0} → {1} · {2} 次委托执行",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1078,
+    "category": "js-markup"
+  },
+  {
+    "value": "{0} · 不含资金费",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1079,
+    "category": "js-markup"
+  },
+  {
+    "value": "已实现盈亏 {0} · 手续费 {1}{2}",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1080,
+    "category": "js-markup"
+  },
+  {
+    "value": "展开开仓、加减仓与平仓明细",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1082,
+    "category": "js-markup"
+  },
+  {
+    "value": "已平仓净额",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1079,
+    "category": "js-string"
+  },
+  {
+    "value": "范围内已实现净额",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1079,
+    "category": "js-string"
+  },
+  {
+    "value": " · 范围未闭合，不计入完整交易胜率；不代表当前真实持仓。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1080,
+    "category": "js-string"
+  },
+  {
+    "value": "备注 · {0}",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1081,
+    "category": "js-markup"
+  },
+  {
+    "value": "{0} {1} · 均价 {2}",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1082,
+    "category": "js-markup"
+  },
+  {
+    "value": "订单 {0}",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1082,
+    "category": "js-markup"
+  },
+  {
+    "value": "盈亏 {0}",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1082,
+    "category": "js-markup"
+  },
+  {
+    "value": "费用 {0}",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1082,
+    "category": "js-markup"
+  },
+  {
+    "value": "整笔结果与执行复盘{0}",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1093,
+    "category": "js-markup"
+  },
+  {
+    "value": "填写含手续费、资金费等成本的整笔最终净盈亏。这个数会替代流水合计，不会再与减仓 / 平仓盈亏相加。{0}",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1094,
+    "category": "js-markup"
+  },
+  {
+    "value": "整笔最终净盈亏 *",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1096,
+    "category": "js-markup"
+  },
+  {
+    "value": "亏损填负数，持平请明确填 0",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1096,
+    "category": "js-markup"
+  },
+  {
+    "value": "盈亏币种 *",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1097,
+    "category": "js-markup"
+  },
+  {
+    "value": "如 USDT、USD、BTC",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1097,
+    "category": "js-markup"
+  },
+  {
+    "value": "整笔交易实际执行情况 *",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1100,
+    "category": "js-markup"
+  },
+  {
+    "value": "结束后重新核对",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1100,
+    "category": "js-markup"
+  },
+  {
+    "value": "从进场、持仓到退出一起核对，和入场时的自我判断分开保存。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1100,
+    "category": "js-markup"
+  },
+  {
+    "value": "当时的行情情况（选填）",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1101,
+    "category": "js-markup"
+  },
+  {
+    "value": "例如：上涨趋势 / 震荡 / 突发消息",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1101,
+    "category": "js-markup"
+  },
+  {
+    "value": "实际偏离了哪些规则？（选填）",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1102,
+    "category": "js-markup"
+  },
+  {
+    "value": "例如：止损往外移、提前止盈、盘中临时加仓",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1102,
+    "category": "js-markup"
+  },
+  {
+    "value": "这次结果和过程，给我的反馈（选填）",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1103,
+    "category": "js-markup"
+  },
+  {
+    "value": "例如：这次冲动追涨赚了钱，但没有按规则，下次仍需等待确认。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1103,
+    "category": "js-markup"
+  },
+  {
+    "value": " · 待补全",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1093,
+    "category": "js-string"
+  },
+  {
+    "value": "本次未持仓，C 收益固定为 0，保存后保留已跳过状态。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1094,
+    "category": "js-string"
+  },
+  {
+    "value": "保存后标记为已结束。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1094,
+    "category": "js-string"
+  },
+  {
+    "value": "复盘后流水或状态有变，预填的旧净额需要重新核对；确认前不计入结果分析。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1096,
+    "category": "js-string"
+  },
+  {
+    "value": "已保存的最终净额",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1096,
+    "category": "js-string"
+  },
+  {
+    "value": "已预填流水合计，请核对是否包含所有成本。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1096,
+    "category": "js-string"
+  },
+  {
+    "value": "未填写不会被当作持平。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1096,
+    "category": "js-string"
+  },
+  {
+    "value": "保存机会复盘",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1104,
+    "category": "js-string"
+  },
+  {
+    "value": "保存结束复盘",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1104,
+    "category": "js-string"
+  },
+  {
+    "value": "结束交易并保存复盘",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1104,
+    "category": "js-string"
+  },
+  {
+    "value": "上次复盘：{0}",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1104,
+    "category": "js-template"
+  },
+  {
+    "value": "当时的动机和情绪会原样保留。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1104,
+    "category": "js-string"
+  },
+  {
+    "value": "OKX 执行历史（事后导入）；源文件不含事前计划和心理状态。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1109,
+    "category": "js-string"
+  },
+  {
+    "value": "情绪驱动",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1113,
+    "category": "js-string"
+  },
+  {
+    "value": "偏离规则",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1114,
+    "category": "js-string"
+  },
+  {
+    "value": "是",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1117,
+    "category": "js-string"
+  },
+  {
+    "value": "否",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1117,
+    "category": "js-string"
+  },
+  {
+    "value": "记录时机未填写",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1120,
+    "category": "js-string"
+  },
+  {
+    "value": "记录时间：{0}",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1121,
+    "category": "js-template"
+  },
+  {
+    "value": "下单动机：{0}",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1122,
+    "category": "js-template"
+  },
+  {
+    "value": "入场规则情况：{0}",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1123,
+    "category": "js-template"
+  },
+  {
+    "value": "对照规则：{0}",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1124,
+    "category": "js-template"
+  },
+  {
+    "value": "当时原话：{0}",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1125,
+    "category": "js-template"
+  },
+  {
+    "value": "上头时暂停：已离开下单界面，重新核对信号和计划内亏损",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1126,
+    "category": "js-string"
+  },
+  {
+    "value": "原止损预计亏损：{0}",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1127,
+    "category": "js-template"
+  },
+  {
+    "value": "冲动评分：{0}/10{1}",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1128,
+    "category": "js-template"
+  },
+  {
+    "value": "；建议暂停 10 分钟",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1128,
+    "category": "js-string"
+  },
+  {
+    "value": "选填开仓检查：{0}",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1129,
+    "category": "js-template"
+  },
+  {
+    "value": "全部通过",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1129,
+    "category": "js-string"
+  },
+  {
+    "value": "未全部确认",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1129,
+    "category": "js-string"
+  },
+  {
+    "value": "理论到 SL：{0} {1}；理论到 TP：{2} {3}；盈亏比 1:{4}",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1130,
+    "category": "js-template"
+  },
+  {
+    "value": "情绪：{0}",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1131,
+    "category": "js-template"
+  },
+  {
+    "value": "触发点：{0}",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1132,
+    "category": "js-template"
+  },
+  {
+    "value": "心理信号：{0}",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1133,
+    "category": "js-template"
+  },
+  {
+    "value": "跳过/偏离：{0}",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1134,
+    "category": "js-template"
+  },
+  {
+    "value": "发生时间",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1155,
+    "category": "js-markup"
+  },
+  {
+    "value": "本次数量 / 金额",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1158,
+    "category": "js-markup"
+  },
+  {
+    "value": "成交 / 观察价格",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1159,
+    "category": "js-markup"
+  },
+  {
+    "value": "已实现盈亏 USD",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1160,
+    "category": "js-markup"
+  },
+  {
+    "value": "当前浮动盈亏 USD",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1161,
+    "category": "js-markup"
+  },
+  {
+    "value": "仅浮动盈亏更新填写",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1161,
+    "category": "js-markup"
+  },
+  {
+    "value": "保存流水修改",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1162,
+    "category": "js-markup"
+  },
+  {
+    "value": "币",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1187,
+    "category": "js-string"
+  },
+  {
+    "value": "填入方向、进场价、SL、TP、数量和合约规格后计算。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1216,
+    "category": "js-string"
+  },
+  {
+    "value": "在风险上限内",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1221,
+    "category": "js-string"
+  },
+  {
+    "value": "超过或未填写风险上限",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1221,
+    "category": "js-string"
+  },
+  {
+    "value": "到 SL 理论亏损 {0} {1} · 到 TP 理论盈利 {2} {3} · 盈亏比 1:{4} · {5}（未计手续费/资金费）",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1222,
+    "category": "js-template"
+  },
+  {
+    "value": "品种",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1230,
+    "category": "js-markup"
+  },
+  {
+    "value": "方向",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1231,
+    "category": "js-markup"
+  },
+  {
+    "value": "选择",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1231,
+    "category": "js-markup"
+  },
+  {
+    "value": "观察 / 未决定",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1231,
+    "category": "js-markup"
+  },
+  {
+    "value": "价格、仓位与风险计算（选填）",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1232,
+    "category": "js-markup"
+  },
+  {
+    "value": "计划数量",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1233,
+    "category": "js-markup"
+  },
+  {
+    "value": "币数量 / 合约张数",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1233,
+    "category": "js-markup"
+  },
+  {
+    "value": "进场价",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1234,
+    "category": "js-markup"
+  },
+  {
+    "value": "可选",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1234,
+    "category": "js-markup"
+  },
+  {
+    "value": "止盈价",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1235,
+    "category": "js-markup"
+  },
+  {
+    "value": "止损价",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1236,
+    "category": "js-markup"
+  },
+  {
+    "value": "产品类型",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1237,
+    "category": "js-markup"
+  },
+  {
+    "value": "选择类型",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1237,
+    "category": "js-markup"
+  },
+  {
+    "value": "线性合约",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1237,
+    "category": "js-markup"
+  },
+  {
+    "value": "反向合约",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1237,
+    "category": "js-markup"
+  },
+  {
+    "value": "现货",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1237,
+    "category": "js-markup"
+  },
+  {
+    "value": "合约面值",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1238,
+    "category": "js-markup"
+  },
+  {
+    "value": "按 OKX 合约规格",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1238,
+    "category": "js-markup"
+  },
+  {
+    "value": "合约乘数",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1239,
+    "category": "js-markup"
+  },
+  {
+    "value": "结算币",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1240,
+    "category": "js-markup"
+  },
+  {
+    "value": "单笔风险上限",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1241,
+    "category": "js-markup"
+  },
+  {
+    "value": "USDT / 结算币",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1241,
+    "category": "js-markup"
+  },
+  {
+    "value": "删除品种",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1244,
+    "category": "js-markup"
+  },
+  {
+    "value": "进场价 ",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1234,
+    "category": "js-string"
+  },
+  {
+    "value": "止盈价 ",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1235,
+    "category": "js-string"
+  },
+  {
+    "value": "止损价 ",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1236,
+    "category": "js-string"
+  },
+  {
+    "value": "删除表单里的这个品种及其已填内容？",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1256,
+    "category": "js-string"
+  },
+  {
+    "value": "确认已成交，保存持仓记录",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1267,
+    "category": "js-string"
+  },
+  {
+    "value": "02 · 回想下单当时的状态",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1268,
+    "category": "js-string"
+  },
+  {
+    "value": "新建模式",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1292,
+    "category": "js-string"
+  },
+  {
+    "value": "提交后会创建一条新的交易记录。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1293,
+    "category": "js-string"
+  },
+  {
+    "value": "编辑模式 · 不会新建交易",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1332,
+    "category": "js-string"
+  },
+  {
+    "value": "正在修改「{0}」的已有记录。保存只会更新这条记录，原有操作流水会保留。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1333,
+    "category": "js-template"
+  },
+  {
+    "value": "保存修改到这条记录",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1334,
+    "category": "js-string"
+  },
+  {
+    "value": "交易日期 / 计划日期",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1356,
+    "category": "js-string"
+  },
+  {
+    "value": "当时的冲动强度（0–10）",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1361,
+    "category": "js-string"
+  },
+  {
+    "value": "入场规则情况",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1365,
+    "category": "js-string"
+  },
+  {
+    "value": "第 {0} 个品种",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1376,
+    "category": "js-template"
+  },
+  {
+    "value": "尚未保存，请补全下面列出的内容。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1394,
+    "category": "js-string"
+  },
+  {
+    "value": "进场价 {0}",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1444,
+    "category": "js-template"
+  },
+  {
+    "value": "止损价 {0}",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1445,
+    "category": "js-template"
+  },
+  {
+    "value": "止盈价 {0}",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1446,
+    "category": "js-template"
+  },
+  {
+    "value": "先下单后补记。情绪：{0}；{1}",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1475,
+    "category": "js-template"
+  },
+  {
+    "value": "未填写跳过项",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1475,
+    "category": "js-string"
+  },
+  {
+    "value": "保存成功 · ",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1496,
+    "category": "js-string"
+  },
+  {
+    "value": " 条记录",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1496,
+    "category": "js-string"
+  },
+  {
+    "value": "撤销这次进场确认并删除对应的操作流水？",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1569,
+    "category": "js-string"
+  },
+  {
+    "value": "确认撤销",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1569,
+    "category": "js-string"
+  },
+  {
+    "value": "删除 {0} 的整笔记录及其操作流水？此操作无法撤销。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1593,
+    "category": "js-template"
+  },
+  {
+    "value": "云端记录已删除。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1603,
+    "category": "js-string"
+  },
+  {
+    "value": "删除这条操作及其盈亏记录？",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1607,
+    "category": "js-string"
+  },
+  {
+    "value": "删除失败，请重试。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1616,
+    "category": "js-string"
+  },
+  {
+    "value": "对照原定止损。这次调整由哪个价格或信号触发？如果是想多等一次反弹，重新核对调整后的预计亏损。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1627,
+    "category": "js-string"
+  },
+  {
+    "value": "这笔已有进场流水，不能当作未持仓跳过。请使用已结束 / 已取消状态。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1639,
+    "category": "js-string"
+  },
+  {
+    "value": "确认将这笔交易标记为已取消？",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1644,
+    "category": "js-string"
+  },
+  {
+    "value": "确认修改并保存这笔交易的状态？",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1644,
+    "category": "js-string"
+  },
+  {
+    "value": "确认保存这次取消计划的记录？",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1711,
+    "category": "js-string"
+  },
+  {
+    "value": "已保存 · ",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1717,
+    "category": "js-string"
+  },
+  {
+    "value": "确认将 OKX 仓位历史导入当前云端账号？",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1759,
+    "category": "js-string"
+  },
+  {
+    "value": "账号已切换，请重新选择文件。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1761,
+    "category": "js-string"
+  },
+  {
+    "value": "云端已保存仓位历史 {0} 行，新增 {1} 条，更新 {2} 条。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1770,
+    "category": "js-template"
+  },
+  {
+    "value": "导入失败：",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1788,
+    "category": "js-string"
+  },
+  {
+    "value": "确认导入 OKX 明细到当前云端账号？",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1822,
+    "category": "js-string"
+  },
+  {
+    "value": "成交",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1827,
+    "category": "js-string"
+  },
+  {
+    "value": "委托",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1827,
+    "category": "js-string"
+  },
+  {
+    "value": "已读取{0} {1} 行，云端新增 {2} 条，更新 {3} 条。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1828,
+    "category": "js-template"
+  },
+  {
+    "value": "备份格式不正确",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1835,
+    "category": "js-string"
+  },
+  {
+    "value": "确认导入文件到当前云端账号？",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1836,
+    "category": "js-string"
+  },
+  {
+    "value": "云端已保存委托成交 JSON，共 {0} 条委托。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1841,
+    "category": "js-template"
+  },
+  {
+    "value": "已保存到云端：新增 {0} 条记录，补齐 {1} 条操作流水。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1865,
+    "category": "js-template"
+  },
+  {
+    "value": "请先登录云端账号。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1879,
+    "category": "js-string"
+  },
+  {
+    "value": "永久清空当前账号云端的交易日志、复盘、操作流水和已整理的执行记录？原始委托与成交会保留。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1883,
+    "category": "js-string"
+  },
+  {
+    "value": "确认清空",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1883,
+    "category": "js-string"
+  },
+  {
+    "value": "云端交易日志、复盘和操作流水已清空。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1893,
+    "category": "js-string"
+  },
+  {
+    "value": "清空未完成：",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1899,
+    "category": "js-string"
+  },
+  {
+    "value": "云端保存正在进行，请完成后退出。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1909,
+    "category": "js-string"
+  },
+  {
+    "value": "已退出云端账号。",
+    "file": "src\\composables\\useJournal.js",
+    "line": 1914,
+    "category": "js-string"
+  }
+]

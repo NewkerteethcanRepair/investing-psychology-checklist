@@ -187,8 +187,9 @@
       >
         保存当时状态
       </el-button><el-button
+        id="reset-trade-form"
         class="secondary"
-        native-type="reset"
+        native-type="button"
       >
         清空表单
       </el-button>

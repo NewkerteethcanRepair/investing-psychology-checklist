@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "test": "node tests/journalAnalysis.test.mjs && node tests/opportunityAnalysis.test.mjs && node tests/reconciliationReturns.test.mjs && node tests/orderHistoryAnalysis.test.mjs && node tests/orderExecutions.test.mjs && node tests/okxPositions.test.mjs && node tests/okxOrderCsv.test.mjs",
+    "test": "node tests/journalAnalysis.test.mjs && node tests/opportunityAnalysis.test.mjs && node tests/reconciliationReturns.test.mjs && node tests/orderHistoryAnalysis.test.mjs && node tests/orderExecutions.test.mjs && node tests/okxPositions.test.mjs && node tests/okxOrderCsv.test.mjs && node tests/positionReviews.test.mjs",
     "serve": "vue-cli-service serve",
     "build": "vue-cli-service build",
     "lint": "vue-cli-service lint --ext .js,.vue,.mjs"
