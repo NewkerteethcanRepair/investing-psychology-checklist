@@ -5,7 +5,12 @@
   >
     <div class="panel analysis-panel">
       <div class="section-head">
-        <div><h2>决策对账</h2><p>先看有没有按计划执行，再看偏离对应的结果。详细维度统计保留在下方。</p></div>
+        <div><h2>决策对账</h2><p>回看计划执行情况和每次决策的盈亏预期。</p></div>
+        <el-button
+          id="open-decision-backfill"
+        >
+          补录决策
+        </el-button>
       </div>
       <div class="analysis-filters">
         <TradeDateFilter

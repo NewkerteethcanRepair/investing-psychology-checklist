@@ -1,11 +1,10 @@
 <template>
-  <section aria-label="心理交易日志汇总">
-    <h2>交易与复盘统计</h2>
+  <section aria-label="OKX 完整交易汇总">
     <p
       id="journal-summary-empty"
       class="privacy"
     >
-      可以先保存开单判断并复盘。导入 OKX 仓位后，这里会显示盈亏。
+      当前筛选没有可汇总的 OKX 交易。
     </p>
     <div
       id="journal-summary-metrics"

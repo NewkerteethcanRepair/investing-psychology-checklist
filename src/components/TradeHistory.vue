@@ -4,47 +4,20 @@
     class="view"
   >
     <p class="privacy">
-      回看当时的判断和计划，记下实际动作、可能的心理影响和下次想改的一件事。可导入 OKX 仓位历史对照盈亏。
+      回看当时的判断和计划，记下实际动作与当时预期的盈亏。
     </p>
     <div class="history-head">
-      <h2>决策复盘</h2>
-      <label class="secondary position-import">导入 OKX 仓位 CSV <input
-        id="position-csv"
-        type="file"
-        accept=".csv,text/csv"
-        multiple
-      ></label>
-      <button
-        id="clear-journal"
-        class="danger"
-        type="button"
-      >
-        清空浏览器和云端复盘记录
-      </button>
-      <div class="filters">
-        <select
-          id="record-type-filter"
-          aria-label="记录类型"
+      <div class="backfill-toolbar">
+        <h2>决策复盘</h2>
+        <el-button
+          id="create-decision-backfill"
+          type="primary"
+          plain
         >
-          <option value="all">
-            全部记录
-          </option>
-          <option
-            value="decision"
-            selected
-          >
-            心理判断与复盘
-          </option>
-          <option value="execution">
-            OKX 仓位与执行记录
-          </option>
-          <option value="position">
-            OKX 仓位历史
-          </option>
-          <option value="order">
-            按 OKX 委托整理的交易
-          </option>
-        </select>
+          补录决策
+        </el-button>
+      </div>
+      <div class="filters">
         <input
           id="search"
           class="search"
@@ -94,14 +67,6 @@
         label="复盘日期"
       />
     </div>
-    <p class="privacy">
-      OKX 仓位按平仓或最近更新日期筛选，委托整理的交易按最后一次委托日期筛选。
-    </p>
-    <p
-      id="position-import-status"
-      role="status"
-    />
-    <slot />
     <div
       id="trade-list"
       class="trade-list"
@@ -113,3 +78,12 @@
 import TradeDateFilter from './TradeDateFilter.vue';
 import { journalDates } from '../composables/journalDates';
 </script>
+
+<style scoped>
+.backfill-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+</style>

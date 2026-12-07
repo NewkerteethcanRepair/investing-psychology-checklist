@@ -3,10 +3,8 @@
     id="orders-view"
     class="view"
   >
+    <slot />
     <h2>OKX 委托与成交</h2>
-    <p class="privacy">
-      委托和成交显示在本页。整笔仓位和净盈亏可以在「决策复盘」查看。
-    </p>
     <label class="secondary position-import">导入 OKX 明细 <input
       id="order-import-file"
       type="file"

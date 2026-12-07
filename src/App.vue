@@ -65,7 +65,7 @@
         data-tab="orders-view"
         type="button"
       >
-        OKX 委托明细
+        OKX 统计
       </button>
     </nav>
 
@@ -85,29 +85,30 @@
       </div>
     </section>
 
-    <TradeHistory>
-      <TradeSummary />
-      <details class="quick-detail">
-        <summary>持仓检查与交易补记</summary>
-        <section
-          id="quick-record"
-          class="panel quick-entry"
-          aria-label="持仓检查"
-        />
-        <details class="quick-detail">
-          <summary>详细交易记录</summary>
-          <div id="trade-form-home">
-            <TradeEntryForm />
-          </div>
-        </details>
-      </details>
-    </TradeHistory>
+    <TradeHistory />
     <PsychologyAnalysis />
-    <OrderHistory />
+    <DecisionBackfill ref="backfillEditor" />
+    <ExitAdjustments ref="adjustmentEditor" />
+    <OrderHistory>
+      <ExecutionHistory />
+    </OrderHistory>
     <details class="quick-detail">
       <summary>账户与云端同步</summary>
       <CloudSyncPanel />
+      <button
+        id="clear-journal"
+        class="danger"
+        type="button"
+      >
+        清空交易日志与已导入的仓位记录
+      </button>
     </details>
+    <div hidden>
+      <div id="quick-record" />
+      <div id="trade-form-home">
+        <TradeEntryForm />
+      </div>
+    </div>
     <div
       id="edit-modal"
       class="edit-modal hidden"
@@ -143,9 +144,12 @@
 </template>
 
 <script>
+import { ref } from "vue";
+import DecisionBackfill from "./components/DecisionBackfill.vue";
+import ExitAdjustments from "./components/ExitAdjustments.vue";
 import TradeEntryForm from "./components/TradeEntryForm.vue";
 import CloudSyncPanel from "./components/CloudSyncPanel.vue";
-import TradeSummary from "./components/TradeSummary.vue";
+import ExecutionHistory from "./components/ExecutionHistory.vue";
 import TradeHistory from "./components/TradeHistory.vue";
 import useJournal from "./composables/useJournal.js";
 import PsychologyAnalysis from "./components/PsychologyAnalysis.vue";
@@ -153,9 +157,12 @@ import OrderHistory from "./components/OrderHistory.vue";
 
 export default {
   name: "App",
-  components: { TradeEntryForm, CloudSyncPanel, TradeSummary, TradeHistory, PsychologyAnalysis, OrderHistory },
+  components: { DecisionBackfill, ExitAdjustments, TradeEntryForm, CloudSyncPanel, ExecutionHistory, TradeHistory, PsychologyAnalysis, OrderHistory },
   setup() {
-    useJournal();
+    const backfillEditor = ref(null);
+    const adjustmentEditor = ref(null);
+    useJournal(backfillEditor, adjustmentEditor);
+    return { backfillEditor, adjustmentEditor };
   },
 };
 </script>

@@ -1,4 +1,5 @@
-import { tradeResult } from './journalAnalysis.mjs';
+import { readExpectedDollars, summarizeReconciliationReturns } from './reconciliationReturns.mjs';
+import { exitAdjustmentHistory, exitAdjustmentSummary, exitAdjustmentsMarkup } from './exitAdjustments';
 
 const moods = {
   unsure: '拿不准', excited: '很兴奋，想马上开', fomo: '怕错过反弹',
@@ -7,9 +8,12 @@ const moods = {
 const signals = { yes: '已触发', no: '还没触发', unsure: '说不清' };
 const risks = { yes: '算过，能接受', over: '超出预算', unsure: '还没算清' };
 const legacyOutcomes = { followed: '按计划开仓', deviated: '开了仓，执行有偏离', noTrade: '最后没有开仓' };
-const outcomes = { followed: '按计划执行', deviated: '执行了，有偏离', noTrade: '最后没有执行' };
+export const outcomes = { followed: '按计划执行', deviated: '执行了，有偏离', noTrade: '最后没有执行' };
 const actions = { entry: '开仓', reentry: '重新开仓', add: '加仓', stop: '改止损', takeProfit: '改止盈' };
-const reviewResults = { win: '盈利', loss: '亏损', flat: '基本持平' };
+export const backfillActions = {...actions, stopExit: '止损离场', profitExit: '止盈离场', reduce: '减仓', exit: '主动平仓', other: '其他'};
+export const pnlDirections = { win: '盈利', loss: '亏损', flat: '基本持平' };
+const dollarFormat = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 8});
+const signedFormat = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 8, signDisplay: 'exceptZero'});
 const entryFields = {
   support1: ['支持理由一', '哪条预设信号已经出现？'],
   support2: ['支持理由二', '还有什么独立证据支持入场？'],
@@ -154,15 +158,9 @@ export function mountDecisionCheck(host, {getTrades, id, today, stamp, save}) {
   return {openEdit: loadRecord};
 }
 
-function sameAsset(left, right) {
-  const normalize = value => String(value || '').trim().toUpperCase().replaceAll('/', '-');
-  const a = normalize(left), b = normalize(right);
-  const pair = b.replace(/-(SWAP|FUTURES)$/, '');
-  return a === b || a === pair || a === pair.replaceAll('-', '') || a === b.split('-')[0];
-}
-
 export function processSummaryMarkup(trades, from, to) {
-  const notes = trades.filter(t => t.psychology?.decisionCheck && (!from || t.date >= from) && (!to || t.date <= to));
+  const notes = trades.filter(t => t.psychology?.decisionCheck && t.psychology.stage !== 'after' &&
+    (!from || t.date >= from) && (!to || t.date <= to));
   if (!notes.length) return '<p class="privacy">所选日期范围内还没有看单自检。</p>';
   const rows = Object.entries({...actions, ...moods}).map(([key, label]) => {
     const group = notes.filter(({psychology: {decisionCheck}}) => (decisionCheck.action || decisionCheck.mood) === key);
@@ -184,104 +182,96 @@ function checkDetailsMarkup(check, esc) {
       <dl class="decision-notes">${plan.map(([name, [label]]) => `<dt>${label}</dt><dd>${esc(check.plan[name])}</dd>`).join('')}</dl></details>` : ''}`;
 }
 
-function reconciliationResult(trade, trades) {
-  const review = trade.psychology.processReview || {};
-  const linked = trades.find(t => t.id === review.executionId);
-  const linkedResult = linked && linked.status === 'closed' ? tradeResult(linked) : null;
-  if (linkedResult?.known) {
-    const key = linkedResult.pnl > 0 ? 'win' : linkedResult.pnl < 0 ? 'loss' : 'flat';
-    return {key, label: reviewResults[key], pnl: linkedResult.pnl, currency: linkedResult.currency};
+function expectationStats(notes) {
+  const counts = {win: 0, loss: 0, flat: 0};
+  for (const {psychology: {processReview}} of notes) {
+    const direction = processReview.expectedResult;
+    if (Object.hasOwn(counts, direction)) counts[direction]++;
   }
-  return {key: review.result || '', label: reviewResults[review.result] || '还不知道', pnl: null};
+  const {win, loss, flat} = counts;
+  return {known: win + loss + flat, wins: win, losses: loss, flats: flat};
 }
 
-function reconciliationStats(notes, trades) {
-  const stats = {known: 0, wins: 0, losses: 0, flats: 0, currencies: {}};
-  for (const note of notes) {
-    const result = reconciliationResult(note, trades);
-    if (!result.key) continue;
-    stats.known++;
-    if (result.key === 'win') stats.wins++;
-    else if (result.key === 'loss') stats.losses++;
-    else stats.flats++;
-    if (result.pnl !== null) {
-      const entry = stats.currencies[result.currency] ||= {net: 0, count: 0};
-      entry.net += result.pnl;
-      entry.count++;
-    }
-  }
-  return stats;
+function expectationText({expectedResult, expectedAmount}) {
+  if (!Object.hasOwn(pnlDirections, expectedResult)) return '未填预期';
+  const amount = readExpectedDollars(expectedAmount);
+  const displayAmount = amount === null ? expectedAmount : `${dollarFormat.format(amount)} 刀`;
+  return [pnlDirections[expectedResult], displayAmount].filter(Boolean).join(' ');
 }
 
-function reconciliationNet(stats, esc) {
-  const entries = Object.entries(stats.currencies);
-  if (!entries.length) return '—';
-  return entries.map(([currency, {net, count}]) =>
-    `${net > 0 ? '+' : ''}${net.toLocaleString('zh-CN', {maximumFractionDigits: 8})} ${esc(currency)}${count < stats.known ? ` · 仅 ${count} 笔关联仓位` : ''}`).join('<br>');
+function actualResultText({actualPnl, actualReturnPct}) {
+  const amount = Number.isFinite(actualPnl) ? `${signedFormat.format(actualPnl)} 刀` : '';
+  const percent = Number.isFinite(actualReturnPct) ? `${signedFormat.format(actualReturnPct)}%` : '';
+  return [amount, percent].filter(Boolean).join(' · ') || '—';
 }
 
 export function reviewReconciliationMarkup(trades, from, to, esc) {
   const notes = trades.filter(t => t.psychology?.decisionCheck && (!from || t.date >= from) && (!to || t.date <= to));
-  if (!notes.length) return '<div class="empty"><strong>还没有可对账的决策</strong>保存看单自检后，回来选择实际行动和结果。</div>';
   const reviewed = notes.filter(t => t.psychology.processReview?.outcome);
   const followed = reviewed.filter(t => t.psychology.processReview.outcome === 'followed');
   const deviated = reviewed.filter(t => t.psychology.processReview.outcome === 'deviated');
   const noTrade = reviewed.filter(t => t.psychology.processReview.outcome === 'noTrade');
   const executed = followed.length + deviated.length;
-  const followedStats = reconciliationStats(followed, trades);
-  const deviatedStats = reconciliationStats(deviated, trades);
-  let conclusion = `已有 ${reviewed.length} 次复盘，先如实对账；满 10 次后再归纳模式。`;
-  if (reviewed.length >= 10) {
-    if (followedStats.known && deviatedStats.known) {
-      const followedLossRate = Math.round(followedStats.losses / followedStats.known * 100);
-      const deviatedLossRate = Math.round(deviatedStats.losses / deviatedStats.known * 100);
-      conclusion = deviatedLossRate > followedLossRate
-        ? `这批记录里，执行偏离后的亏损占比更高（${deviatedLossRate}% vs ${followedLossRate}%）。先减少偏离，不急着归因到某种心理。`
-        : '目前「按计划」与「有偏离」的结果差异不明显，继续积累样本。';
-    } else {
-      conclusion = '执行数据已够初步观察，但结果还不完整。关联已平仓仓位或补选盈亏后再比较。';
-    }
-  }
-  const resultRow = (label, count, stats) => `<tr><th scope="row">${label}</th><td>${count}</td><td>${stats.known}</td><td>${stats.wins} / ${stats.losses} / ${stats.flats}</td><td>${reconciliationNet(stats, esc)}</td></tr>`;
-  const recentDeviations = [...deviated].sort((a, b) =>
-    (b.psychology.processReview.at || b.psychology.recordedAt || '').localeCompare(a.psychology.processReview.at || a.psychology.recordedAt || '')).slice(0, 5);
-  const deviationRows = recentDeviations.map(t => {
+  const returns = summarizeReconciliationReturns(reviewed.map(t => t.psychology.processReview));
+  const actualAmounts = [...followed, ...deviated].map(t => t.psychology.processReview.actualPnl).filter(Number.isFinite);
+  const actualNet = actualAmounts.reduce((total, amount) => total + amount, 0);
+  const expectationRow = (label, group) => {
+    const {known, wins, losses, flats} = expectationStats(group);
+    return `<tr><th scope="row">${label}</th><td>${group.length}</td><td>${known}</td><td>${wins} / ${losses} / ${flats}</td></tr>`;
+  };
+  const decisions = notes.filter(t => t.psychology.processReview?.outcome || t.psychology.exitAdjustments).sort((a, b) =>
+    (b.date || '').localeCompare(a.date || '') ||
+    (b.psychology.processReview?.at || '').localeCompare(a.psychology.processReview?.at || ''));
+  const decisionRows = decisions.map(t => {
     const check = t.psychology.decisionCheck;
-    const action = check.action ? actions[check.action] || check.action : moods[check.mood] || '开单前状态';
-    return `<tr><td>${esc((t.psychology.processReview.at || t.date || '').slice(0, 10))}</td><th scope="row">${esc(t.asset)} · ${esc(action)}</th><td>${esc(reconciliationResult(t, trades).label)}</td></tr>`;
+    const action = check.action ? backfillActions[check.action] || check.action : moods[check.mood] || '开单前状态';
+    const review = t.psychology.processReview || {};
+    const adjustments = t.psychology.exitAdjustments;
+    return `<tr><td>${esc((t.date || review.at || '').slice(0, 10))}</td><th scope="row">${esc(t.asset)} · ${esc(action)}<small>${esc(outcomes[review.outcome] || '待复盘')}</small></th>
+      <td>${esc(expectationText(review))}</td><td>${esc(exitAdjustmentSummary(adjustments))}${exitAdjustmentHistory(adjustments, esc)}</td><td>${esc(actualResultText(review))}</td></tr>`;
   }).join('');
   return `<div class="analysis-metrics">
     <div class="metric"><div class="metric-label">已复盘</div><div class="metric-value">${reviewed.length}</div><div class="metric-sub">待复盘 ${notes.length - reviewed.length} 次</div></div>
     <div class="metric"><div class="metric-label">按计划执行率</div><div class="metric-value">${executed ? Math.round(followed.length / executed * 100) + '%' : '—'}</div><div class="metric-sub">按计划 ${followed.length} / 实际有执行 ${executed}</div></div>
-    <div class="metric"><div class="metric-label">执行偏离</div><div class="metric-value">${deviated.length}</div><div class="metric-sub">最后没有执行 ${noTrade.length} 次</div></div></div>
-    <p class="notice">${conclusion} 这里只描述这批记录，不用小样本推断能力。</p>
-    <table class="analysis-table"><caption>计划与实际行动的结果对照</caption><thead><tr><th scope="col">实际行动</th><th scope="col">次数</th><th scope="col">已有结果</th><th scope="col">盈 / 亏 / 平</th><th scope="col">关联仓位净盈亏</th></tr></thead><tbody>${resultRow('按计划执行', followed.length, followedStats)}${resultRow('执行有偏离', deviated.length, deviatedStats)}</tbody></table>
-    <p class="psych-intro">盈亏次数包含手选结果；金额只汇总已关联且有完整平仓盈亏的仓位，两种数据不混算。</p>
-    ${deviationRows ? `<h3 class="analysis-heading">最近的执行偏离</h3><div class="table-scroll"><table class="analysis-table"><thead><tr><th scope="col">复盘日期</th><th scope="col">标的与当时动作</th><th scope="col">结果</th></tr></thead><tbody>${deviationRows}</tbody></table></div>` : ''}`;
+    <div class="metric"><div class="metric-label">执行偏离</div><div class="metric-value">${deviated.length}</div><div class="metric-sub">最后没有执行 ${noTrade.length} 次</div></div>
+    <div class="metric"><div class="metric-label">对账收益</div><div id="reconciliation-return" class="metric-value compact-value ${returns.net < 0 ? 'negative' : returns.net > 0 ? 'positive' : ''}">${returns.included ? `${dollarFormat.format(returns.net)} 刀` : '—'}</div><div class="metric-sub">初次预期净额 · ${returns.included} / ${executed} 笔</div>
+    <div class="metric-sub">最终实际净额 · ${actualAmounts.length ? `${signedFormat.format(actualNet)} 刀（${actualAmounts.length} 笔）` : '—'}</div></div></div>
+    ${notes.length
+      ? `<table class="analysis-table"><caption>实际行动与当时的盈亏预期</caption><thead><tr><th scope="col">实际行动</th><th scope="col">次数</th><th scope="col">已填预期</th><th scope="col">预期盈 / 亏 / 平</th></tr></thead><tbody>${expectationRow('按计划执行', followed)}${expectationRow('执行有偏离', deviated)}${expectationRow('没有执行', noTrade)}</tbody></table>`
+      : '<div class="empty"><strong>所选日期内没有决策记录</strong></div>'}
+    ${decisionRows ? `<h3 class="analysis-heading">逐笔对账</h3><div class="table-scroll"><table class="analysis-table reconciliation-details"><thead><tr><th scope="col">决策日期</th><th scope="col">标的与当时动作</th><th scope="col">初次预期</th><th scope="col">止盈止损调整</th><th scope="col">最终实际</th></tr></thead><tbody>${decisionRows}</tbody></table></div>` : ''}`;
 }
 
-export function decisionReviewMarkup(trade, executions, esc) {
+function reviewFieldsMarkup(review, outcomeLabels, esc) {
+  const hasExpectation = Object.hasOwn(pnlDirections, review.expectedResult);
+  const expectedAmount = readExpectedDollars(review.expectedAmount);
+  const oldAmount = review.expectedAmount && expectedAmount === null ? review.expectedAmount : '';
+  return `<label class="field"><span>执行情况</span><select name="outcome" required><option value="">选择实际行动</option>${Object.entries(outcomeLabels).map(([key, label]) => `<option value="${key}" ${review.outcome === key ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+    <label class="field"><span>初次预期盈亏（选填）</span><select name="expectedResult"><option value="">未填预期</option>${Object.entries(pnlDirections).map(([key, label]) => `<option value="${key}" ${review.expectedResult === key ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+    <label class="field"><span>初次预期金额（刀，选填）</span><input name="expectedAmount" type="number" min="0" step="any" value="${expectedAmount ?? ''}" placeholder="例如 20" ${hasExpectation ? '' : 'disabled'}>${oldAmount ? `<small>原金额 · ${esc(oldAmount)}</small>` : ''}</label>
+    <label class="field"><span>最终实际盈亏（刀，选填）</span><input name="actualPnl" type="number" step="any" value="${esc(review.actualPnl ?? '')}" placeholder="亏损填负数"></label>
+    <label class="field"><span>实际收益率（%，选填）</span><input name="actualReturnPct" type="number" step="any" value="${esc(review.actualReturnPct ?? '')}" placeholder="例如 -5"></label>
+    <label class="field full"><span>一句话备注（选填）</span><input name="lesson" maxlength="400" value="${esc(review.lesson || '')}" placeholder="可记下次想改的一件事。"></label>`;
+}
+
+export function decisionReviewMarkup(trade, esc) {
   const p = trade.psychology, check = p.decisionCheck, review = p.processReview || {};
-  const outcomeLabels = check.action ? outcomes : legacyOutcomes;
-  const linked = executions.find(t => t.id === review.executionId);
-  const result = linked && tradeResult(linked);
-  const time = t => t.psychology?.positionHistory?.openedAt || t.createdAt || t.date;
-  const candidates = executions.filter(t => t === linked || sameAsset(trade.asset, t.asset))
-    .sort((a, b) => Math.abs(Date.parse(time(a)) - Date.parse(p.recordedAt)) - Math.abs(Date.parse(time(b)) - Date.parse(p.recordedAt)));
-  const autoPnl = Boolean(linked && linked.status === 'closed' && result.known);
+  const isBackfill = p.stage === 'after';
+  const action = backfillActions[check.action] || check.action;
+  const tag = isBackfill ? '事后补录 · ' + esc(action) : check.action ? '想做 · ' + esc(action) : '开单前 · ' + esc(moods[check.mood] || '状态未填');
   return `<article class="panel trade-card" data-id="${esc(trade.id)}"><div class="trade-name"><h3>${esc(trade.asset)}</h3>
-    <span class="tag">${check.action ? '想做 · ' + esc(actions[check.action] || check.action) : '开单前 · ' + esc(moods[check.mood] || '状态未填')}</span><span class="badge">${review.outcome ? '已复盘' : '待复盘'}</span></div>
-    <p class="trade-date">${esc(new Date(p.recordedAt || trade.createdAt).toLocaleString('zh-CN', {hour12:false}))}</p>
-    ${checkDetailsMarkup(check, esc)}
-    ${linked ? `<p>关联仓位 · ${esc(linked.asset)} · ${result.known && linked.status === 'closed' ? esc(result.pnl.toLocaleString('zh-CN', {maximumFractionDigits:8}) + ' ' + result.currency) : '尚无完整平仓盈亏'}</p>` : ''}
-    <form class="form-grid" data-process-review="${esc(trade.id)}">
-      <label class="field"><span>后来实际怎么做了？</span><select name="outcome" required><option value="">选择实际行动</option>${Object.entries(outcomeLabels).map(([key, label]) => `<option value="${key}" ${review.outcome === key ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
-      <label class="field" data-execution-field ${review.outcome === 'noTrade' ? 'hidden' : ''}><span>关联 OKX 仓位（选填）</span><select name="executionId"><option value="">${candidates.length ? '选择对应的真实仓位' : '暂无同标的仓位，可先保存复盘'}</option>
-      ${review.executionId && !linked ? `<option selected value="${esc(review.executionId)}">已关联 · 本机暂无对应数据</option>` : ''}
-      ${candidates.map(t => `<option value="${esc(t.id)}" ${review.executionId === t.id ? 'selected' : ''}>${esc([t.asset, t.direction, time(t), t.psychology?.positionHistory ? '仓位 CSV' : t.psychology?.orderExecution ? '委托汇总' : '旧仓位记录'].filter(Boolean).join(' · '))}</option>`).join('')}</select></label>
-      ${autoPnl ? '' : `<label class="field" data-result-field ${review.outcome === 'noTrade' ? 'hidden' : ''}><span>这笔最终结果如何？</span><select name="result"><option value="">还不知道</option>${Object.entries(reviewResults).map(([key, label]) => `<option value="${key}" ${review.result === key ? 'selected' : ''}>${label}</option>`).join('')}</select></label>`}
-      <label class="field full"><span>一句话备注（选填）</span><input name="lesson" maxlength="400" value="${esc(review.lesson || '')}" placeholder="可留空。只记下次真正用得着的一句。"></label>
+    <span class="tag">${tag}</span><span class="badge">${review.outcome ? '已复盘' : '待复盘'}</span></div>
+    ${isBackfill ? `<dl class="backfill-summary">
+      <div><dt>发生日期</dt><dd>${esc(trade.date)}</dd></div>
+      <div><dt>执行情况</dt><dd>${esc(outcomes[review.outcome] || '未填写')}</dd></div>
+      <div><dt>初次预期盈亏</dt><dd>${esc(expectationText(review))}</dd></div>
+      <div><dt>最终实际盈亏</dt><dd>${esc(actualResultText(review))}</dd></div>
+    </dl>${review.lesson ? `<p class="backfill-note">${esc(review.lesson)}</p>` : ''}` : `<p class="trade-date">${esc(new Date(p.recordedAt || trade.createdAt).toLocaleString('zh-CN', {hour12:false}))}</p>${checkDetailsMarkup(check, esc)}`}
+    ${Object.hasOwn(pnlDirections, review.result) ? `<p class="privacy">此前手填的实际结果 · ${pnlDirections[review.result]}</p>` : ''}
+    ${exitAdjustmentsMarkup(trade, esc)}
+    ${isBackfill ? '<button type="button" data-action="edit-decision-backfill" class="secondary">编辑补录</button>' : `<form class="form-grid" data-process-review="${esc(trade.id)}">
+      ${reviewFieldsMarkup(review, check.action ? outcomes : legacyOutcomes, esc)}
       <button type="submit" class="secondary">保存复盘</button></form>
-    ${check.action ? '<button type="button" data-action="edit-decision-check" class="quiet">查看或补计划</button>' : ''}
+    ${check.action ? '<button type="button" data-action="edit-decision-check" class="quiet">查看或补计划</button>' : ''}`}
     <button type="button" data-action="delete" class="quiet">删除这条判断</button></article>`;
 }

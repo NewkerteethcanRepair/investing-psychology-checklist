@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import { readExpectedDollars, summarizeReconciliationReturns } from '../src/composables/reconciliationReturns.mjs';
+
+const review = (expectedResult, expectedAmount, outcome = 'followed') => ({
+  expectedResult, expectedAmount, outcome
+});
+const returns = summarizeReconciliationReturns([
+  review('win', '约 1,200.50 usdt'),
+  review('loss', '−20 USDT', 'deviated'),
+  review('flat', '0 USDT'),
+  review('win', '１００ 元'),
+  review('loss', '25 CNY'),
+  review('loss', 5),
+  review('win', '10 刀'),
+  review('win', '500 USDT', 'noTrade'),
+  review('win', '500 USDT', ''),
+  review('loss', '25–30 USDT'),
+  review('win', '1e3'),
+  review('win', '1,00 USDT'),
+  review('win', ''),
+  {outcome: 'followed', result: 'win'},
+]);
+
+assert.deepEqual(returns, {net: 1185.5, included: 5});
+assert.equal(readExpectedDollars('0'), 0);
+assert.equal(readExpectedDollars('20 USD'), 20);
+assert.equal(readExpectedDollars('约 $30'), 30);
+assert.equal(readExpectedDollars('20 CNY'), null);
+assert.deepEqual(summarizeReconciliationReturns([]), {net: 0, included: 0});
+console.log('Reconciliation returns: dollar amounts, preserved legacy formats and excluded decisions passed.');
