@@ -1,5 +1,5 @@
 import { mountQuickRecord, quickMotiveLabel } from "./quickRecord";
-import { mountDecisionCheck, decisionReviewMarkup, processSummaryMarkup } from "./decisionCheck";
+import { mountDecisionCheck, decisionReviewMarkup, processSummaryMarkup, reviewReconciliationMarkup } from "./decisionCheck";
 import { parsePositionTable, mergePositionCsv } from "./okxPositions.mjs";
 import { readOkxTable } from "./okxCsv.mjs";
 import { parseOrderTable, mergeOrderCsv } from "./okxOrderCsv.mjs";
@@ -615,7 +615,7 @@ export default function useJournal() {
           return true;
       }
       const quickRecord = mountQuickRecord($("#quick-record"), {getTrades: () => trades, id, today, stamp, save: saveQuickTrade});
-      mountDecisionCheck($("#decision-check"), {id, today, stamp, save: saveQuickTrade});
+      const decisionCheck = mountDecisionCheck($("#decision-check"), {getTrades: () => trades, id, today, stamp, save: saveQuickTrade});
 
       function load() {
         try {
@@ -804,7 +804,9 @@ export default function useJournal() {
         const linkedNotes = new Map();
         for (const note of trades) {
           const link = note.psychology?.processReview?.executionId;
-          if (link) linkedNotes.set(link, linkedNotes.has(link) ? null : note);
+          const action = note.psychology?.decisionCheck?.action;
+          if (link && (!action || action === "entry" || action === "reentry"))
+            linkedNotes.set(link, linkedNotes.has(link) ? null : note);
         }
         const accounting = accountingTrades();
         const executions = accounting.map(t => {
@@ -819,6 +821,9 @@ export default function useJournal() {
         currencySelect.innerHTML = '<option value="all">全部 · 分币种显示</option>' + currencies.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
         currencySelect.value = currencies.includes(selected) ? selected : "all";
         const from = journalDates.from, to = journalDates.to;
+        $("#review-reconciliation").innerHTML = from && to && from > to
+          ? '<p class="notice">起始日期不能晚于结束日期。请调整筛选。</p>'
+          : reviewReconciliationMarkup(trades, from, to, esc);
         $("#decision-process-summary").innerHTML = processSummaryMarkup(trades, from, to);
         if (from && to && from > to) {
           $("#analysis-scope").textContent = "起始日期不能晚于结束日期。请调整筛选。";
@@ -828,7 +833,7 @@ export default function useJournal() {
         }
         decisionCards.renderAnalysis({ from, to, stage: $("#analysis-stage").value, currency: currencySelect.value });
         const stats = analyzeTrades(executions, { from, to, stage: $("#analysis-stage").value, currency: currencySelect.value, dimension: $("#analysis-dimension").value });
-        $("#analysis-scope").textContent = `${pnlSourceLabel(accounting)}。当前筛选含 ${stats.count} 笔交易，其中 ${stats.settled} 笔有最终结果。每个仓位计一次；有且仅有一条关联自检时，使用当时记录的心理状态。`;
+        $("#analysis-scope").textContent = `${pnlSourceLabel(accounting)}。当前筛选含 ${stats.count} 笔交易，其中 ${stats.settled} 笔有最终结果。每个仓位计一次。有且仅有一条关联的入场自检时，使用该记录的心理状态。`;
         $("#analysis-metrics").innerHTML = `<div class="metric"><div class="metric-label">当前交易样本</div><div class="metric-value">${stats.count}</div><div class="metric-sub">不含未执行与已取消</div></div><div class="metric"><div class="metric-label">有最终结果</div><div class="metric-value">${stats.settled}</div><div class="metric-sub">盈利 ${stats.wins} / 亏损 ${stats.losses} / 持平 ${stats.flats}</div></div><div class="metric"><div class="metric-label">已结束胜率</div><div class="metric-value">${percent(stats.winRate)}</div><div class="metric-sub">盈利笔数 / 有结果的已结束笔数</div></div><div class="metric"><div class="metric-label">最终净盈亏</div><div class="metric-value compact-value">${currencyTotals(stats.currencies)}</div><div class="metric-sub">按整笔净额，分币种累计</div></div>`;
         $("#analysis-table").innerHTML = stats.count ? `<table class="analysis-table"><caption>按所选维度比较交易占比和最终结果</caption><thead><tr><th scope="col">分组</th><th scope="col">交易笔数</th><th scope="col">交易占比</th><th scope="col">有结果 / 待结果</th><th scope="col">盈 / 亏 / 平</th><th scope="col">胜率</th><th scope="col">净盈亏</th><th scope="col">平均每笔结果</th><th scope="col">占全部净亏损</th></tr></thead><tbody>${analysisRows(stats.groups, stats)}</tbody></table>` : '<div class="empty"><strong>还没有可比较的交易</strong>先记录一笔交易的心理状态；实际进场后计入样本，结束后补上盈亏。</div>';
         $("#discipline-table").innerHTML = stats.count ? `<table class="analysis-table"><caption>实际执行与结果对照</caption><thead><tr><th scope="col">最终执行情况</th><th scope="col">交易笔数</th><th scope="col">有结果 / 待结果</th><th scope="col">赚钱 / 亏损 / 持平</th><th scope="col">胜率</th><th scope="col">净盈亏</th></tr></thead><tbody>${analysisRows(stats.discipline, stats, false)}</tbody></table>` : "";
@@ -1472,6 +1477,10 @@ export default function useJournal() {
           panel.querySelector("input").focus({ preventScroll: true });
         }
         if (btn.dataset.action === "position-check") quickRecord.openPositionCheck(t);
+        if (btn.dataset.action === "edit-decision-check") {
+          setTab("new-view");
+          decisionCheck.openEdit(t);
+        }
         if (btn.dataset.action === "undo-entry" && confirmedEntry(t)) {
           const next = structuredClone(t);
           const previous = next.psychology.entryPreviousStatus || (next.psychology.quickRecord?.decision === "skipped" || next.psychology.decisionCard?.actual === "skip" ? "skipped" : "planned");
@@ -1536,7 +1545,12 @@ export default function useJournal() {
           const form = e.target.form;
           const noTrade = e.target.value === "noTrade";
           form.querySelector("[data-execution-field]").hidden = noTrade;
-          if (noTrade) form.elements.executionId.value = "";
+          const resultField = form.querySelector("[data-result-field]");
+          if (resultField) resultField.hidden = noTrade;
+          if (noTrade) {
+            form.elements.executionId.value = "";
+            if (form.elements.result) form.elements.result.value = "";
+          }
         }
         const actionType = e.target.closest('[data-action-form] [name="type"]');
         if (actionType) {
@@ -1578,9 +1592,10 @@ export default function useJournal() {
           e.preventDefault();
           const t = trades.find(item => item.id === processForm.dataset.processReview);
           if (!t?.psychology?.decisionCheck || !processForm.reportValidity()) return;
-          const {outcome, executionId, lesson} = Object.fromEntries(new FormData(processForm));
+          const {outcome, executionId, lesson, result} = Object.fromEntries(new FormData(processForm));
           const next = structuredClone(t);
-          next.psychology.processReview = {outcome, executionId: outcome === "noTrade" ? "" : executionId, lesson: lesson.trim(), at: stamp()};
+          next.psychology.processReview = {outcome, executionId: outcome === "noTrade" ? "" : executionId,
+            result: outcome === "noTrade" ? "" : result || "", lesson: (lesson || "").trim(), at: stamp()};
           next.updatedAt = next.psychology.processReview.at;
           if (saveQuickTrade(next, t, {})) quickRecord.notifySaved(t.asset + " · 决策复盘已保存");
           return;

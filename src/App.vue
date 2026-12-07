@@ -7,7 +7,7 @@
       <div class="hero">
         <h1>交易心理清单</h1>
         <p>
-          拿不准或特别想下单时，核对信号和止损风险。事后回来看看自己是怎么做的。
+          想开仓、加仓或改止损时，先记下为什么想动、依据是什么。事后回来对照实际行动。
         </p>
       </div>
       <div class="top-actions backup-row">
@@ -44,7 +44,7 @@
         data-tab="new-view"
         type="button"
       >
-        开单前自检
+        看单自检
       </button>
       <button
         class="tab"
@@ -58,7 +58,7 @@
         data-tab="analysis-view"
         type="button"
       >
-        心理与结果分析
+        决策对账
       </button>
       <button
         class="tab"
@@ -76,22 +76,8 @@
       <section
         id="decision-check"
         class="panel quick-entry"
-        aria-label="开单前自检"
+        aria-label="看单自检与计划检查"
       />
-      <details class="quick-detail">
-        <summary>已开仓？做持仓检查</summary>
-        <section
-          id="quick-record"
-          class="panel quick-entry"
-          aria-label="持仓检查"
-        />
-      </details>
-      <details class="quick-detail">
-        <summary>详细记录 · 规则对照与仓位计划</summary>
-        <div id="trade-form-home">
-          <TradeEntryForm />
-        </div>
-      </details>
       <div class="notice">
         未登录时记录保存在当前浏览器；登录后会同步到 CloudBase
         PostgreSQL，同一账号可在不同设备查看。注册账号需要邮箱验证码。页面代码公开，但交易记录保存在数据库，不会写入
@@ -99,7 +85,23 @@
       </div>
     </section>
 
-    <TradeHistory><TradeSummary /></TradeHistory>
+    <TradeHistory>
+      <TradeSummary />
+      <details class="quick-detail">
+        <summary>持仓检查与交易补记</summary>
+        <section
+          id="quick-record"
+          class="panel quick-entry"
+          aria-label="持仓检查"
+        />
+        <details class="quick-detail">
+          <summary>详细交易记录</summary>
+          <div id="trade-form-home">
+            <TradeEntryForm />
+          </div>
+        </details>
+      </details>
+    </TradeHistory>
     <PsychologyAnalysis />
     <OrderHistory />
     <details class="quick-detail">

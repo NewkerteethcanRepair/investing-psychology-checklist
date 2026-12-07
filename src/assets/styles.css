@@ -853,6 +853,13 @@ header {
 .stage-choice legend, .holding-check legend { font-size: 16px; font-weight: 700; }
 .stage-choice label { border: 1px solid var(--line); border-radius: 8px; }
 .stage-choice label:has(input:checked) { background: var(--mint); border-color: var(--green); }
+.decision-plan { margin: 12px 0; }
+.decision-plan > summary { cursor: pointer; font-weight: 600; }
+.decision-plan-fields { min-width: 0; padding: 0; border: 0; margin: 0; }
+.decision-notes { margin: 12px 0; overflow-wrap: anywhere; }
+.decision-notes dt { font-weight: 600; }
+.decision-notes dd { margin: 2px 0 10px; white-space: pre-wrap; }
+[data-decision-check] textarea { min-height: 0; resize: vertical; }
 .holding-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 10px 16px; margin: 12px 0; }
 .holding-check { min-width: 0; margin: 16px 0; padding: 8px 14px 14px; border: 1px solid var(--line); border-radius: 10px; }
 .holding-check legend { padding: 0 5px; }
