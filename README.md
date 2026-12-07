@@ -2,6 +2,10 @@
 
 一个用 Vue 3 和 Element Plus 做的个人交易日志。想开仓、重新开仓、加仓或调整止损止盈时，记下当时为什么想行动、判断依据是什么。事后对照计划和实际操作，再看结果。
 
+- CloudBase 默认访问地址 [打开交易心理清单](https://checklist-disciplinary-rabbit-d0bm123b1750.webapps.tcloudbase.com/)（开发测试用）
+- 自定义域名 `www.cookbaleme.site`（待完成接入）
+- 代码仓库 [investing-psychology-checklist](https://github.com/NewkerteethcanRepair/investing-psychology-checklist)
+
 ## 使用流程
 
 | 页面 | 怎么用 |
