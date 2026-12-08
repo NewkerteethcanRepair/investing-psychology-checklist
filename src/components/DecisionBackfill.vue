@@ -175,6 +175,15 @@
           </el-input-number>
         </el-form-item>
       </div>
+      <el-form-item label="近期事件（选填）">
+        <el-input
+          v-model="draft.recentEvent"
+          type="textarea"
+          :rows="2"
+          maxlength="400"
+          placeholder="例如：刚经历连续亏损、重大新闻或生活事件"
+        />
+      </el-form-item>
       <el-form-item
         label="备注"
         prop="lesson"
@@ -279,6 +288,7 @@ function open(trade, onSave, { options, parent, action } = {}) {
     expectedAmount: amount ?? undefined,
     actualPnl: review?.actualPnl ?? undefined,
     actualReturnPct: review?.actualReturnPct ?? undefined,
+    recentEvent: review?.recentEvent || '',
     lesson: review?.lesson || '',
     biasTags: readBiasTags(review?.biasTags),
   });

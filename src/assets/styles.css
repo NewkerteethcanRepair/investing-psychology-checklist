@@ -871,6 +871,13 @@ header {
 .backfill-summary dt { font-size: 12px; color: var(--muted); }
 .backfill-summary dd { margin: 2px 0 0; font-weight: 650; overflow-wrap: anywhere; }
 .backfill-note { white-space: pre-wrap; overflow-wrap: anywhere; margin: 10px 0; }
+.archive-notice { padding: 10px 12px; border-radius: 8px; background: var(--paper); color: var(--muted); font-size: 12px; }
+.review-form-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.review-form-actions .primary:not(.el-button) { min-width: 140px; }
+.archived-review { border-color: #c8ddcf; box-shadow: none; }
+.trade-card-delete { display: flex; justify-content: flex-end; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.trade-card-delete .danger:not(.el-button) { color: var(--red); }
+#review-reconciliation .archived-review { margin-top: 14px; }
 .exit-adjustments { margin: 12px 0 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 9px; }
 .exit-adjustments-head, .exit-adjustments-head > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .exit-adjustments-head { justify-content: space-between; }

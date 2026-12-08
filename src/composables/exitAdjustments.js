@@ -44,11 +44,11 @@ export function exitAdjustmentHistory(record, esc) {
   return `<details class="exit-adjustment-history"><summary>查看每次调整</summary><ol>${rows}</ol></details>`;
 }
 
-export function exitAdjustmentsMarkup(trade, esc) {
+export function exitAdjustmentsMarkup(trade, esc, readOnly = false) {
   const record = trade.psychology.exitAdjustments;
   return `<section class="exit-adjustments">
     <div class="exit-adjustments-head"><div><strong>止盈止损调整</strong><span class="tag">${esc(exitAdjustmentSummary(record))}</span></div>
-    <button type="button" data-action="edit-exit-adjustments" class="secondary">${record ? '编辑调整' : '记录调整'}</button></div>
+    ${readOnly ? '' : `<button type="button" data-action="edit-exit-adjustments" class="secondary">${record ? '编辑调整' : '记录调整'}</button>`}</div>
     ${exitAdjustmentHistory(record, esc)}
   </section>`;
 }

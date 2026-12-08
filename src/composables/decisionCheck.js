@@ -1,7 +1,7 @@
 import { readExpectedDollars, summarizeReconciliationReturns } from './reconciliationReturns.mjs';
 import { confirmCancel, confirmSave } from './journalDialogs';
 import { biasFieldsMarkup, biasTagsMarkup } from './reviewBiases';
-import { exitAdjustmentHistory, exitAdjustmentSummary, exitAdjustmentsMarkup } from './exitAdjustments';
+import { exitAdjustmentsMarkup } from './exitAdjustments';
 import { changesPosition, listParentTrades, parentTradeId, positionChangeActions } from './positionReviews.mjs';
 
 const moods = {
@@ -164,6 +164,10 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
       feedback.textContent = '原记录已找不到。你可以点「新记一条」。';
       return;
     }
+    if (previous?.psychology.processReview?.archivedAt) {
+      feedback.textContent = '这条复盘已归档，请在「决策对账」中使用特殊修改。';
+      return;
+    }
     const oldCheck = previous?.psychology.decisionCheck;
     const parent = changesPosition(action.value) ? listParentTrades(getTrades(), recordId).find(t => t.id === parentField.value) : null;
     if (changesPosition(action.value) && !parent) {
@@ -252,7 +256,7 @@ function actualResultText({actualPnl, actualReturnPct}) {
   return [amount, percent].filter(Boolean).join(' · ') || '—';
 }
 
-export function reviewReconciliationMarkup(trades, from, to, esc) {
+export function reviewReconciliationMarkup(trades, from, to, esc, editingId = '') {
   const notes = trades.filter(t => t.psychology?.decisionCheck && (!from || t.date >= from) && (!to || t.date <= to));
   const reviewed = notes.filter(t => t.psychology.processReview?.outcome);
   const followed = reviewed.filter(t => t.psychology.processReview.outcome === 'followed');
@@ -267,17 +271,10 @@ export function reviewReconciliationMarkup(trades, from, to, esc) {
     const {known, wins, losses, flats} = expectationStats(group);
     return `<tr><th scope="row">${label}</th><td>${group.length}</td><td>${known}</td><td>${wins} / ${losses} / ${flats}</td></tr>`;
   };
-  const decisions = notes.filter(t => t.psychology.processReview?.outcome || t.psychology.exitAdjustments).sort((a, b) =>
-    (b.date || '').localeCompare(a.date || '') ||
-    (b.psychology.processReview?.at || '').localeCompare(a.psychology.processReview?.at || ''));
-  const decisionRows = decisions.map(t => {
-    const check = t.psychology.decisionCheck;
-    const action = check.action ? backfillActions[check.action] || check.action : moods[check.mood] || '开单前状态';
-    const review = t.psychology.processReview || {};
-    const adjustments = t.psychology.exitAdjustments;
-    return `<tr><td>${esc((t.date || review.at || '').slice(0, 10))}</td><th scope="row">${esc(t.asset)} · ${esc(action)}<small>${esc(outcomes[review.outcome] || '待复盘')}</small>${biasTagsMarkup(review.biasTags, esc)}</th>
-      <td class="reconciliation-actual">${esc(actualResultText(review))}</td><td>${esc(expectationText(review))}</td><td>${esc(exitAdjustmentSummary(adjustments))}${exitAdjustmentHistory(adjustments, esc)}</td></tr>`;
-  }).join('');
+  const archived = notes.filter(t => t.psychology.processReview?.archivedAt).sort((a, b) =>
+    (b.psychology.processReview.archivedAt || '').localeCompare(a.psychology.processReview.archivedAt || '') ||
+    (b.date || '').localeCompare(a.date || ''));
+  const archivedCards = archived.map(t => decisionReviewMarkup(t, esc, '', false, t.id === editingId)).join('');
   return `<div class="analysis-metrics">
     <div class="metric"><div class="metric-label">已复盘</div><div class="metric-value">${reviewed.length}</div><div class="metric-sub">待复盘 ${notes.length - reviewed.length} 次</div></div>
     <div class="metric"><div class="metric-label">按计划执行率</div><div class="metric-value">${executed ? Math.round(followed.length / executed * 100) + '%' : '—'}</div><div class="metric-sub">按计划 ${followed.length} / 实际有执行 ${executed}</div></div>
@@ -288,7 +285,8 @@ export function reviewReconciliationMarkup(trades, from, to, esc) {
     ${notes.length
       ? `<table class="analysis-table"><caption>实际行动与当时的盈亏预期</caption><thead><tr><th scope="col">实际行动</th><th scope="col">次数</th><th scope="col">已填预期</th><th scope="col">预期盈 / 亏 / 平</th></tr></thead><tbody>${expectationRow('按计划执行', followed)}${expectationRow('执行有偏离', deviated)}${expectationRow('没有执行', noTrade)}</tbody></table>`
       : '<div class="empty"><strong>所选日期内没有决策记录</strong></div>'}
-    ${decisionRows ? `<h3 class="analysis-heading">逐笔对账</h3><div class="table-scroll"><table class="analysis-table reconciliation-details"><thead><tr><th scope="col">决策日期</th><th scope="col">标的与当时动作</th><th scope="col" class="reconciliation-actual">最终实际</th><th scope="col">初次预估</th><th scope="col">止盈止损调整</th></tr></thead><tbody>${decisionRows}</tbody></table></div>` : ''}`;
+    <div class="analysis-heading"><h3>已归档复盘</h3><span class="tag">${archived.length} 条</span></div>
+    ${archivedCards || '<div class="empty"><strong>还没有已归档复盘</strong>保存复盘后点击「归档复盘」，记录会移到这里并锁定。</div>'}`;
 }
 
 function reviewFieldsMarkup(review, outcomeLabels, esc) {
@@ -301,30 +299,41 @@ function reviewFieldsMarkup(review, outcomeLabels, esc) {
     <label class="field"><span>最终实际盈亏（刀，选填）</span><input name="actualPnl" type="number" step="any" value="${esc(review.actualPnl ?? '')}" placeholder="亏损填负数"></label>
     <label class="field"><span>实际收益率（%，选填）</span><input name="actualReturnPct" type="number" step="any" value="${esc(review.actualReturnPct ?? '')}" placeholder="例如 -5"></label>
     ${biasFieldsMarkup(review.biasTags)}
+    <label class="field full"><span>近期事件（选填）</span><input name="recentEvent" maxlength="400" value="${esc(review.recentEvent || '')}" placeholder="例如：刚经历连续亏损、重大新闻或生活事件"></label>
     <label class="field full"><span>一句话备注（选填）</span><input name="lesson" maxlength="400" value="${esc(review.lesson || '')}" placeholder="可记下次想改的一件事。"></label>`;
 }
 
-export function decisionReviewMarkup(trade, esc, positionReviews = '', missingParent = false) {
+export function decisionReviewMarkup(trade, esc, positionReviews = '', missingParent = false, specialEditing = false) {
   const p = trade.psychology, check = p.decisionCheck, review = p.processReview || {};
   const isBackfill = p.stage === 'after';
+  const archived = Boolean(review.archivedAt);
+  const locked = archived && !specialEditing;
   const action = backfillActions[check.action] || check.action;
   const tag = isBackfill ? '事后补录 · ' + esc(action) : check.action ? '想做 · ' + esc(action) : '开单前 · ' + esc(moods[check.mood] || '状态未填');
-  return `<article class="panel trade-card" data-id="${esc(trade.id)}"><div class="trade-name"><h3>${esc(trade.asset)}</h3>
-    <span class="tag">${tag}</span><span class="badge">${review.outcome ? '已复盘' : '待复盘'}</span></div>
+  const summary = `<dl class="backfill-summary">
+    <div><dt>发生日期</dt><dd>${esc(trade.date)}</dd></div>
+    <div><dt>执行情况</dt><dd>${esc(outcomes[review.outcome] || '未填写')}</dd></div>
+    <div><dt>初次预期盈亏</dt><dd>${esc(expectationText(review))}</dd></div>
+    <div><dt>最终实际盈亏</dt><dd>${esc(actualResultText(review))}</dd></div>
+  </dl>${review.recentEvent ? `<p class="backfill-note"><strong>近期事件</strong><br>${esc(review.recentEvent)}</p>` : ''}${review.lesson ? `<p class="backfill-note"><strong>备注</strong><br>${esc(review.lesson)}</p>` : ''}`;
+  const archiveButton = archived ? '' : `<button type="button" data-action="archive-review" class="secondary" ${review.outcome ? '' : 'disabled title="请先保存复盘"'}>归档复盘</button>`;
+  const editor = isBackfill
+    ? `<div class="review-form-actions"><button type="button" data-action="edit-decision-backfill" class="secondary">编辑补录</button>${archiveButton}</div>`
+    : `<form class="form-grid" data-process-review="${esc(trade.id)}">
+      ${reviewFieldsMarkup(review, check.action ? outcomes : legacyOutcomes, esc)}
+      <div class="field full review-form-actions"><button type="submit" class="primary">${specialEditing ? '保存特殊修改' : '保存复盘'}</button>${archiveButton}</div></form>
+    ${!specialEditing && Object.hasOwn(actions, check.action) ? '<button type="button" data-action="edit-decision-check" class="quiet">查看或补计划</button>' : ''}`;
+  return `<article class="panel trade-card ${locked ? 'archived-review' : ''}" data-id="${esc(trade.id)}"><div class="trade-name"><h3>${esc(trade.asset)}</h3>
+    <span class="tag">${tag}</span><span class="badge">${archived ? '已归档' : review.outcome ? '已复盘' : '待复盘'}</span></div>
     ${check.changeSize ? `<p class="privacy">${isBackfill ? '本次调整' : '计划调整'} · ${esc(check.changeSize)}</p>` : ''}
     ${missingParent ? '<p class="privacy">请编辑这条记录，选一下对应的原交易。</p>' : ''}
-    ${isBackfill ? `<dl class="backfill-summary">
-      <div><dt>发生日期</dt><dd>${esc(trade.date)}</dd></div>
-      <div><dt>执行情况</dt><dd>${esc(outcomes[review.outcome] || '未填写')}</dd></div>
-      <div><dt>初次预期盈亏</dt><dd>${esc(expectationText(review))}</dd></div>
-      <div><dt>最终实际盈亏</dt><dd>${esc(actualResultText(review))}</dd></div>
-    </dl>${review.lesson ? `<p class="backfill-note">${esc(review.lesson)}</p>` : ''}` : `<p class="trade-date">${esc(new Date(p.recordedAt || trade.createdAt).toLocaleString('zh-CN', {hour12:false}))}</p>${checkDetailsMarkup(check, esc)}`}
+    ${isBackfill || locked ? summary : `<p class="trade-date">${esc(new Date(p.recordedAt || trade.createdAt).toLocaleString('zh-CN', {hour12:false}))}</p>${checkDetailsMarkup(check, esc)}`}
+    ${locked && !isBackfill ? checkDetailsMarkup(check, esc) : ''}
     ${Object.hasOwn(pnlDirections, review.result) ? `<p class="privacy">此前手填的实际结果 · ${pnlDirections[review.result]}</p>` : ''}
     ${biasTagsMarkup(review.biasTags, esc)}
-    ${exitAdjustmentsMarkup(trade, esc)}
-    ${isBackfill ? '<button type="button" data-action="edit-decision-backfill" class="secondary">编辑补录</button>' : `<form class="form-grid" data-process-review="${esc(trade.id)}">
-      ${reviewFieldsMarkup(review, check.action ? outcomes : legacyOutcomes, esc)}
-      <button type="submit" class="secondary">保存复盘</button></form>
-    ${Object.hasOwn(actions, check.action) ? '<button type="button" data-action="edit-decision-check" class="quiet">查看或补计划</button>' : ''}`}
-    <button type="button" data-action="delete" class="quiet">删除这条判断</button>${positionReviews}</article>`;
+    ${exitAdjustmentsMarkup(trade, esc, locked)}
+    ${locked ? '<p class="archive-notice">已归档并锁定，仅查看。特殊修改需要先确认，保存时还会再次确认。</p><button type="button" data-action="edit-archived-review" class="secondary">特殊修改</button>'
+      : `${specialEditing ? '<p class="archive-notice">特殊修改模式：保存后仍保持归档。</p>' : ''}${editor}${specialEditing ? '<button type="button" data-action="cancel-archived-edit" class="quiet">取消特殊修改</button>' : ''}`}
+    ${positionReviews}
+    ${locked ? '' : '<div class="trade-card-delete"><button type="button" data-action="delete" class="danger">删除这条判断</button></div>'}</article>`;
 }
