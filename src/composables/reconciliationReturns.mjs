@@ -10,16 +10,21 @@ export function readExpectedDollars(value) {
   return Number.isFinite(magnitude) ? magnitude : null;
 }
 
+export function readExpectedPnl({expectedResult, expectedAmount} = {}) {
+  if (!Object.hasOwn(directionSign, expectedResult)) return null;
+  const amount = readExpectedDollars(expectedAmount);
+  if (amount === null) return null;
+  return amount * directionSign[expectedResult] || 0;
+}
+
 export function summarizeReconciliationReturns(reviews) {
   let net = 0;
   let included = 0;
   for (const {outcome, expectedResult, expectedAmount} of reviews) {
     if (outcome !== 'followed' && outcome !== 'deviated') continue;
-    if (!Object.hasOwn(directionSign, expectedResult)) continue;
-
-    const amount = readExpectedDollars(expectedAmount);
+    const amount = readExpectedPnl({expectedResult, expectedAmount});
     if (amount === null) continue;
-    net += directionSign[expectedResult] * amount;
+    net += amount;
     included++;
   }
   return { net, included };

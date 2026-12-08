@@ -2,12 +2,12 @@
   <el-dialog
     v-model="visible"
     :title="editing ? '编辑补录' : '补录决策'"
-    width="min(680px, calc(100% - 24px))"
-    top="6vh"
+    class="decision-backfill-dialog"
+    width="min(620px, calc(100% - 24px))"
+    top="4vh"
     :close-on-click-modal="false"
     :before-close="cancel"
     append-to-body
-    @opened="assetInput?.focus()"
   >
     <el-form
       id="decision-backfill"
@@ -16,6 +16,7 @@
       :rules="rules"
       label-position="top"
       class="backfill-form"
+      novalidate
       @submit.prevent="submit"
     >
       <div class="backfill-fields">
@@ -27,12 +28,9 @@
             id="backfill-date"
             v-model="draft.date"
             type="date"
-            format="YYYY-MM-DD"
             value-format="YYYY-MM-DD"
-            placeholder="选择日期"
             :editable="false"
             :clearable="false"
-            :teleported="false"
             :disabled-date="isFuture"
           />
         </el-form-item>
@@ -42,9 +40,8 @@
         >
           <el-input
             id="backfill-asset"
-            ref="assetInput"
             v-model="draft.asset"
-            :readonly="changesPosition(draft.action)"
+            :readonly="legacyPositionChange"
             maxlength="80"
             placeholder="例如 BTC"
           />
@@ -53,47 +50,26 @@
           label="当时的操作"
           prop="action"
         >
+          <el-input
+            v-if="legacyPositionChange"
+            id="backfill-action"
+            :model-value="backfillActions[draft.action]"
+            readonly
+          />
           <el-select
+            v-else
             id="backfill-action"
             v-model="draft.action"
             placeholder="选择操作"
           >
             <el-option
-              v-for="(label, value) in backfillActions"
+              v-for="(label, value) in newBackfillActions"
               :key="value"
               :label="label"
               :value="value"
             />
           </el-select>
         </el-form-item>
-      </div>
-      <div
-        v-if="changesPosition(draft.action)"
-        class="backfill-fields"
-      >
-        <el-form-item label="对应的原交易">
-          <el-select
-            v-model="draft.parentTradeId"
-            filterable
-            placeholder="按标的、方向或日期选择"
-          >
-            <el-option
-              v-for="parent in parents"
-              :key="parent.id"
-              :label="parent.label"
-              :value="parent.id"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="调整数量 / 比例（选填）">
-          <el-input
-            v-model="draft.changeSize"
-            maxlength="80"
-            placeholder="例如减当前仓位的 50%"
-          />
-        </el-form-item>
-      </div>
-      <div class="backfill-fields">
         <el-form-item
           label="执行情况"
           prop="outcome"
@@ -112,109 +88,105 @@
           </el-select>
         </el-form-item>
         <el-form-item
-          label="初次预期盈亏"
-          prop="expectedResult"
-        >
-          <el-select
-            id="backfill-expected-result"
-            v-model="draft.expectedResult"
-            placeholder="选填"
-            clearable
-          >
-            <el-option
-              v-for="(label, value) in pnlDirections"
-              :key="value"
-              :label="label"
-              :value="value"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item
-          label="初次预期金额"
-          prop="expectedAmount"
+          label="初次预期盈亏（刀）"
+          prop="expectedPnl"
         >
           <el-input-number
-            id="backfill-expected-amount"
-            v-model="draft.expectedAmount"
-            :min="0"
+            id="backfill-expected-pnl"
+            v-model="draft.expectedPnl"
             :controls="false"
-            :disabled="!draft.expectedResult"
-            placeholder="选填"
-          >
-            <template #suffix>
-              刀
-            </template>
-          </el-input-number>
+            placeholder="如 -20，持平填 0"
+          />
           <small
             v-if="oldAmount"
             class="backfill-amount-note"
-          >原金额 · {{ oldAmount }}</small>
+          >原记录 · {{ oldAmount }}</small>
         </el-form-item>
-      </div>
-      <div class="backfill-fields backfill-actual">
-        <el-form-item label="最终实际盈亏">
+        <el-form-item label="最终实际盈亏（刀，选填）">
           <el-input-number
             v-model="draft.actualPnl"
             :controls="false"
-            placeholder="选填，亏损填负数"
-          >
-            <template #suffix>
-              刀
-            </template>
-          </el-input-number>
-        </el-form-item>
-        <el-form-item label="实际收益率">
-          <el-input-number
-            v-model="draft.actualReturnPct"
-            :controls="false"
-            placeholder="选填，如 -5"
-          >
-            <template #suffix>
-              %
-            </template>
-          </el-input-number>
+            placeholder="亏损填负数"
+          />
         </el-form-item>
       </div>
-      <el-form-item label="近期事件（选填）">
-        <el-input
-          v-model="draft.recentEvent"
-          type="textarea"
-          :rows="2"
-          maxlength="400"
-          placeholder="例如：刚经历连续亏损、重大新闻或生活事件"
-        />
-      </el-form-item>
-      <el-form-item
-        label="备注"
-        prop="lesson"
-      >
+      <el-form-item label="备注（选填）">
         <el-input
           id="backfill-note"
           v-model="draft.lesson"
           type="textarea"
-          :rows="2"
+          :autosize="{ minRows: 1, maxRows: 4 }"
           maxlength="400"
-          placeholder="选填，可记下次想改的一件事"
+          placeholder="下次想改的一件事"
         />
       </el-form-item>
-      <details class="review-biases">
-        <summary>心理标签（选填，可多选）</summary>
+      <details
+        :key="detailsKey"
+        class="review-biases"
+        :open="initialBiasTags.length > 0"
+      >
+        <summary>行为金融标签（选填）</summary>
         <div
           class="review-bias-options"
           role="group"
-          aria-label="心理标签"
+          aria-label="常用标签"
         >
           <button
-            v-for="([label, prompt], key) in reviewBiases"
+            v-for="key in commonBiasKeys"
             :key="key"
             type="button"
             class="bias-option"
             :aria-pressed="draft.biasTags.includes(key)"
             @click="toggleBias(key)"
           >
-            <span>{{ label }}</span>
-            <span class="bias-option-prompt">{{ prompt }}</span>
+            {{ reviewBiases[key] }}
           </button>
+        </div>
+        <details
+          class="review-bias-more"
+          :open="extraBiasKeys.some(key => initialBiasTags.includes(key))"
+        >
+          <summary>补充标签</summary>
+          <div
+            class="review-bias-options"
+            role="group"
+            aria-label="补充标签"
+          >
+            <button
+              v-for="key in extraBiasKeys"
+              :key="key"
+              type="button"
+              class="bias-option"
+              :aria-pressed="draft.biasTags.includes(key)"
+              @click="toggleBias(key)"
+            >
+              {{ reviewBiases[key] }}
+            </button>
+          </div>
+        </details>
+      </details>
+      <details
+        :key="'extras-' + detailsKey"
+        class="review-extras"
+      >
+        <summary>补充信息（选填）</summary>
+        <div class="backfill-fields">
+          <el-form-item label="实际收益率（%）">
+            <el-input-number
+              v-model="draft.actualReturnPct"
+              :controls="false"
+              placeholder="例如 -5"
+            />
+          </el-form-item>
+          <el-form-item label="近期事件">
+            <el-input
+              v-model="draft.recentEvent"
+              type="textarea"
+              :autosize="{ minRows: 1, maxRows: 4 }"
+              maxlength="400"
+              placeholder="例如 连续亏损"
+            />
+          </el-form-item>
         </div>
       </details>
       <div class="backfill-footer">
@@ -244,12 +216,12 @@
 
 <script setup>
 import { confirmCancel, confirmSave } from '../composables/journalDialogs';
-import { reviewBiases, readBiasTags } from '../composables/reviewBiases';
-import { nextTick, reactive, ref, watch } from 'vue';
-import { backfillActions, outcomes, pnlDirections } from '../composables/decisionCheck';
-import { changesPosition, parentTradeId } from '../composables/positionReviews.mjs';
+import { commonBiasKeys, supplementalBiasKeys, reviewBiases, readBiasTags } from '../composables/reviewBiases';
+import { computed, nextTick, reactive, ref } from 'vue';
+import { backfillActions, newBackfillActions, outcomes, pnlDirections } from '../composables/decisionCheck';
+import { changesPosition } from '../composables/positionReviews.mjs';
 import { localDay } from '../composables/journalDates';
-import { readExpectedDollars } from '../composables/reconciliationReturns.mjs';
+import { readExpectedPnl } from '../composables/reconciliationReturns.mjs';
 
 const visible = ref(false);
 const editing = ref(false);
@@ -257,53 +229,49 @@ const saving = ref(false);
 const oldAmount = ref('');
 const error = ref('');
 const form = ref(null);
-const assetInput = ref(null);
 const draft = reactive({});
-const parents = ref([]);
+const detailsKey = ref(0);
+const initialBiasTags = ref([]);
+const legacyPositionChange = computed(() => editing.value && changesPosition(draft.action));
+const extraBiasKeys = computed(() => supplementalBiasKeys(initialBiasTags.value));
 let save;
 
 const rules = {
   date: [{ required: true, message: '请选择发生日期' }],
   asset: [{ required: true, whitespace: true, message: '请填写标的' }],
-  action: [{ required: true, message: '请选择当时的操作' }],
+  action: [{ required: true, message: '请选择操作' }],
   outcome: [{ required: true, message: '请选择执行情况' }],
+  expectedPnl: [{ required: true, type: 'number', message: '请输入预期盈亏' }],
 };
 
 function isFuture(date) {
   return localDay(date) > localDay(new Date());
 }
 
-function open(trade, onSave, { options, parent, action } = {}) {
+function open(trade, onSave) {
   const review = trade?.psychology.processReview;
-  const amount = readExpectedDollars(review?.expectedAmount);
-  parents.value = options || [];
+  const expectedPnl = readExpectedPnl(review);
+  initialBiasTags.value = readBiasTags(review?.biasTags);
   Object.assign(draft, {
     date: trade?.date || localDay(new Date()),
-    asset: trade?.asset || parent?.asset || '',
-    action: trade?.psychology.decisionCheck.action || action || '',
-    parentTradeId: trade ? parentTradeId(trade) || '' : parent?.id || '',
-    changeSize: trade?.psychology.decisionCheck.changeSize || '',
+    asset: trade?.asset || '',
+    action: trade?.psychology.decisionCheck.action || '',
     outcome: review?.outcome || '',
-    expectedResult: review?.expectedResult || '',
-    expectedAmount: amount ?? undefined,
+    expectedPnl: expectedPnl ?? undefined,
     actualPnl: review?.actualPnl ?? undefined,
     actualReturnPct: review?.actualReturnPct ?? undefined,
     recentEvent: review?.recentEvent || '',
     lesson: review?.lesson || '',
-    biasTags: readBiasTags(review?.biasTags),
+    biasTags: initialBiasTags.value,
   });
-  oldAmount.value = amount === null ? review?.expectedAmount || '' : '';
+  oldAmount.value = expectedPnl === null ? [pnlDirections[review?.expectedResult], review?.expectedAmount].filter(Boolean).join(' ') : '';
+  detailsKey.value++;
   editing.value = Boolean(trade);
   error.value = '';
   save = onSave;
   visible.value = true;
   nextTick(() => form.value?.clearValidate());
 }
-
-watch(() => [draft.action, draft.parentTradeId], ([action, id]) => {
-  const parent = parents.value.find(trade => trade.id === id);
-  if (parent && changesPosition(action)) draft.asset = parent.asset;
-});
 
 function toggleBias(key) {
   draft.biasTags = draft.biasTags.includes(key)
@@ -322,13 +290,13 @@ async function submit() {
   saving.value = true;
   error.value = '';
   try {
-    if (changesPosition(draft.action) && !parents.value.some(parent => parent.id === draft.parentTradeId)) {
-      error.value = '请选择对应的原交易。';
+    if (!(await form.value.validate().catch(() => false))) return;
+    if (!Number.isFinite(draft.expectedPnl)) {
+      error.value = '请输入预期盈亏。';
       return;
     }
-    if (!(await form.value.validate().catch(() => false))) return;
     if (!visible.value || !(await confirmSave())) return;
-    error.value = await save({...draft, expectedResult: draft.expectedResult || ''});
+    error.value = await save({...draft});
     if (!error.value) visible.value = false;
   } finally {
     saving.value = false;
@@ -341,17 +309,12 @@ defineExpose({ open });
 <style scoped>
 .backfill-form {
   display: grid;
-  gap: 20px;
+  gap: 12px;
 }
 .backfill-fields {
   display: grid;
-  grid-template-columns: 1.15fr repeat(2, minmax(0, 1fr));
-  column-gap: 14px;
-  row-gap: 20px;
-}
-.backfill-fields + .backfill-fields {
-  border-top: 1px solid var(--line);
-  padding-top: 18px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
 }
 .backfill-form :deep(.el-form-item) {
   min-width: 0;
@@ -359,7 +322,13 @@ defineExpose({ open });
 }
 .backfill-form :deep(.el-form-item__label) {
   font-weight: 650;
-  margin-bottom: 5px;
+  line-height: 1.4;
+  margin-bottom: 4px;
+  white-space: normal;
+}
+.backfill-form :deep(.el-form-item__error) {
+  position: static;
+  width: 100%;
 }
 .backfill-form :deep(.el-date-editor),
 .backfill-form :deep(.el-select),
@@ -374,7 +343,6 @@ defineExpose({ open });
   width: 100%;
   overflow-wrap: anywhere;
   line-height: 1.5;
-  margin-top: 3px;
 }
 .backfill-footer {
   display: flex;
@@ -390,13 +358,24 @@ defineExpose({ open });
   color: var(--red);
   margin: 0;
 }
-@media (max-width: 580px) {
-  .backfill-fields {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+@media (max-width: 520px) {
+  :global(.decision-backfill-dialog) {
+    display: flex;
+    flex-direction: column;
+    max-height: 92dvh;
+    --el-dialog-padding-primary: 14px;
   }
-  .backfill-fields:first-child > :first-child,
-  .backfill-fields + .backfill-fields:not(.backfill-actual) > :first-child {
-    grid-column: 1 / -1;
+  :global(.decision-backfill-dialog .el-dialog__body) {
+    overflow-y: auto;
+  }
+  .backfill-form :deep(input),
+  .backfill-form :deep(textarea),
+  .backfill-form :deep(.el-select__wrapper) {
+    font-size: 16px;
+  }
+  .backfill-form :deep(input::placeholder),
+  .backfill-form :deep(textarea::placeholder) {
+    font-size: 12px;
   }
 }
 </style>

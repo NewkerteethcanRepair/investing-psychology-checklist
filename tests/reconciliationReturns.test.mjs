@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readExpectedDollars, summarizeReconciliationReturns } from '../src/composables/reconciliationReturns.mjs';
+import { readExpectedDollars, readExpectedPnl, summarizeReconciliationReturns } from '../src/composables/reconciliationReturns.mjs';
 
 const review = (expectedResult, expectedAmount, outcome = 'followed') => ({
   expectedResult, expectedAmount, outcome
@@ -26,5 +26,12 @@ assert.equal(readExpectedDollars('0'), 0);
 assert.equal(readExpectedDollars('20 USD'), 20);
 assert.equal(readExpectedDollars('约 $30'), 30);
 assert.equal(readExpectedDollars('20 CNY'), null);
+assert.equal(readExpectedPnl(review('win', 20.5)), 20.5);
+assert.equal(readExpectedPnl(review('loss', '−20.5 USDT')), -20.5);
+assert.equal(readExpectedPnl(review('flat', 0)), 0);
+assert.equal(readExpectedPnl(review('loss', 0)), 0);
+assert.equal(readExpectedPnl(review('loss', '25–30 USDT')), null);
+assert.equal(readExpectedPnl(review('loss', '')), null);
+assert.equal(readExpectedPnl(), null);
 assert.deepEqual(summarizeReconciliationReturns([]), {net: 0, included: 0});
 console.log('Reconciliation returns: dollar amounts, preserved legacy formats and excluded decisions passed.');

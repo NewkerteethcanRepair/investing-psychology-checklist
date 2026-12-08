@@ -3,9 +3,6 @@
     id="history-view"
     class="view"
   >
-    <p class="privacy">
-      回看当时的判断和计划，记下实际动作与当时预期的盈亏。
-    </p>
     <div class="history-head">
       <div class="backfill-toolbar">
         <h2>决策复盘</h2>
@@ -20,52 +17,19 @@
       <div class="filters">
         <input
           id="search"
-          class="search"
+          class="search review-search"
+          type="search"
+          aria-label="搜索标的或内容"
           placeholder="搜索标的或内容"
-        ><select id="status-filter">
-          <option value="all">
-            全部状态
-          </option>
-          <option value="skipped">
-            已跳过机会
-          </option>
-          <option value="planned">
-            计划中
-          </option>
-          <option value="open">
-            持仓中
-          </option>
-          <option value="closed">
-            已结束
-          </option>
-          <option value="cancelled">
-            已取消
-          </option>
-        </select><select
-          id="review-filter"
-          aria-label="复盘状态"
         >
-          <option value="all">
-            全部复盘状态
-          </option><option value="pending">
-            待复盘
-          </option>
-        </select><select id="sort-filter">
-          <option value="newest">
-            最新优先
-          </option>
-          <option value="oldest">
-            最早优先
-          </option>
-        </select>
+        <label class="review-filter">
+          <input
+            id="review-filter"
+            type="checkbox"
+          >
+          仅待复盘
+        </label>
       </div>
-    </div>
-    <div class="analysis-filters">
-      <TradeDateFilter
-        v-model:from="journalDates.historyFrom"
-        v-model:to="journalDates.historyTo"
-        label="复盘日期"
-      />
     </div>
     <div
       id="trade-list"
@@ -74,11 +38,6 @@
   </section>
 </template>
 
-<script setup>
-import TradeDateFilter from './TradeDateFilter.vue';
-import { journalDates } from '../composables/journalDates';
-</script>
-
 <style scoped>
 .backfill-toolbar {
   display: flex;
@@ -86,4 +45,7 @@ import { journalDates } from '../composables/journalDates';
   flex-wrap: wrap;
   gap: 8px 14px;
 }
+.filters { flex-wrap: nowrap; }
+.review-search { min-width: 0; }
+.review-filter { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; cursor: pointer; }
 </style>

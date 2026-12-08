@@ -1,4 +1,4 @@
-import { readExpectedDollars, summarizeReconciliationReturns } from './reconciliationReturns.mjs';
+import { readExpectedPnl, summarizeReconciliationReturns } from './reconciliationReturns.mjs';
 import { confirmCancel, confirmSave } from './journalDialogs';
 import { biasFieldsMarkup, biasTagsMarkup } from './reviewBiases';
 import { exitAdjustmentsMarkup } from './exitAdjustments';
@@ -14,9 +14,9 @@ const legacyOutcomes = { followed: '按计划开仓', deviated: '开了仓，执
 export const outcomes = { followed: '按计划执行', deviated: '执行了，有偏离', noTrade: '最后没有执行' };
 const actions = { entry: '开仓', reentry: '重新开仓', ...positionChangeActions };
 const exitActions = { stop: '改止损', takeProfit: '改止盈' };
-export const backfillActions = {...actions, ...exitActions, stopExit: '止损离场', profitExit: '止盈离场', exit: '主动平仓', other: '其他'};
+export const newBackfillActions = {entry: actions.entry, reentry: actions.reentry, ...exitActions, stopExit: '止损离场', profitExit: '止盈离场', exit: '主动平仓', other: '其他'};
+export const backfillActions = {...newBackfillActions, ...positionChangeActions};
 export const pnlDirections = { win: '盈利', loss: '亏损', flat: '基本持平' };
-const dollarFormat = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 8});
 const signedFormat = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 8, signDisplay: 'exceptZero'});
 const entryFields = {
   support1: ['支持理由一', '哪条预设信号已经出现？'],
@@ -243,16 +243,19 @@ function expectationStats(notes) {
   return {known: win + loss + flat, wins: win, losses: loss, flats: flat};
 }
 
-function expectationText({expectedResult, expectedAmount}) {
-  if (!Object.hasOwn(pnlDirections, expectedResult)) return '未填预期';
-  const amount = readExpectedDollars(expectedAmount);
-  const displayAmount = amount === null ? expectedAmount : `${dollarFormat.format(amount)} 刀`;
-  return [pnlDirections[expectedResult], displayAmount].filter(Boolean).join(' ');
+function expectationText(review) {
+  const amount = readExpectedPnl(review);
+  if (amount !== null) return `${signedFormat.format(amount)} USD`;
+  return [pnlDirections[review.expectedResult], review.expectedAmount].filter(Boolean).join(' ') || '未填预期';
 }
 
-function actualResultText({actualPnl, actualReturnPct}) {
-  const amount = Number.isFinite(actualPnl) ? `${signedFormat.format(actualPnl)} 刀` : '';
-  const percent = Number.isFinite(actualReturnPct) ? `${signedFormat.format(actualReturnPct)}%` : '';
+function pnlClass(value) {
+  return value > 0 ? 'positive' : value < 0 ? 'negative' : '';
+}
+
+function actualResultMarkup({actualPnl, actualReturnPct}) {
+  const amount = Number.isFinite(actualPnl) ? `<span class="${pnlClass(actualPnl)}">${signedFormat.format(actualPnl)} USD</span>` : '';
+  const percent = Number.isFinite(actualReturnPct) ? `<span class="${pnlClass(actualReturnPct)}">${signedFormat.format(actualReturnPct)}%</span>` : '';
   return [amount, percent].filter(Boolean).join(' · ') || '—';
 }
 
@@ -279,28 +282,31 @@ export function reviewReconciliationMarkup(trades, from, to, esc, editingId = ''
     <div class="metric"><div class="metric-label">已复盘</div><div class="metric-value">${reviewed.length}</div><div class="metric-sub">待复盘 ${notes.length - reviewed.length} 次</div></div>
     <div class="metric"><div class="metric-label">按计划执行率</div><div class="metric-value">${executed ? Math.round(followed.length / executed * 100) + '%' : '—'}</div><div class="metric-sub">按计划 ${followed.length} / 实际有执行 ${executed}</div></div>
     <div class="metric"><div class="metric-label">执行偏离</div><div class="metric-value">${deviated.length}</div><div class="metric-sub">最后没有执行 ${noTrade.length} 次</div></div>
-    <div class="metric reconciliation-return"><div class="metric-label">对账收益 · 最终实际</div><div id="reconciliation-return" class="metric-value compact-value ${actualNet < 0 ? 'negative' : actualNet > 0 ? 'positive' : ''}">${actualAmounts.length ? `${signedFormat.format(actualNet)} 刀` : '—'}</div>
+    <div class="metric reconciliation-return"><div class="metric-label">对账收益 · 最终实际</div><div id="reconciliation-return" class="metric-value compact-value ${pnlClass(actualNet)}">${actualAmounts.length ? `${signedFormat.format(actualNet)} USD` : '—'}</div>
     <div class="metric-sub">整笔实际金额覆盖 ${actualAmounts.length} / ${tradeReviews.length} 笔</div>
-    <div class="reconciliation-estimate">初次预估 ${returns.included ? `${signedFormat.format(returns.net)} 刀（${returns.included} / ${tradeReviews.length} 笔）` : '—'}</div></div></div>
+    <div class="reconciliation-estimate">初次预估 ${returns.included ? `${signedFormat.format(returns.net)} USD（${returns.included} / ${tradeReviews.length} 笔）` : '—'}</div></div></div>
     ${notes.length
-      ? `<table class="analysis-table"><caption>实际行动与当时的盈亏预期</caption><thead><tr><th scope="col">实际行动</th><th scope="col">次数</th><th scope="col">已填预期</th><th scope="col">预期盈 / 亏 / 平</th></tr></thead><tbody>${expectationRow('按计划执行', followed)}${expectationRow('执行有偏离', deviated)}${expectationRow('没有执行', noTrade)}</tbody></table>`
+      ? `<table class="analysis-table expectation-table"><caption>实际行动与当时的盈亏预期</caption><thead><tr><th scope="col">实际行动</th><th scope="col">次数</th><th scope="col">已填预期</th><th scope="col">预期盈 / 亏 / 平</th></tr></thead><tbody>${expectationRow('按计划执行', followed)}${expectationRow('执行有偏离', deviated)}${expectationRow('没有执行', noTrade)}</tbody></table>`
       : '<div class="empty"><strong>所选日期内没有决策记录</strong></div>'}
     <div class="analysis-heading"><h3>已归档复盘</h3><span class="tag">${archived.length} 条</span></div>
     ${archivedCards || '<div class="empty"><strong>还没有已归档复盘</strong>保存复盘后点击「归档复盘」，记录会移到这里并锁定。</div>'}`;
 }
 
 function reviewFieldsMarkup(review, outcomeLabels, esc) {
-  const hasExpectation = Object.hasOwn(pnlDirections, review.expectedResult);
-  const expectedAmount = readExpectedDollars(review.expectedAmount);
-  const oldAmount = review.expectedAmount && expectedAmount === null ? review.expectedAmount : '';
+  const expectedPnl = readExpectedPnl(review);
+  const oldAmount = expectedPnl === null && review.expectedResult;
   return `<label class="field"><span>执行情况</span><select name="outcome" required><option value="">选择实际行动</option>${Object.entries(outcomeLabels).map(([key, label]) => `<option value="${key}" ${review.outcome === key ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
-    <label class="field"><span>初次预期盈亏（选填）</span><select name="expectedResult"><option value="">未填预期</option>${Object.entries(pnlDirections).map(([key, label]) => `<option value="${key}" ${review.expectedResult === key ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
-    <label class="field"><span>初次预期金额（刀，选填）</span><input name="expectedAmount" type="number" min="0" step="any" value="${expectedAmount ?? ''}" placeholder="例如 20" ${hasExpectation ? '' : 'disabled'}>${oldAmount ? `<small>原金额 · ${esc(oldAmount)}</small>` : ''}</label>
+    <label class="field"><span>初次预期盈亏（刀）*</span><input name="expectedPnl" type="number" step="any" required value="${expectedPnl ?? ''}" placeholder="如 -20，持平填 0">${oldAmount ? `<small>原记录 · ${esc(expectationText(review))}</small>` : ''}</label>
     <label class="field"><span>最终实际盈亏（刀，选填）</span><input name="actualPnl" type="number" step="any" value="${esc(review.actualPnl ?? '')}" placeholder="亏损填负数"></label>
-    <label class="field"><span>实际收益率（%，选填）</span><input name="actualReturnPct" type="number" step="any" value="${esc(review.actualReturnPct ?? '')}" placeholder="例如 -5"></label>
+    <label class="field"><span>备注（选填）</span><textarea name="lesson" rows="1" maxlength="400" placeholder="下次想改的一件事">${esc(review.lesson || '')}</textarea></label>
     ${biasFieldsMarkup(review.biasTags)}
-    <label class="field full"><span>近期事件（选填）</span><input name="recentEvent" maxlength="400" value="${esc(review.recentEvent || '')}" placeholder="例如：刚经历连续亏损、重大新闻或生活事件"></label>
-    <label class="field full"><span>一句话备注（选填）</span><input name="lesson" maxlength="400" value="${esc(review.lesson || '')}" placeholder="可记下次想改的一件事。"></label>`;
+    <details class="field full review-extras">
+      <summary>补充信息（选填）</summary>
+      <div class="form-grid">
+        <label class="field"><span>实际收益率（%）</span><input name="actualReturnPct" type="number" step="any" value="${esc(review.actualReturnPct ?? '')}" placeholder="例如 -5"></label>
+        <label class="field"><span>近期事件</span><textarea name="recentEvent" rows="1" maxlength="400" placeholder="例如 连续亏损">${esc(review.recentEvent || '')}</textarea></label>
+      </div>
+    </details>`;
 }
 
 export function decisionReviewMarkup(trade, esc, positionReviews = '', missingParent = false, specialEditing = false) {
@@ -310,30 +316,38 @@ export function decisionReviewMarkup(trade, esc, positionReviews = '', missingPa
   const locked = archived && !specialEditing;
   const action = backfillActions[check.action] || check.action;
   const tag = isBackfill ? '事后补录 · ' + esc(action) : check.action ? '想做 · ' + esc(action) : '开单前 · ' + esc(moods[check.mood] || '状态未填');
+  const expectedPnl = readExpectedPnl(review);
+  const expectedClass = expectedPnl === null
+    ? ({win: 'positive', loss: 'negative'})[review.expectedResult] || ''
+    : pnlClass(expectedPnl);
   const summary = `<dl class="backfill-summary">
     <div><dt>发生日期</dt><dd>${esc(trade.date)}</dd></div>
     <div><dt>执行情况</dt><dd>${esc(outcomes[review.outcome] || '未填写')}</dd></div>
-    <div><dt>初次预期盈亏</dt><dd>${esc(expectationText(review))}</dd></div>
-    <div><dt>最终实际盈亏</dt><dd>${esc(actualResultText(review))}</dd></div>
+    <div><dt>初次预期盈亏</dt><dd class="${expectedClass}">${esc(expectationText(review))}</dd></div>
+    <div><dt>最终实际盈亏</dt><dd>${actualResultMarkup(review)}</dd></div>
   </dl>${review.recentEvent ? `<p class="backfill-note"><strong>近期事件</strong><br>${esc(review.recentEvent)}</p>` : ''}${review.lesson ? `<p class="backfill-note"><strong>备注</strong><br>${esc(review.lesson)}</p>` : ''}`;
-  const archiveButton = archived ? '' : `<button type="button" data-action="archive-review" class="secondary" ${review.outcome ? '' : 'disabled title="请先保存复盘"'}>归档复盘</button>`;
+  const archiveButton = !archived && review.outcome ? '<button type="button" data-action="archive-review" class="quiet review-archive">归档复盘</button>' : '';
   const editor = isBackfill
-    ? `<div class="review-form-actions"><button type="button" data-action="edit-decision-backfill" class="secondary">编辑补录</button>${archiveButton}</div>`
-    : `<form class="form-grid" data-process-review="${esc(trade.id)}">
+    ? '<button type="button" data-action="edit-decision-backfill" class="secondary">编辑补录</button>'
+    : `<details class="process-review-editor"${specialEditing ? ' open' : ''}>
+      <summary>${review.outcome ? '编辑复盘' : '填写复盘'} <small class="review-unsaved">未保存</small></summary>
+      <form class="form-grid process-review-form" data-process-review="${esc(trade.id)}">
       ${reviewFieldsMarkup(review, check.action ? outcomes : legacyOutcomes, esc)}
-      <div class="field full review-form-actions"><button type="submit" class="primary">${specialEditing ? '保存特殊修改' : '保存复盘'}</button>${archiveButton}</div></form>
-    ${!specialEditing && Object.hasOwn(actions, check.action) ? '<button type="button" data-action="edit-decision-check" class="quiet">查看或补计划</button>' : ''}`;
+      <div class="field full review-save-actions"><button type="submit" class="primary">${specialEditing ? '保存特殊修改' : '保存复盘'}</button></div>
+      </form></details>`;
+  const editPlan = !isBackfill && !specialEditing && Object.hasOwn(actions, check.action)
+    ? '<button type="button" data-action="edit-decision-check" class="quiet">查看或补计划</button>' : '';
   return `<article class="panel trade-card ${locked ? 'archived-review' : ''}" data-id="${esc(trade.id)}"><div class="trade-name"><h3>${esc(trade.asset)}</h3>
     <span class="tag">${tag}</span><span class="badge">${archived ? '已归档' : review.outcome ? '已复盘' : '待复盘'}</span></div>
     ${check.changeSize ? `<p class="privacy">${isBackfill ? '本次调整' : '计划调整'} · ${esc(check.changeSize)}</p>` : ''}
-    ${missingParent ? '<p class="privacy">请编辑这条记录，选一下对应的原交易。</p>' : ''}
-    ${isBackfill || locked ? summary : `<p class="trade-date">${esc(new Date(p.recordedAt || trade.createdAt).toLocaleString('zh-CN', {hour12:false}))}</p>${checkDetailsMarkup(check, esc)}`}
-    ${locked && !isBackfill ? checkDetailsMarkup(check, esc) : ''}
+    ${missingParent && !isBackfill ? '<p class="privacy">可在「查看或补计划」里关联原交易。</p>' : ''}
+    ${isBackfill || locked || review.outcome ? summary : ''}
+    ${!isBackfill ? `<p class="trade-date">${esc(new Date(p.recordedAt || trade.createdAt).toLocaleString('zh-CN', {hour12:false}))}</p>${checkDetailsMarkup(check, esc)}` : ''}
     ${Object.hasOwn(pnlDirections, review.result) ? `<p class="privacy">此前手填的实际结果 · ${pnlDirections[review.result]}</p>` : ''}
     ${biasTagsMarkup(review.biasTags, esc)}
     ${exitAdjustmentsMarkup(trade, esc, locked)}
     ${locked ? '<p class="archive-notice">已归档并锁定，仅查看。特殊修改需要先确认，保存时还会再次确认。</p><button type="button" data-action="edit-archived-review" class="secondary">特殊修改</button>'
-      : `${specialEditing ? '<p class="archive-notice">特殊修改模式：保存后仍保持归档。</p>' : ''}${editor}${specialEditing ? '<button type="button" data-action="cancel-archived-edit" class="quiet">取消特殊修改</button>' : ''}`}
+      : `${specialEditing ? '<p class="archive-notice">特殊修改模式：保存后仍保持归档。</p>' : ''}<div class="review-card-actions">${editor}${archiveButton}</div>${editPlan}${specialEditing ? '<button type="button" data-action="cancel-archived-edit" class="quiet">取消特殊修改</button>' : ''}`}
     ${positionReviews}
     ${locked ? '' : '<div class="trade-card-delete"><button type="button" data-action="delete" class="danger">删除这条判断</button></div>'}</article>`;
 }

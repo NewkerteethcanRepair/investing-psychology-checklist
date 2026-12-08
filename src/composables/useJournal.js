@@ -1,14 +1,13 @@
 import { mountQuickRecord, quickMotiveLabel } from "./quickRecord";
-import { mountDecisionCheck, decisionReviewMarkup, processSummaryMarkup, reviewReconciliationMarkup } from "./decisionCheck";
+import { mountDecisionCheck, decisionReviewMarkup, newBackfillActions, processSummaryMarkup, reviewReconciliationMarkup } from "./decisionCheck";
 import { biasFieldsMarkup, readBiasTags } from "./reviewBiases";
-import { canAttachPositionReview, changesPosition, groupPositionReviews, listParentTrades, parentTradeId } from "./positionReviews.mjs";
-import { readExpectedDollars } from "./reconciliationReturns.mjs";
+import { canAttachPositionReview, changesPosition, groupPositionReviews, parentTradeId } from "./positionReviews.mjs";
 import { exitAdjustmentsMarkup } from "./exitAdjustments";
-import { confirmCancel, confirmDeletion, confirmSave } from "./journalDialogs";
+import { confirmArchive, confirmCancel, confirmClearJournal, confirmDeletion, confirmSave } from "./journalDialogs";
 import { parsePositionTable, mergePositionCsv } from "./okxPositions.mjs";
 import { readOkxTable } from "./okxCsv.mjs";
 import { parseOrderTable, mergeOrderCsv } from "./okxOrderCsv.mjs";
-import { positionCheckText, positionFields, readPositionCheck, fillPositionCheck, updatePositionFields, positionGuidance } from "./positionCheck.mjs";
+import { positionCheckText, positionFields, readPositionCheck, fillPositionCheck, updatePositionFields } from "./positionCheck.mjs";
 import { buildOrderExecutions, executionId, mergeOrderExecutions } from "./orderExecutions.mjs";
 import { ORDER_HISTORY_KEY, validateOrderHistory, orderHistoryFromTrades } from "./orderHistory.mjs";
 import { journalDates, recentDateRange } from "./journalDates";
@@ -651,22 +650,23 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
           : formatTime(trade.psychology?.recordedAt || trade.createdAt || trade.date);
         return [trade.asset, trade.direction, time, source].filter(Boolean).join(" · ");
       }
-      function openBackfill(trade, parent, action) {
+      function openBackfill(trade) {
         if (trade?.psychology.processReview?.archivedAt && trade.id !== archivedEditingId) return;
         const account = cloudUser?.id;
-        const options = listParentTrades(trades, trade?.id).map(t => ({id: t.id, asset: t.asset, label: tradeLabel(t)}));
         backfillEditor.value.open(trade, async fields => {
           if (cloudUser?.id !== account) return "账户已切换，请重新打开补录。";
           const current = trade ? trades.find(t => t.id === trade.id) : null;
           if (trade && !current) return "找不到这条补录记录。";
           if (!fields.date || fields.date > today()) return "请选择今天或更早的日期。";
-          if (changesPosition(fields.action)) {
-            const selected = trades.find(t => t.id === fields.parentTradeId && canAttachPositionReview(t, current?.id));
-            if (!selected) return "请选择有效的原交易。";
-            fields.asset = selected.asset;
+          const existingAction = current?.psychology.decisionCheck?.action;
+          if (changesPosition(existingAction)) {
+            fields.action = existingAction;
+            fields.asset = current.asset;
+          } else if (!Object.hasOwn(newBackfillActions, fields.action)) {
+            return "请选择补录操作。";
           }
           return await saveDecisionReview(fields, current, true) ? "" : "保存失败，请重试。";
-        }, { options, parent, action });
+        });
       }
       function openAdjustments(trade) {
         if (trade.psychology.processReview?.archivedAt && trade.id !== archivedEditingId) return;
@@ -694,14 +694,13 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
         return Number.isFinite(number) ? number : undefined;
       }
       async function saveDecisionReview(fields, previous, isBackfill = false) {
-        const {outcome, lesson, recentEvent, expectedResult, expectedAmount, actualPnl, actualReturnPct, date, asset, action, biasTags} = fields;
+        const {outcome, lesson, recentEvent, actualPnl, actualReturnPct, date, asset, action, biasTags} = fields;
+        const expectedPnl = optionalNumber(fields.expectedPnl);
+        if (expectedPnl === undefined) return false;
         const review = previous?.psychology.processReview;
         if (review?.archivedAt && previous.id !== archivedEditingId) return false;
         const at = stamp();
         const next = previous ? structuredClone(previous) : {id: id(), createdAt: at, actions: [], maxRisk: null, psychology: {}};
-        const legacyAmount = review?.expectedAmount;
-        const preserveLegacy = expectedResult === review?.expectedResult && readExpectedDollars(legacyAmount) === null;
-        const amount = expectedAmount == null || expectedAmount === "" ? (preserveLegacy ? legacyAmount || "" : "") : Number(expectedAmount);
         if (isBackfill) {
           next.date = date;
           next.asset = asset.trim();
@@ -709,16 +708,12 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
           next.psychology.stage = "after";
           next.psychology.recordedAt ||= at;
           next.psychology.opportunitySkipped = outcome === "noTrade";
-          next.psychology.decisionCheck = {action};
-          if (changesPosition(action)) {
-            next.psychology.decisionCheck.parentTradeId = fields.parentTradeId;
-            next.psychology.decisionCheck.changeSize = fields.changeSize.trim();
-          }
+          if (!changesPosition(action)) next.psychology.decisionCheck = {action};
         }
         next.psychology.processReview = {
           outcome,
-          expectedResult,
-          expectedAmount: expectedResult ? amount : "",
+          expectedResult: expectedPnl > 0 ? "win" : expectedPnl < 0 ? "loss" : "flat",
+          expectedAmount: Math.abs(expectedPnl),
           actualPnl: optionalNumber(actualPnl),
           actualReturnPct: optionalNumber(actualReturnPct),
           recentEvent: (recentEvent || "").trim(),
@@ -919,23 +914,18 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
         renderTradeList($("#execution-list"), records, $("#execution-sort-filter").value, groupPositionReviews(trades));
       }
       function renderHistory() {
-        const {historyFrom: from, historyTo: to} = journalDates;
         const query = $("#search").value.trim().toLowerCase();
-        const filter = $("#status-filter").value;
         const decisions = trades.filter(t => !isExecutionRecord(t) && !t.psychology?.processReview?.archivedAt);
         const relations = groupPositionReviews(trades);
-        const pendingOnly = $("#review-filter").value === "pending";
-        const matchesReview = t => !t.psychology?.processReview?.archivedAt && matchesDate(t.date, from, to) &&
+        const pendingOnly = $("#review-filter").checked;
+        const matchesReview = t => !t.psychology?.processReview?.archivedAt &&
           (!pendingOnly || needsReview(t)) &&
           (!query || JSON.stringify(t).toLowerCase().includes(query));
         const records = [...decisions.filter(t => !relations.parents.has(parentTradeId(t)) || relations.parents.get(parentTradeId(t))?.psychology?.processReview?.archivedAt),
           ...trades.filter(t => isExecutionRecord(t) && relations.reviewsByParent.has(t.id))]
-          .filter(t => (filter === "all" || t.status === filter) &&
-            (isExecutionRecord(t)
-              ? relations.reviewsByParent.get(t.id)?.some(matchesReview)
-              : matchesReview(t) || relations.reviewsByParent.get(t.id)?.some(matchesReview)));
+          .filter(t => (!isExecutionRecord(t) && matchesReview(t)) || relations.reviewsByParent.get(t.id)?.some(matchesReview));
         $("#history-count").textContent = decisions.length;
-        renderTradeList($("#trade-list"), records, $("#sort-filter").value, relations);
+        renderTradeList($("#trade-list"), records, "newest", relations, matchesReview);
       }
       function render() {
         quickRecord.refreshAssets();
@@ -944,18 +934,16 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
         renderExecutions();
         renderAnalysis();
       }
-      function positionReviewMarkup(trade, relations) {
+      function positionReviewMarkup(trade, relations, includeReview) {
         const reviews = [...(relations.reviewsByParent.get(trade.id) || [])]
-          .filter(review => !review.psychology?.processReview?.archivedAt)
+          .filter(review => !review.psychology?.processReview?.archivedAt && (!includeReview || includeReview(review)))
           .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.createdAt || '').localeCompare(b.createdAt || ''));
-        const canAdd = canAttachPositionReview(trade) && !trade.psychology?.processReview?.archivedAt;
-        if (!reviews.length && !canAdd) return "";
+        if (!reviews.length) return "";
         return `<section class="position-reviews" aria-label="加减仓记录">
-          ${canAdd ? '<div class="position-review-actions"><button class="secondary" type="button" data-action="record-position-change" data-change="add">记录加仓</button><button class="secondary" type="button" data-action="record-position-change" data-change="reduce">记录减仓 / 部分止盈</button></div>' : ''}
-          ${reviews.length ? `<details open><summary>加减仓记录（${reviews.length}）</summary>${reviews.map(review => decisionReviewMarkup(review, esc)).join("")}</details>` : ''}
+          <details open><summary>加减仓记录（${reviews.length}）</summary>${reviews.map(review => decisionReviewMarkup(review, esc)).join("")}</details>
         </section>`;
       }
-      function renderTradeList(list, records, sortOrder, relations) {
+      function renderTradeList(list, records, sortOrder, relations, includeReview) {
         records.sort((a, b) =>
           sortOrder === "newest"
             ? (b.createdAt || "").localeCompare(a.createdAt || "")
@@ -968,7 +956,7 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
         }
         list.innerHTML = records
           .map((t) => {
-            const positionReviews = positionReviewMarkup(t, relations);
+            const positionReviews = positionReviewMarkup(t, relations, includeReview);
             const missingParent = changesPosition(t.psychology?.decisionCheck?.action) && !relations.parents.has(parentTradeId(t));
             if (t.psychology?.decisionCheck) return decisionReviewMarkup(t, esc, positionReviews, missingParent);
             if (t.psychology?.positionHistory) {
@@ -1037,10 +1025,10 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
             )}${t.migrationNote ? detail("迁移提醒", t.migrationNote) : ""}
             </div>${t.psychology?.stage === "before" && t.psychology?.gateOutcome === "blocked" ? '<div class="gate-block-notice">事前检查未全部通过 · 请调整后再考虑执行</div>' : ""}
             ${executionRecord ? '<p class="event-note">OKX 仓位历史只提供实际开平仓与盈亏，不包含事前决策和心理记录。</p>' :
-              `<h4 class="action-title">追加后续操作</h4>${t.status === "closed" || t.status === "cancelled" ? '<p class="event-note">这条记录已结束 / 取消；补录“执行进场”或“加仓”会重新标记为持仓中。</p>' : ""}<form class="action-form" data-action-form="${esc(
+              `<h4 class="action-title">追加后续操作</h4>${t.status === "closed" || t.status === "cancelled" ? '<p class="event-note">这条记录已结束 / 取消，补录“执行进场”会重新标记为持仓中。</p>' : ""}<form class="action-form" data-action-form="${esc(
                     t.id,
                   )}">
-              <div><label>操作类型</label><select name="type"><option value="entry">执行进场</option><option value="add">加仓</option><option value="reduce">减仓</option><option value="stop">调整止损</option><option value="take">部分止盈</option><option value="exit">完全退出</option><option value="stopped">止损退出</option><option value="mark">浮动盈亏更新</option><option value="reassess">重新评估</option><option value="cancel">取消计划</option><option value="note">备注</option></select></div>
+              <div><label>操作类型</label><select name="type"><option value="entry">执行进场</option><option value="stop">调整止损</option><option value="exit">完全退出</option><option value="stopped">止损退出</option><option value="mark">浮动盈亏更新</option><option value="reassess">重新评估</option><option value="cancel">取消计划</option><option value="note">备注</option></select></div>
               <div><label>本次数量 / 金额（可空）</label><input name="size" placeholder="例如 0.2 BTC 或 500 USD"></div>
               <div><label>成交 / 观察价格（可空）</label><input name="price" inputmode="decimal" placeholder="例如 68000"></div>
               <p class="wide holding-guidance" data-action-guidance role="status"></p>
@@ -1106,15 +1094,15 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
         const skippedOpportunity = t.status === "skipped" && !(t.actions || []).some(a => ["entry", "add"].includes(a.type));
         return `<details class="review-panel" data-review-panel><summary>整笔结果与执行复盘${needsReview(t) ? " · 待补全" : ""}</summary>
           <p class="psych-intro">填写含手续费、资金费等成本的整笔最终净盈亏。这个数会替代流水合计，不会再与减仓 / 平仓盈亏相加。${skippedOpportunity ? "本次未持仓，C 收益固定为 0，保存后保留已跳过状态。" : "保存后标记为已结束。"}</p>
-          <form data-review-form="${esc(t.id)}" class="form-grid">
+          <form data-review-form="${esc(t.id)}" class="form-grid process-review-form">
             <label class="field"><span>整笔最终净盈亏 *</span><input name="netPnl" type="number" step="any" required ${skippedOpportunity ? 'readonly value="0"' : `value="${result.netPnl != null ? esc(result.netPnl) : calculated.known ? esc(calculated.pnl) : ""}"`} placeholder="亏损填负数，持平请明确填 0"><small>${result.stale ? "复盘后流水或状态有变，预填的旧净额需要重新核对；确认前不计入结果分析。" : result.netPnl != null ? "已保存的最终净额" : calculated.known ? "已预填流水合计，请核对是否包含所有成本。" : "未填写不会被当作持平。"}</small></label>
             <label class="field"><span>盈亏币种 *</span><input name="currency" required pattern="[A-Za-z0-9]{2,10}" maxlength="10" value="${esc(t.psychology?.decisionCard?.currency || calculated.currency)}" placeholder="如 USDT、USD、BTC"></label>
             ${decisionCards.reviewFields(t)}
             ${biasFieldsMarkup(result.biasTags)}
             <label class="field"><span>整笔交易实际执行情况 *</span><select name="discipline" required><option value="">结束后重新核对</option>${Object.entries(DISCIPLINES).map(([key, label]) => `<option value="${key}" ${result.discipline === key ? "selected" : ""}>${label}</option>`).join("")}</select><small>从进场、持仓到退出一起核对，和入场时的自我判断分开保存。</small></label>
             <label class="field"><span>当时的行情情况（选填）</span><input name="context" value="${esc(result.context || "")}" placeholder="例如：上涨趋势 / 震荡 / 突发消息"></label>
-            <label class="field full"><span>实际偏离了哪些规则？（选填）</span><textarea name="deviation" placeholder="例如：止损往外移、提前止盈、盘中临时加仓">${esc(result.deviation || "")}</textarea></label>
-            <label class="field full"><span>这次结果和过程，给我的反馈（选填）</span><textarea name="review" placeholder="例如：这次冲动追涨赚了钱，但没有按规则，下次仍需等待确认。">${esc(t.review || "")}</textarea></label>
+            <label class="field full"><span>实际偏离了哪些规则？（选填）</span><textarea name="deviation" rows="1" placeholder="例如 止损往外移">${esc(result.deviation || "")}</textarea></label>
+            <label class="field full"><span>下次想改什么？（选填）</span><textarea name="review" rows="1" placeholder="例如 等待信号确认">${esc(t.review || "")}</textarea></label>
             <div class="form-actions field full"><button class="primary" type="submit">${skippedOpportunity ? "保存机会复盘" : t.status === "closed" ? "保存结束复盘" : "结束交易并保存复盘"}</button><span class="psych-intro">${result.reviewedAt ? `上次复盘：${esc(formatTime(result.reviewedAt))}` : "当时的动机和情绪会原样保留。"}</span></div>
           </form></details>`;
       }
@@ -1164,7 +1152,8 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
           .toISOString().slice(0, 16);
       }
       function editEventMarkup(action) {
-        const types = ["entry", "add", "reduce", "stop", "take", "exit", "stopped", "mark", "reassess", "cancel", "note"];
+        const types = ["entry", "stop", "exit", "stopped", "mark", "reassess", "cancel", "note"];
+        if (!types.includes(action.type)) types.push(action.type);
         return `<form class="event-edit-form" data-event-edit data-event-id="${esc(action.id)}">
           <label>发生时间<input name="at" type="datetime-local" required value="${localDateTimeValue(action.at)}"></label>
           <label>操作类型<select name="type">${types.map((type) => `<option value="${type}" ${action.type === type ? "selected" : ""}>${actionLabel(type)}</option>`).join("")}</select></label>
@@ -1544,12 +1533,18 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
           button.disabled = false;
         }
       }
+      function markReviewUnsaved(target) {
+        const editor = target.closest("[data-process-review]")?.closest(".process-review-editor");
+        if (editor) editor.dataset.unsaved = "";
+      }
+      document.addEventListener("input", e => markReviewUnsaved(e.target));
       document.addEventListener("click", async (e) => {
         const biasButton = e.target.closest("[data-bias-option]");
         if (biasButton) {
           const selected = biasButton.getAttribute("aria-pressed") !== "true";
           biasButton.setAttribute("aria-pressed", String(selected));
           biasButton.nextElementSibling.disabled = !selected;
+          markReviewUnsaved(biasButton);
           return;
         }
         const tab = e.target.closest("[data-tab]");
@@ -1564,8 +1559,8 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
         const t = trades.find((x) => x.id === card.dataset.id);
         if (!t) return;
         if (btn.dataset.action === "archive-review" && !t.psychology?.processReview?.archivedAt) {
-          if (!t.psychology?.processReview?.outcome) return;
-          if (!(await confirmSave(null, "归档后，这条复盘会移入「决策对账」并锁定。确认归档？"))) return;
+          if (!t.psychology?.processReview?.outcome || btn.previousElementSibling?.matches(".process-review-editor[open], .process-review-editor[data-unsaved]")) return;
+          if (!(await confirmArchive())) return;
           const current = trades.find(item => item.id === t.id);
           if (!current?.psychology?.processReview?.outcome || current.psychology.processReview.archivedAt) return;
           const next = structuredClone(current);
@@ -1596,9 +1591,6 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
           decisionCheck.openEdit(t);
         }
         if (btn.dataset.action === "edit-decision-backfill") openBackfill(t);
-        if (btn.dataset.action === "record-position-change" && canAttachPositionReview(t) && changesPosition(btn.dataset.change)) {
-          openBackfill(null, t, btn.dataset.change);
-        }
         if (btn.dataset.action === "edit-exit-adjustments") openAdjustments(t);
         if (btn.dataset.action === "undo-entry" && confirmedEntry(t)) {
           if (!(await confirmTradeDeletion(btn, "撤销这次进场确认并删除对应的操作流水？", "确认撤销"))) return;
@@ -1654,14 +1646,11 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
         }
       });
       document.addEventListener("change", async (e) => {
-        if (e.target.matches('[data-process-review] [name=expectedResult]')) {
-          e.target.form.elements.expectedAmount.disabled = !e.target.value;
-        }
+        markReviewUnsaved(e.target);
         const actionType = e.target.closest('[data-action-form] [name="type"]');
         if (actionType) {
           const prompt = actionType.form.querySelector("[data-action-guidance]");
-          prompt.textContent = actionType.value === "add" ? positionGuidance("", "add")
-            : actionType.value === "stop" ? "对照原定止损。这次调整由哪个价格或信号触发？如果是想多等一次反弹，重新核对调整后的预计亏损。" : "";
+          prompt.textContent = actionType.value === "stop" ? "对照原定止损。这次调整由哪个价格或信号触发？如果是想多等一次反弹，重新核对调整后的预计亏损。" : "";
         }
         const statusSelect = e.target.closest("[data-status-for]");
         if (!statusSelect) return;
@@ -1758,9 +1747,7 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
         }
       });
       $("#search").addEventListener("input", renderHistory);
-      ["status-filter", "sort-filter", "review-filter"].forEach(id =>
-        $("#" + id).addEventListener("change", renderHistory),
-      );
+      $("#review-filter").addEventListener("change", renderHistory);
       $("#execution-search").addEventListener("input", renderExecutions);
       ["execution-type-filter", "execution-status-filter", "execution-sort-filter"].forEach(id =>
         $("#" + id).addEventListener("change", renderExecutions),
@@ -1769,7 +1756,6 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
         $("#" + id).addEventListener("change", renderAnalysis),
       );
       watch(() => [journalDates.from, journalDates.to], renderAnalysis);
-      watch(() => [journalDates.historyFrom, journalDates.historyTo], renderHistory);
       watch(() => [journalDates.executionFrom, journalDates.executionTo], renderExecutions);
       $("#analysis-reset").addEventListener("click", () => {
         Object.assign(journalDates, recentDateRange({ months: 1 }));
@@ -1911,14 +1897,17 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
       }
       $("#import-file").addEventListener("change", importFile);
       $("#order-import-file").addEventListener("change", importFile);
-      $("#clear-journal").addEventListener("click", async () => {
+      $("#clear-journal").addEventListener("click", async (event) => {
         if (!cloudReady) {
           alert("请先登录云端账号。");
           return;
         }
-        const button = $("#clear-journal");
-        if (!(await confirmTradeDeletion(button, "永久清空当前账号云端的交易日志、复盘、操作流水和已整理的执行记录？原始委托与成交会保留。", "确认清空"))) return;
+        const button = event.currentTarget;
+        if (button.disabled) return;
+        button.disabled = true;
+        const account = cloudUser?.id;
         try {
+          if (!(await confirmClearJournal(() => cloudReady && cloudUser?.id === account))) return;
           await runCloudWrite(async () => {
             if (orderHistory && !cloudKnownIds.has(metadataId("okx-orders"))) await writeMetadata("okx-orders", orderHistory);
             for (const trade of trades) {
@@ -1934,6 +1923,8 @@ export default function useJournal(backfillEditor, adjustmentEditor) {
             try { await cloudLoad(); } catch {}
           }
           cloudMessage("清空未完成：" + error.message);
+        } finally {
+          button.disabled = false;
         }
       });
       $("#cloud-login").addEventListener("click", cloudLogin);

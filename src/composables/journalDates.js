@@ -19,8 +19,6 @@ export function recentDateRange({ days, months }) {
 export const journalDates = reactive({
   trade: "",
   ...recentDateRange({ months: 1 }),
-  historyFrom: "",
-  historyTo: "",
   executionFrom: "",
   executionTo: "",
 });
