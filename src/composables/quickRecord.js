@@ -1,4 +1,4 @@
-import { confirmCancel, confirmSave } from './journalDialogs';
+import { confirmSave } from './journalDialogs';
 import { positionFields, positionCheckText, readPositionCheck, updatePositionFields, fillPositionCheck } from './positionCheck.mjs';
 
 const entryChecks = [
@@ -216,7 +216,7 @@ export function mountQuickRecord(host, { getTrades, id, today, stamp, save }) {
       }
       form.dataset.saving = 'true';
       try {
-        if (!(await confirmSave(form))) return;
+        if (delta.removed && !(await confirmSave(form, '这次修改会移除原开仓流水。确认继续？'))) return;
         if (!(await save(trade, old, delta))) { statusText.textContent = '保存失败，请重试。'; return; }
       } finally {
         delete form.dataset.saving;
@@ -231,14 +231,14 @@ export function mountQuickRecord(host, { getTrades, id, today, stamp, save }) {
   }
   create.elements.asset.addEventListener('input', () => clearChecks(create));
   lastButton.onclick = () => openEdit(getTrades().find(t => t.id === lastId));
-  function confirmDialogClose(target) {
-    return async event => {
+  function closeDialog(target) {
+    return event => {
       event?.preventDefault();
-      if (!target.querySelector('form').dataset.saving && await confirmCancel(target)) target.close();
+      if (!target.querySelector('form').dataset.saving) target.close();
     };
   }
-  dialog.querySelector('[data-cancel]').onclick = confirmDialogClose(dialog);
-  dialog.addEventListener('cancel', confirmDialogClose(dialog));
+  dialog.querySelector('[data-cancel]').onclick = closeDialog(dialog);
+  dialog.addEventListener('cancel', closeDialog(dialog));
   const holdingForm = positionDialog.querySelector('form');
   let positionTarget = null;
   function openPositionCheck(t, entryAction = null) {
@@ -261,8 +261,8 @@ export function mountQuickRecord(host, { getTrades, id, today, stamp, save }) {
     positionDialog.showModal();
   }
   holdingForm.addEventListener('change', () => updatePositionFields(holdingForm));
-  positionDialog.querySelector('[data-back]').onclick = confirmDialogClose(positionDialog);
-  positionDialog.addEventListener('cancel', confirmDialogClose(positionDialog));
+  positionDialog.querySelector('[data-back]').onclick = closeDialog(positionDialog);
+  positionDialog.addEventListener('cancel', closeDialog(positionDialog));
   holdingForm.addEventListener('submit', async e => {
     e.preventDefault();
     if (holdingForm.dataset.saving) return;
@@ -287,7 +287,6 @@ export function mountQuickRecord(host, { getTrades, id, today, stamp, save }) {
     next.updatedAt = at;
     holdingForm.dataset.saving = 'true';
     try {
-      if (!(await confirmSave(holdingForm))) return;
       if (!(await save(next, t, {added: action}))) {
         status.textContent = '保存失败，可以重试。';
         return;

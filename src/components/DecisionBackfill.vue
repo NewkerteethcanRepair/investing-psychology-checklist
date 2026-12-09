@@ -41,7 +41,6 @@
           <el-input
             id="backfill-asset"
             v-model="draft.asset"
-            :readonly="legacyPositionChange"
             maxlength="80"
             placeholder="例如 BTC"
           />
@@ -50,14 +49,7 @@
           label="当时的操作"
           prop="action"
         >
-          <el-input
-            v-if="legacyPositionChange"
-            id="backfill-action"
-            :model-value="backfillActions[draft.action]"
-            readonly
-          />
           <el-select
-            v-else
             id="backfill-action"
             v-model="draft.action"
             placeholder="选择操作"
@@ -215,11 +207,9 @@
 </template>
 
 <script setup>
-import { confirmCancel, confirmSave } from '../composables/journalDialogs';
 import { commonBiasKeys, supplementalBiasKeys, reviewBiases, readBiasTags } from '../composables/reviewBiases';
 import { computed, nextTick, reactive, ref } from 'vue';
-import { backfillActions, newBackfillActions, outcomes, pnlDirections } from '../composables/decisionCheck';
-import { changesPosition } from '../composables/positionReviews.mjs';
+import { newBackfillActions, outcomes, pnlDirections } from '../composables/decisionCheck';
 import { localDay } from '../composables/journalDates';
 import { readExpectedPnl } from '../composables/reconciliationReturns.mjs';
 
@@ -232,7 +222,6 @@ const form = ref(null);
 const draft = reactive({});
 const detailsKey = ref(0);
 const initialBiasTags = ref([]);
-const legacyPositionChange = computed(() => editing.value && changesPosition(draft.action));
 const extraBiasKeys = computed(() => supplementalBiasKeys(initialBiasTags.value));
 let save;
 
@@ -249,13 +238,14 @@ function isFuture(date) {
 }
 
 function open(trade, onSave) {
+  const check = trade?.psychology.decisionCheck;
   const review = trade?.psychology.processReview;
   const expectedPnl = readExpectedPnl(review);
   initialBiasTags.value = readBiasTags(review?.biasTags);
   Object.assign(draft, {
     date: trade?.date || localDay(new Date()),
     asset: trade?.asset || '',
-    action: trade?.psychology.decisionCheck.action || '',
+    action: check?.action || '',
     outcome: review?.outcome || '',
     expectedPnl: expectedPnl ?? undefined,
     actualPnl: review?.actualPnl ?? undefined,
@@ -279,8 +269,8 @@ function toggleBias(key) {
     : [...draft.biasTags, key];
 }
 
-async function cancel(done) {
-  if (saving.value || !(await confirmCancel())) return;
+function cancel(done) {
+  if (saving.value) return;
   if (typeof done === 'function') done();
   else visible.value = false;
 }
@@ -291,11 +281,6 @@ async function submit() {
   error.value = '';
   try {
     if (!(await form.value.validate().catch(() => false))) return;
-    if (!Number.isFinite(draft.expectedPnl)) {
-      error.value = '请输入预期盈亏。';
-      return;
-    }
-    if (!visible.value || !(await confirmSave())) return;
     error.value = await save({...draft});
     if (!error.value) visible.value = false;
   } finally {

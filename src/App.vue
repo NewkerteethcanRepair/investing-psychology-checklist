@@ -34,13 +34,6 @@
     >
       <summary>CloudBase 账号</summary>
       <CloudSyncPanel />
-      <button
-        id="clear-journal"
-        class="danger hidden"
-        type="button"
-      >
-        清空交易日志与已导入的仓位记录
-      </button>
     </details>
     <nav
       class="tabs"
@@ -91,6 +84,7 @@
     <PsychologyAnalysis />
     <DecisionBackfill ref="backfillEditor" />
     <ExitAdjustments ref="adjustmentEditor" />
+    <ExitReview ref="exitReviewEditor" />
     <section
       id="orders-view"
       class="view"
@@ -130,6 +124,25 @@
         <div id="edit-modal-content" />
       </section>
     </div>
+    <footer
+      id="journal-data-actions"
+      class="journal-data-actions hidden"
+    >
+      <details>
+        <summary>数据管理</summary>
+        <button
+          id="clear-journal"
+          class="danger"
+          type="button"
+        >
+          清空交易日志与已导入的仓位记录
+        </button>
+        <p
+          id="clear-journal-status"
+          role="status"
+        />
+      </details>
+    </footer>
   </main>
 </template>
 
@@ -137,6 +150,7 @@
 import { ref } from "vue";
 import DecisionBackfill from "./components/DecisionBackfill.vue";
 import ExitAdjustments from "./components/ExitAdjustments.vue";
+import ExitReview from "./components/ExitReview.vue";
 import TradeEntryForm from "./components/TradeEntryForm.vue";
 import CloudSyncPanel from "./components/CloudSyncPanel.vue";
 import ExecutionHistory from "./components/ExecutionHistory.vue";
@@ -146,12 +160,13 @@ import PsychologyAnalysis from "./components/PsychologyAnalysis.vue";
 
 export default {
   name: "App",
-  components: { DecisionBackfill, ExitAdjustments, TradeEntryForm, CloudSyncPanel, ExecutionHistory, TradeHistory, PsychologyAnalysis },
+  components: { DecisionBackfill, ExitAdjustments, ExitReview, TradeEntryForm, CloudSyncPanel, ExecutionHistory, TradeHistory, PsychologyAnalysis },
   setup() {
     const backfillEditor = ref(null);
     const adjustmentEditor = ref(null);
-    useJournal(backfillEditor, adjustmentEditor);
-    return { backfillEditor, adjustmentEditor };
+    const exitReviewEditor = ref(null);
+    useJournal(backfillEditor, adjustmentEditor, exitReviewEditor);
+    return { backfillEditor, adjustmentEditor, exitReviewEditor };
   },
 };
 </script>
