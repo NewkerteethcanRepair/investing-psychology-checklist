@@ -25,8 +25,8 @@ const entryFields = {
   invalidation: ['反对理由二 · 失效条件', '出现什么可观察的情况，入场逻辑就失效？'],
   stop: ['计划止损', '写下价格或触发条件'],
   riskAtStop: ['触发止损时预计亏多少？', '例如 20 USDT'],
-  takeProfit: ['计划止盈', '写下价格或触发条件'],
-  profitAtTake: ['触发止盈时预计赚多少？', '例如 40 USDT'],
+  takeProfit: ['计划止盈', '写下价格或触发条件', true],
+  profitAtTake: ['触发止盈时预计赚多少？', '例如 40 USDT', true],
 };
 const adjustmentFields = {
   original: ['原计划是什么？', '写下原仓位、止损或止盈计划'],
@@ -46,8 +46,8 @@ function planFields(action) {
 }
 
 function planFieldMarkup(fields) {
-  return Object.entries(fields).map(([name, [label, placeholder]]) =>
-    `<label class="field"><span>${label}</span><input name="${name}" maxlength="300" placeholder="${placeholder}"></label>`).join('');
+  return Object.entries(fields).map(([name, [label, placeholder, optional]]) =>
+    `<label class="field"><span>${label}${optional ? '（选填）' : ''}</span><input name="${name}" maxlength="300" placeholder="${placeholder}"></label>`).join('');
 }
 
 export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today, stamp, save}) {
@@ -150,7 +150,11 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
     const required = [[asset, '标的'], [thought, '行动的触发点'], [judgment, '对行情的判断和依据']];
     const confirmingPlan = event.submitter === savePlan;
     const selectedFields = Object.entries(planFields(action.value));
-    if (confirmingPlan) required.push(...selectedFields.map(([name, [label]]) => [form.elements[name], label]));
+    if (confirmingPlan) {
+      for (const [name, [label, , optional]] of selectedFields) {
+        if (!optional) required.push([form.elements[name], label]);
+      }
+    }
     const missing = required.find(([field]) => !field.value.trim());
     if (missing) {
       const [field, label] = missing;
