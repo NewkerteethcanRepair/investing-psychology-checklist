@@ -19,10 +19,6 @@ export function confirmCancel(dialog = null) {
   return confirmOperation(message, '确认取消', '放弃修改');
 }
 
-export function confirmArchive() {
-  return confirmOperation('归档后，这条复盘会移入「决策对账」并锁定。', '归档复盘', '确认归档');
-}
-
 export function confirmDeletion(message, button = '确认删除', title = '确认删除') {
   return ElMessageBox.confirm(message, title, {
     type: 'warning',

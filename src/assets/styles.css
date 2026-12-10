@@ -871,6 +871,27 @@ header {
 .decision-notes { margin: 12px 0; overflow-wrap: anywhere; }
 .decision-notes dt { font-weight: 600; }
 .decision-notes dd { margin: 2px 0 10px; white-space: pre-wrap; }
+.expected-pnl-field {
+  padding: 10px 12px;
+  border: 1px solid #b3cebe;
+  border-radius: 8px;
+  background: var(--mint);
+}
+.expected-pnl-field > span { color: var(--green-dark); font-weight: 700; }
+.expected-pnl-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+.expected-pnl-summary > div {
+  padding: 10px 12px;
+  background: var(--mint);
+  border-radius: 8px;
+  min-width: 0;
+}
+.expected-pnl-summary dt { font-size: 12px; color: var(--muted); }
+.expected-pnl-summary dd { margin: 2px 0 0; font-size: 20px; font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .backfill-summary {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr));
@@ -901,6 +922,9 @@ header {
 .review-save-actions { display: flex; justify-content: flex-end; }
 .review-save-actions .primary:not(.el-button) { min-width: 120px; }
 .archived-review { border-color: #c8ddcf; box-shadow: none; }
+.archive-corrections { margin-top: 12px; color: var(--muted); font-size: 12px; }
+.archive-corrections summary { cursor: pointer; width: fit-content; }
+.archive-corrections button { margin-top: 4px; padding: 4px 8px; }
 .trade-card-delete { display: flex; justify-content: flex-end; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
 .trade-card-delete .danger:not(.el-button) { color: var(--red); }
 #review-reconciliation .archived-review { margin-top: 14px; }
@@ -921,7 +945,6 @@ header {
 .reconciliation-return { border-color: #9cbba8; }
 .reconciliation-estimate { margin-top: 8px; color: var(--muted); font-size: 12px; }
 .review-biases summary,
-.review-extras > summary,
 .process-review-editor > summary { cursor: pointer; font-weight: 650; }
 .review-bias-options {
   display: flex;
@@ -947,13 +970,11 @@ header {
 .review-bias-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .position-reviews { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 12px; }
 .position-reviews .trade-card { margin-top: 10px; box-shadow: none; }
-.process-review-form,
-.process-review-form .form-grid {
+.process-review-form {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px 12px;
+  margin-top: 8px;
 }
-.process-review-form,
-.review-extras > div { margin-top: 8px; }
 .process-review-form .field.full { grid-column: 1 / -1; }
 .process-review-form .field :is(input:not([type="hidden"], [type="checkbox"], [type="radio"]), select, textarea) {
   min-height: 36px;
@@ -961,6 +982,7 @@ header {
 }
 .process-review-form .field textarea { display: block; }
 @media (max-width: 520px) {
+  .process-review-form { grid-template-columns: minmax(0, 1fr); }
   .process-review-form .field :is(input, select, textarea) { font-size: 16px; }
   .process-review-form .field :is(input, textarea)::placeholder { font-size: 12px; }
   .review-bias-options .bias-option { min-height: 38px; }

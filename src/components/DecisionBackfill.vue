@@ -51,9 +51,9 @@
           prop="action"
         >
           <el-input
-            v-if="legacyPositionChange"
+            v-if="legacyAction"
             id="backfill-action"
-            :model-value="backfillActions[draft.action]"
+            :model-value="legacyPositionChange ? backfillActions[draft.action] : '平仓'"
             readonly
           />
           <el-select
@@ -71,13 +71,13 @@
           </el-select>
         </el-form-item>
         <el-form-item
-          label="执行情况"
+          label="实际行动"
           prop="outcome"
         >
           <el-select
             id="backfill-outcome"
             v-model="draft.outcome"
-            placeholder="选择执行情况"
+            placeholder="选择实际行动"
           >
             <el-option
               v-for="(label, value) in outcomes"
@@ -88,28 +88,49 @@
           </el-select>
         </el-form-item>
         <el-form-item
-          label="初次预期盈亏（刀）"
-          prop="expectedPnl"
+          v-if="!legacyPositionChange"
+          label="方向（选填）"
+        >
+          <el-select
+            v-model="draft.direction"
+            clearable
+            placeholder="选择方向"
+          >
+            <el-option
+              v-for="direction in tradeDirections"
+              :key="direction"
+              :label="direction"
+              :value="direction"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item
+          v-if="!legacyPositionChange"
+          label="杠杆倍数（选填）"
         >
           <el-input-number
-            id="backfill-expected-pnl"
-            v-model="draft.expectedPnl"
+            v-model="draft.leverage"
             :controls="false"
-            placeholder="如 -20，持平填 0"
-          />
-          <small
-            v-if="oldAmount"
-            class="backfill-amount-note"
-          >原记录 · {{ oldAmount }}</small>
-        </el-form-item>
-        <el-form-item label="最终实际盈亏（刀，选填）">
-          <el-input-number
-            v-model="draft.actualPnl"
-            :controls="false"
-            placeholder="亏损填负数"
+            :min="1"
+            placeholder="1 表示无杠杆"
           />
         </el-form-item>
       </div>
+      <el-form-item
+        class="expected-pnl-field"
+        label="初次预期盈亏（刀，选填）"
+      >
+        <el-input-number
+          id="backfill-expected-pnl"
+          v-model="draft.expectedPnl"
+          :controls="false"
+          placeholder="如 -20，持平填 0"
+        />
+        <small
+          v-if="oldAmount"
+          class="backfill-amount-note"
+        >原记录 · {{ oldAmount }}</small>
+      </el-form-item>
       <el-form-item label="备注（选填）">
         <el-input
           id="backfill-note"
@@ -165,30 +186,6 @@
           </div>
         </details>
       </details>
-      <details
-        :key="'extras-' + detailsKey"
-        class="review-extras"
-      >
-        <summary>补充信息（选填）</summary>
-        <div class="backfill-fields">
-          <el-form-item label="实际收益率（%）">
-            <el-input-number
-              v-model="draft.actualReturnPct"
-              :controls="false"
-              placeholder="例如 -5"
-            />
-          </el-form-item>
-          <el-form-item label="近期事件">
-            <el-input
-              v-model="draft.recentEvent"
-              type="textarea"
-              :autosize="{ minRows: 1, maxRows: 4 }"
-              maxlength="400"
-              placeholder="例如 连续亏损"
-            />
-          </el-form-item>
-        </div>
-      </details>
       <div class="backfill-footer">
         <p
           v-if="error"
@@ -218,10 +215,10 @@
 import { confirmCancel, confirmSave } from '../composables/journalDialogs';
 import { commonBiasKeys, supplementalBiasKeys, reviewBiases, readBiasTags } from '../composables/reviewBiases';
 import { computed, nextTick, reactive, ref } from 'vue';
-import { backfillActions, newBackfillActions, outcomes, pnlDirections } from '../composables/decisionCheck';
+import { backfillActions, legacyExitActions, newBackfillActions, outcomes, pnlDirections } from '../composables/decisionCheck';
 import { changesPosition } from '../composables/positionReviews.mjs';
 import { localDay } from '../composables/journalDates';
-import { readExpectedPnl } from '../composables/reconciliationReturns.mjs';
+import { readExpectedPnl, tradeDirections } from '../composables/reconciliationReturns.mjs';
 
 const visible = ref(false);
 const editing = ref(false);
@@ -233,6 +230,7 @@ const draft = reactive({});
 const detailsKey = ref(0);
 const initialBiasTags = ref([]);
 const legacyPositionChange = computed(() => editing.value && changesPosition(draft.action));
+const legacyAction = computed(() => legacyPositionChange.value || (editing.value && Object.hasOwn(legacyExitActions, draft.action)));
 const extraBiasKeys = computed(() => supplementalBiasKeys(initialBiasTags.value));
 let save;
 
@@ -240,8 +238,7 @@ const rules = {
   date: [{ required: true, message: '请选择发生日期' }],
   asset: [{ required: true, whitespace: true, message: '请填写标的' }],
   action: [{ required: true, message: '请选择操作' }],
-  outcome: [{ required: true, message: '请选择执行情况' }],
-  expectedPnl: [{ required: true, type: 'number', message: '请输入预期盈亏' }],
+  outcome: [{ required: true, message: '请选择实际行动' }],
 };
 
 function isFuture(date) {
@@ -256,11 +253,10 @@ function open(trade, onSave) {
     date: trade?.date || localDay(new Date()),
     asset: trade?.asset || '',
     action: trade?.psychology.decisionCheck.action || '',
+    direction: trade?.direction || '',
+    leverage: trade?.psychology.decisionCheck.leverage ?? undefined,
     outcome: review?.outcome || '',
     expectedPnl: expectedPnl ?? undefined,
-    actualPnl: review?.actualPnl ?? undefined,
-    actualReturnPct: review?.actualReturnPct ?? undefined,
-    recentEvent: review?.recentEvent || '',
     lesson: review?.lesson || '',
     biasTags: initialBiasTags.value,
   });
@@ -291,10 +287,6 @@ async function submit() {
   error.value = '';
   try {
     if (!(await form.value.validate().catch(() => false))) return;
-    if (!Number.isFinite(draft.expectedPnl)) {
-      error.value = '请输入预期盈亏。';
-      return;
-    }
     if (!visible.value || !(await confirmSave())) return;
     error.value = await save({...draft});
     if (!error.value) visible.value = false;

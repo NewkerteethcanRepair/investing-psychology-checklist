@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readExpectedDollars, readExpectedPnl, summarizeReconciliationReturns } from '../src/composables/reconciliationReturns.mjs';
+import { canRecordExit, readExpectedDollars, readExpectedPnl, summarizeReconciliationReturns } from '../src/composables/reconciliationReturns.mjs';
 
 const review = (expectedResult, expectedAmount, outcome = 'followed') => ({
   expectedResult, expectedAmount, outcome
@@ -33,5 +33,16 @@ assert.equal(readExpectedPnl(review('loss', 0)), 0);
 assert.equal(readExpectedPnl(review('loss', '25–30 USDT')), null);
 assert.equal(readExpectedPnl(review('loss', '')), null);
 assert.equal(readExpectedPnl(), null);
+assert.equal(readExpectedPnl(null), null);
 assert.deepEqual(summarizeReconciliationReturns([]), {net: 0, included: 0});
+assert.deepEqual(summarizeReconciliationReturns([review('win', '15 USD', 'executed')]), {net: 15, included: 1});
+
+const decision = (action, outcome, parentTradeId) => ({
+  psychology: { decisionCheck: { action, parentTradeId }, processReview: { outcome } },
+});
+assert.equal(canRecordExit(decision('entry', 'followed')), true);
+assert.equal(canRecordExit(decision('exit', 'executed')), true);
+assert.equal(canRecordExit(decision('reentry', 'noTrade')), false);
+assert.equal(canRecordExit(decision('add', 'deviated', 'original-trade')), false);
+assert.equal(canRecordExit(decision('takeProfit', 'followed')), false);
 console.log('Reconciliation returns: dollar amounts, preserved legacy formats and excluded decisions passed.');

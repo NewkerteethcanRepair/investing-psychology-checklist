@@ -10,18 +10,32 @@ export function readExpectedDollars(value) {
   return Number.isFinite(magnitude) ? magnitude : null;
 }
 
-export function readExpectedPnl({expectedResult, expectedAmount} = {}) {
+export function readExpectedPnl(review) {
+  const {expectedResult, expectedAmount} = review || {};
   if (!Object.hasOwn(directionSign, expectedResult)) return null;
   const amount = readExpectedDollars(expectedAmount);
   if (amount === null) return null;
   return amount * directionSign[expectedResult] || 0;
 }
 
+export const tradeDirections = { '做多': '做多', '做空': '做空' };
+export const exitMethods = { stopExit: '止损离场', profitExit: '止盈离场', exit: '主动平仓', liquidation: '强制平仓', other: '其他退出' };
+
+export function canRecordExit(trade) {
+  const { decisionCheck = {}, processReview } = trade.psychology;
+  return hasExecuted(processReview?.outcome) && !decisionCheck.parentTradeId &&
+    !['add', 'reduce', 'stop', 'takeProfit'].includes(decisionCheck.action);
+}
+
+export function hasExecuted(outcome) {
+  return ['followed', 'deviated', 'executed'].includes(outcome);
+}
+
 export function summarizeReconciliationReturns(reviews) {
   let net = 0;
   let included = 0;
   for (const {outcome, expectedResult, expectedAmount} of reviews) {
-    if (outcome !== 'followed' && outcome !== 'deviated') continue;
+    if (!hasExecuted(outcome)) continue;
     const amount = readExpectedPnl({expectedResult, expectedAmount});
     if (amount === null) continue;
     net += amount;
