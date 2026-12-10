@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { legacyExitMethod, legacyExitText, updateExitReview } from '../src/composables/exitReview.mjs';
 import { canRecordExit, readExpectedDollars, readExpectedPnl, summarizeReconciliationReturns } from '../src/composables/reconciliationReturns.mjs';
 
 const review = (expectedResult, expectedAmount, outcome = 'followed') => ({
@@ -45,4 +46,10 @@ assert.equal(canRecordExit(decision('exit', 'executed')), true);
 assert.equal(canRecordExit(decision('reentry', 'noTrade')), false);
 assert.equal(canRecordExit(decision('add', 'deviated', 'original-trade')), false);
 assert.equal(canRecordExit(decision('takeProfit', 'followed')), false);
+assert.equal(legacyExitMethod(decision('stopExit', 'executed')), '止损离场');
+const oldExit = {reason: 'stopLoss', discipline: 'followed'};
+const mergedExit = updateExitReview(oldExit, {method: 'mixed', note: '  剩余手动平仓  '});
+assert.deepEqual(mergedExit, {...oldExit, method: 'mixed', note: '剩余手动平仓'});
+assert.equal(legacyExitText(mergedExit), '止损 · 按退出计划');
+assert.deepEqual(updateExitReview(mergedExit, {method: '', note: ''}), oldExit);
 console.log('Reconciliation returns: dollar amounts, preserved legacy formats and excluded decisions passed.');

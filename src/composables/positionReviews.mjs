@@ -1,7 +1,21 @@
+import { hasExecuted } from './reconciliationReturns.mjs';
+
 export const positionChangeActions = { add: '加仓', reduce: '减仓 / 部分止盈' };
 
 export const changesPosition = action => Object.hasOwn(positionChangeActions, action);
 export const parentTradeId = trade => trade.psychology?.decisionCheck?.parentTradeId;
+
+export function positionRecordDetails(trade) {
+  const {decisionCheck: check, processReview, stage} = trade.psychology;
+  const review = processReview || {};
+  const executed = check.executedAt || hasExecuted(review.outcome);
+  const skipped = !executed && review.outcome === 'noTrade';
+  const legacySize = review.actualChangeSize ?? ((review.outcome === 'followed' || stage === 'after') ? check.changeSize : '');
+  return {
+    state: executed ? 'executed' : skipped ? 'skipped' : 'planned',
+    size: (executed ? check.actualSize ?? legacySize : check.changeSize) ?? '',
+  };
+}
 
 export function canAttachPositionReview(trade, reviewId) {
   const psychology = trade.psychology || {};

@@ -143,7 +143,7 @@
 <script setup>
 import { ref } from 'vue';
 import { adjustmentReasons, adjustmentTargets, targetsForAdjustment } from '../composables/exitAdjustments';
-import { confirmCancel, confirmDeletion, confirmSave } from '../composables/journalDialogs';
+import { confirmDeletion } from '../composables/journalDialogs';
 
 const visible = ref(false);
 const status = ref('');
@@ -188,8 +188,8 @@ async function removeItem(key, index) {
   }
 }
 
-async function cancel(done) {
-  if (saving.value || !(await confirmCancel())) return;
+function cancel(done) {
+  if (saving.value) return;
   if (typeof done === 'function') done();
   else visible.value = false;
 }
@@ -207,8 +207,8 @@ async function submit() {
   error.value = '';
   saving.value = true;
   try {
-    const message = status.value === 'none' && items.value.length ? '确认保存为「未调整」？这会清除这笔决策已有的调整记录。' : undefined;
-    if (!(await confirmSave(null, message))) return;
+    if (status.value === 'none' && items.value.length &&
+      !(await confirmDeletion('保存为「未调整」会清除这笔决策已有的调整记录。', '清除调整记录'))) return;
     const entries = status.value === 'changed' ? items.value.map(({targets, reason, note, changes}) => ({
       targets: [...targets],
       reason,

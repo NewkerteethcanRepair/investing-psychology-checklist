@@ -651,6 +651,21 @@ header {
   gap: 8px;
   flex-wrap: wrap;
 }
+.journal-data-actions {
+  margin-block-start: 24px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: end;
+}
+.journal-data-actions summary {
+  width: fit-content;
+  margin-inline-start: auto;
+  padding-block: 6px;
+  cursor: pointer;
+}
+.journal-data-actions p { margin: 6px 0 0; }
+.journal-data-actions p:empty { display: none; }
+.journal-data-actions details:not([open]) > :not(summary) { display: none; }
 .privacy {
   font-size: 11px;
   color: var(--muted);
@@ -969,7 +984,13 @@ header {
 .bias-option:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 .review-bias-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .position-reviews { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 12px; }
-.position-reviews .trade-card { margin-top: 10px; box-shadow: none; }
+.position-reviews > details { margin-top: 8px; }
+.position-record { margin-top: 8px; box-shadow: none; padding: 10px 12px; }
+.position-record-head, .position-record-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.position-record-head time { color: var(--muted); font-size: 12px; }
+.position-record p { margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.position-record-actions { margin-top: 4px; }
+.position-record-edit { display: grid; gap: 8px; margin-block-start: 8px; max-width: 28rem; }
 .process-review-form {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px 12px;

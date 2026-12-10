@@ -1,4 +1,3 @@
-import { confirmSave } from "./journalDialogs";
 import { DECISIONS, INTERVENTIONS, analyzeOpportunities, opportunityResult } from "./opportunityAnalysis.mjs";
 const VALIDATION = { untested: "尚未验证", exploratory: "仅探索 / 历史观察", forward: "自述已做前向检验" };
 const fields = ["Name", "Version", "Setup", "Entry", "Exit", "Risk", "Protocol", "Validation"];
@@ -27,7 +26,6 @@ export function initDecisionCards({ $, esc, id, stamp, getTrades, getTemplates, 
     const button = event.currentTarget;
     button.disabled = true;
     try {
-      if (!(await confirmSave(f))) return;
       await saveTemplate(template);
     } catch (error) {
       $("#template-status").textContent = error.message;

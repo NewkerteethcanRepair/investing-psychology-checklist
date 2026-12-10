@@ -73,13 +73,6 @@
     >
       <summary>CloudBase 账号</summary>
       <CloudSyncPanel />
-      <button
-        id="clear-journal"
-        class="danger hidden"
-        type="button"
-      >
-        清空交易日志与已导入的仓位记录
-      </button>
     </details>
     <nav
       class="tabs"
@@ -170,6 +163,25 @@
         <div id="edit-modal-content" />
       </section>
     </div>
+    <footer
+      id="journal-data-actions"
+      class="journal-data-actions hidden"
+    >
+      <details>
+        <summary>数据管理</summary>
+        <button
+          id="clear-journal"
+          class="danger"
+          type="button"
+        >
+          清空交易日志与已导入的仓位记录
+        </button>
+        <p
+          id="clear-journal-status"
+          role="status"
+        />
+      </details>
+    </footer>
   </main>
 </template>
 

@@ -1,10 +1,11 @@
 import { mountQuickRecord, quickMotiveLabel } from "./quickRecord";
-import { mountDecisionCheck, decisionReviewMarkup, legacyExitActions, newBackfillActions, outcomes, processSummaryMarkup, reviewReconciliationMarkup } from "./decisionCheck";
+import { mountDecisionCheck, decisionReviewMarkup, legacyExitActions, newBackfillActions, outcomes, positionRecordEditorMarkup, positionRecordMarkup, processSummaryMarkup, reviewReconciliationMarkup } from "./decisionCheck";
 import { biasFieldsMarkup, readBiasTags } from "./reviewBiases";
-import { canAttachPositionReview, changesPosition, groupPositionReviews, parentTradeId } from "./positionReviews.mjs";
+import { canAttachPositionReview, changesPosition, groupPositionReviews, listParentTrades, parentTradeId, positionRecordDetails } from "./positionReviews.mjs";
 import { exitAdjustmentsMarkup } from "./exitAdjustments";
 import { confirmCancel, confirmClearJournal, confirmDeletion, confirmSave } from "./journalDialogs";
-import { canRecordExit, exitMethods, readExpectedPnl, tradeDirections } from "./reconciliationReturns.mjs";
+import { canRecordExit, readExpectedPnl, tradeDirections } from "./reconciliationReturns.mjs";
+import { updateExitReview } from "./exitReview.mjs";
 import { parsePositionTable, mergePositionCsv } from "./okxPositions.mjs";
 import { readOkxTable } from "./okxCsv.mjs";
 import { parseOrderTable, mergeOrderCsv } from "./okxOrderCsv.mjs";
@@ -105,7 +106,9 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
         render();
         $("#cloud-user-controls").classList.add("hidden");
         $("#cloud-login-controls").classList.remove("hidden");
-        $("#clear-journal").classList.add("hidden");
+        $("#journal-data-actions").classList.add("hidden");
+        $("#journal-data-actions details").open = false;
+        $("#clear-journal-status").textContent = "";
         $("#order-import-status").textContent = "";
         $("#position-import-status").textContent = "";
       }
@@ -424,7 +427,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
         );
         $("#cloud-login-controls").classList.add("hidden");
         $("#cloud-user-controls").classList.remove("hidden");
-        $("#clear-journal").classList.remove("hidden");
+        $("#journal-data-actions").classList.remove("hidden");
       }
       async function cloudWriteTrade(t, isNew = false) {
         const q = cloudDb.from("trade_records");
@@ -651,7 +654,45 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
           : formatTime(trade.psychology?.recordedAt || trade.createdAt || trade.date);
         return [trade.asset, trade.direction, time, source].filter(Boolean).join(" · ");
       }
+      async function savePositionEdit(form) {
+        const trade = trades.find(t => t.id === form.dataset.positionRecordEdit);
+        if (!trade || !changesPosition(trade.psychology?.decisionCheck?.action) || form.dataset.saving) return;
+        const size = form.elements.size.value.trim();
+        if (form.elements.size.required && !size) {
+          form.elements.size.focus();
+          return;
+        }
+        const parentId = form.elements.parentTradeId?.value;
+        const parent = parentId && trades.find(t => t.id === parentId);
+        if (parentId && !parent) return;
+        const next = structuredClone(trade);
+        const check = next.psychology.decisionCheck;
+        check.thought = form.elements.reason.value.trim();
+        check[positionRecordDetails(trade).state === "executed" ? "actualSize" : "changeSize"] = size;
+        if (parent) {
+          check.parentTradeId = parent.id;
+          next.asset = parent.asset;
+        }
+        next.updatedAt = stamp();
+        const card = form.closest(".position-record");
+        const selector = `.position-record[data-id="${CSS.escape(trade.id)}"]`;
+        form.dataset.saving = "true";
+        try {
+          await saveQuickTrade(next, trade, {}, parent ? render : () => {
+            const missingParent = !trades.some(t => t.id === parentTradeId(next));
+            for (const match of $$(selector)) {
+              const anchor = match.parentElement;
+              const owner = match.closest(".archived-review");
+              match.outerHTML = positionRecordMarkup(next, esc, missingParent, owner && owner.dataset.id !== archivedEditingId);
+              if (match === card) $(`${selector} [data-action="edit-position-record"]`, anchor)?.focus({preventScroll: true});
+            }
+          });
+        } finally {
+          delete form.dataset.saving;
+        }
+      }
       function openBackfill(trade) {
+        if (changesPosition(trade?.psychology.decisionCheck?.action)) return;
         if (trade?.psychology.processReview?.archivedAt && trade.id !== archivedEditingId) return;
         const account = cloudUser?.id;
         backfillEditor.value.open(trade, async fields => {
@@ -660,10 +701,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
           if (trade && !current) return "找不到这条补录记录。";
           if (!fields.date || fields.date > today()) return "请选择今天或更早的日期。";
           const existingAction = current?.psychology.decisionCheck?.action;
-          if (changesPosition(existingAction)) {
-            fields.action = existingAction;
-            fields.asset = current.asset;
-          } else if (!Object.hasOwn(newBackfillActions, fields.action) &&
+          if (!Object.hasOwn(newBackfillActions, fields.action) &&
             !(fields.action === existingAction && Object.hasOwn(legacyExitActions, existingAction))) {
             return "请选择补录操作。";
           }
@@ -682,7 +720,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
           const at = stamp();
           const archivedReview = next.psychology.processReview;
           if (canRecordExit(trade)) {
-            archivedReview.exitMethod = Object.hasOwn(exitMethods, fields.exitMethod) ? fields.exitMethod : "";
+            next.psychology.exitReview = updateExitReview(trade.psychology.exitReview, fields);
             archivedReview.actualPnl = optionalNumber(fields.actualPnl);
           }
           archivedReview.archivedAt ||= at;
@@ -722,7 +760,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       }
       async function saveDecisionReview(fields, previous, isBackfill = false) {
         const {outcome, lesson, date, asset, action, biasTags} = fields;
-        if (!Object.hasOwn(outcomes, outcome)) return false;
+        if (!Object.hasOwn(outcomes, outcome) || changesPosition(previous?.psychology.decisionCheck?.action)) return false;
         const review = previous?.psychology.processReview;
         if (review?.archivedAt && previous.id !== archivedEditingId) return false;
         const at = stamp();
@@ -734,11 +772,9 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
           next.psychology.stage = "after";
           next.psychology.recordedAt ||= at;
           next.psychology.opportunitySkipped = outcome === "noTrade";
-          if (!changesPosition(action)) {
-            next.direction = Object.hasOwn(tradeDirections, fields.direction) ? fields.direction : "";
-            const leverage = optionalNumber(fields.leverage);
-            next.psychology.decisionCheck = {...next.psychology.decisionCheck, action, leverage: leverage >= 1 ? leverage : undefined};
-          }
+          next.direction = Object.hasOwn(tradeDirections, fields.direction) ? fields.direction : "";
+          const leverage = optionalNumber(fields.leverage);
+          next.psychology.decisionCheck = {...next.psychology.decisionCheck, action, leverage: leverage >= 1 ? leverage : undefined};
         }
         next.psychology.processReview = {
           ...review,
@@ -847,7 +883,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
         return action.type === "entry" && action.note === "已确认实际进场；当时心理记录保留。" && action.pnl == null && !action.price && !action.size && action.unrealizedPnl == null ? action : null;
       }
       function needsReview(t) {
-        if (t.psychology?.decisionCheck) return !t.psychology.processReview?.outcome;
+        if (t.psychology?.decisionCheck) return !changesPosition(t.psychology.decisionCheck.action) && !t.psychology.processReview?.outcome;
         if (t.psychology?.positionHistory) return false;
         const opportunity = decisionCards.opportunityResult(t);
         if (t.psychology?.orderExecution) return false;
@@ -904,9 +940,10 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
         currencySelect.innerHTML = '<option value="all">全部 · 分币种显示</option>' + currencies.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
         currencySelect.value = currencies.includes(selected) ? selected : "all";
         const from = journalDates.from, to = journalDates.to;
+        const relations = groupPositionReviews(trades);
         $("#review-reconciliation").innerHTML = from && to && from > to
           ? '<p class="notice">起始日期不能晚于结束日期。请调整筛选。</p>'
-          : reviewReconciliationMarkup(decisions, from, to, esc, archivedEditingId);
+          : reviewReconciliationMarkup(decisions, from, to, esc, archivedEditingId, t => positionReviewMarkup(t, relations));
         $("#decision-process-summary").innerHTML = processSummaryMarkup(decisions, from, to);
         if (from && to && from > to) {
           $("#analysis-scope").textContent = "起始日期不能晚于结束日期。请调整筛选。";
@@ -950,17 +987,17 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       }
       function renderHistory() {
         const query = $("#search").value.trim().toLowerCase();
-        const decisions = trades.filter(t => !isExecutionRecord(t) && !t.psychology?.processReview?.archivedAt);
+        const decisions = trades.filter(t => !isExecutionRecord(t) &&
+          (!t.psychology?.processReview?.archivedAt || changesPosition(t.psychology?.decisionCheck?.action)));
         const relations = groupPositionReviews(trades);
         const pendingOnly = $("#review-filter").checked;
-        const matchesReview = t => !t.psychology?.processReview?.archivedAt &&
-          (!pendingOnly || needsReview(t)) &&
-          (!query || JSON.stringify(t).toLowerCase().includes(query));
-        const records = [...decisions.filter(t => !relations.parents.has(parentTradeId(t)) || relations.parents.get(parentTradeId(t))?.psychology?.processReview?.archivedAt),
+        const matchesSearch = t => !query || JSON.stringify(t).toLowerCase().includes(query);
+        const records = [...decisions.filter(t => !relations.parents.has(parentTradeId(t))),
           ...trades.filter(t => isExecutionRecord(t) && relations.reviewsByParent.has(t.id))]
-          .filter(t => (!isExecutionRecord(t) && matchesReview(t)) || relations.reviewsByParent.get(t.id)?.some(matchesReview));
-        $("#history-count").textContent = decisions.length;
-        renderTradeList($("#trade-list"), records, "newest", relations, matchesReview);
+          .filter(t => pendingOnly ? needsReview(t) && matchesSearch(t) :
+            (!isExecutionRecord(t) && matchesSearch(t)) || relations.reviewsByParent.get(t.id)?.some(matchesSearch));
+        $("#history-count").textContent = decisions.filter(t => !changesPosition(t.psychology?.decisionCheck?.action)).length;
+        renderTradeList($("#trade-list"), records, "newest", relations, matchesSearch);
       }
       function render() {
         quickRecord.refreshAssets();
@@ -971,11 +1008,14 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       }
       function positionReviewMarkup(trade, relations, includeReview) {
         const reviews = [...(relations.reviewsByParent.get(trade.id) || [])]
-          .filter(review => !review.psychology?.processReview?.archivedAt && (!includeReview || includeReview(review)))
+          .filter(review => !includeReview || includeReview(review))
           .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.createdAt || '').localeCompare(b.createdAt || ''));
-        if (!reviews.length) return "";
+        const locked = Boolean(trade.psychology?.processReview?.archivedAt) && trade.id !== archivedEditingId;
+        const button = !locked && canAttachPositionReview(trade)
+          ? '<button type="button" class="quiet" data-action="record-position">记录加减仓</button>' : "";
+        if (!reviews.length && !button) return "";
         return `<section class="position-reviews" aria-label="加减仓记录">
-          <details open><summary>加减仓记录（${reviews.length}）</summary>${reviews.map(review => decisionReviewMarkup(review, esc)).join("")}</details>
+          ${button}${reviews.length ? `<details open><summary>加减仓记录（${reviews.length}）</summary>${reviews.map(review => positionRecordMarkup(review, esc, false, locked)).join("")}</details>` : ""}
         </section>`;
       }
       function renderTradeList(list, records, sortOrder, relations, includeReview) {
@@ -1519,7 +1559,6 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
           savedTrades[0].status = card.actual === "skip" ? "skipped" : "planned";
           savedTrades[0].psychology.opportunitySkipped = savedTrades[0].status === "skipped";
         }
-        if (!(await confirmSave(e.target))) return;
         try {
           await runCloudWrite(async () => {
             for (const saved of savedTrades) {
@@ -1536,8 +1575,8 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
           $("#form-status").textContent = error.message;
         }
       });
-      async function cancelTradeEdit() {
-        if (!writingCloud && await confirmCancel()) resetForm();
+      function cancelTradeEdit() {
+        if (!writingCloud) resetForm();
       }
       $("#reset-trade-form").addEventListener("click", cancelTradeEdit);
       $("#cancel-edit").addEventListener("click", cancelTradeEdit);
@@ -1593,10 +1632,16 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
         if (!card) return;
         const t = trades.find((x) => x.id === card.dataset.id);
         if (!t) return;
-        if (btn.dataset.action === "archive-review" && !t.psychology?.processReview?.archivedAt) {
+        if (btn.dataset.action === "archive-review" && !changesPosition(t.psychology?.decisionCheck?.action) && !t.psychology?.processReview?.archivedAt) {
           if (!btn.previousElementSibling?.matches(".process-review-editor[open], .process-review-editor[data-unsaved]")) openArchive(t);
         }
-        if (btn.dataset.action === "edit-archived-exit" && t.id === archivedEditingId) openArchive(t);
+        if (btn.dataset.action === "edit-archived-exit" && t.id === archivedEditingId) {
+          if (card.querySelector(".process-review-editor[data-unsaved]")) {
+            quickRecord.notifySaved("请先保存复盘修改，再更正退出结果。");
+            return;
+          }
+          openArchive(t);
+        }
         if (btn.dataset.action === "edit-archived-review" && t.psychology?.processReview?.archivedAt) {
           if (!(await confirmSave(null, "这条复盘已归档。确认进入更正？"))) return;
           archivedEditingId = t.id;
@@ -1604,7 +1649,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
           requestAnimationFrame(() => $(`#review-reconciliation [data-id="${CSS.escape(t.id)}"]`)?.scrollIntoView({behavior: "smooth", block: "start"}));
         }
         if (btn.dataset.action === "cancel-archived-edit" && t.id === archivedEditingId) {
-          if (!(await confirmCancel())) return;
+          if (card.querySelector(".process-review-editor[data-unsaved]") && !(await confirmCancel())) return;
           archivedEditingId = null;
           renderAnalysis();
         }
@@ -1618,6 +1663,30 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
         if (btn.dataset.action === "edit-decision-check") {
           setTab("new-view");
           decisionCheck.openEdit(t);
+        }
+        if (btn.dataset.action === "record-position" && canAttachPositionReview(t)) {
+          setTab("new-view");
+          decisionCheck.openPosition(t.id);
+        }
+        if (btn.dataset.action === "record-position-plan" && changesPosition(t.psychology?.decisionCheck?.action)) {
+          setTab("new-view");
+          decisionCheck.openPosition(parentTradeId(t), t.psychology.decisionCheck);
+        }
+        if (btn.dataset.action === "edit-position-record" && changesPosition(t.psychology?.decisionCheck?.action)) {
+          if ($("[data-position-record-edit]", card)) return;
+          const missingParent = !trades.some(trade => trade.id === parentTradeId(t));
+          const options = missingParent ? listParentTrades(trades, t.id)
+            .map(trade => `<option value="${esc(trade.id)}">${esc(tradeLabel(trade))}</option>`).join("") : "";
+          card.insertAdjacentHTML("beforeend", positionRecordEditorMarkup(t, esc, options));
+          $(".position-record-actions", card).classList.add("hidden");
+          $("[data-position-record-edit] [name=size]", card).focus({preventScroll: true});
+        }
+        if (btn.dataset.action === "cancel-position-edit") {
+          const editor = btn.closest("[data-position-record-edit]");
+          if (!editor || editor.dataset.saving) return;
+          editor.remove();
+          $(".position-record-actions", card).classList.remove("hidden");
+          $("[data-action=edit-position-record]", card).focus({preventScroll: true});
         }
         if (btn.dataset.action === "edit-decision-backfill") openBackfill(t);
         if (btn.dataset.action === "edit-exit-adjustments") openAdjustments(t);
@@ -1644,10 +1713,11 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
           const row = btn.closest(".event");
           if (action && row) row.innerHTML = editEventMarkup(action);
         }
-        if (btn.dataset.action === "cancel-event-edit" && await confirmCancel()) render();
+        if (btn.dataset.action === "cancel-event-edit") render();
         if (btn.dataset.action === "delete") {
           if (t.psychology?.processReview?.archivedAt && t.id !== archivedEditingId) return;
-          if (!(await confirmTradeDeletion(btn, `删除 ${t.asset} 的整笔记录及其操作流水？此操作无法撤销。`)) ||
+          const what = changesPosition(t.psychology?.decisionCheck?.action) ? "这条加减仓记录" : `${t.asset} 的整笔记录及其操作流水`;
+          if (!(await confirmTradeDeletion(btn, `删除${what}？此操作无法撤销。`)) ||
             !trades.some(trade => trade.id === t.id)) return;
           try {
             await runCloudWrite(async () => {
@@ -1696,7 +1766,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
         const next = structuredClone(trade);
         next.status = statusSelect.value;
         statusSelect.value = trade.status;
-        if (!(await confirmSave(null, next.status === "cancelled" ? "确认将这笔交易标记为已取消？" : "确认修改并保存这笔交易的状态？"))) return;
+        if (next.status === "cancelled" && !(await confirmSave(null, "确认将这笔交易标记为已取消？"))) return;
         next.psychology ||= {};
         next.psychology.opportunitySkipped = next.status === "skipped";
         if (next.status !== "closed") invalidateReview(next, "status");
@@ -1704,10 +1774,14 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
         await saveQuickTrade(next, trade, {});
       });
       document.addEventListener("submit", async (e) => {
-        const form = e.target.closest("[data-process-review], [data-review-form], [data-event-edit], [data-action-form]");
+        const form = e.target.closest("[data-position-record-edit], [data-process-review], [data-review-form], [data-event-edit], [data-action-form]");
         if (!form) return;
         e.preventDefault();
         if (!form.reportValidity() || form.dataset.saving) return;
+        if (form.hasAttribute("data-position-record-edit")) {
+          await savePositionEdit(form);
+          return;
+        }
         const t = trades.find(trade => trade.id === (form.dataset.processReview || form.dataset.reviewForm ||
           form.dataset.actionForm || form.closest("[data-id]")?.dataset.id));
         if (!t) return;
@@ -1763,8 +1837,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
         }
         form.dataset.saving = "true";
         try {
-          const message = fd.get("type") === "cancel" ? "确认保存这次取消计划的记录？" : undefined;
-          if (!(await confirmSave(form, message))) return;
+          if (fd.get("type") === "cancel" && !(await confirmSave(form, "确认取消这笔交易计划？"))) return;
           if (form.hasAttribute("data-process-review")) {
             await saveDecisionReview({...Object.fromEntries(fd), biasTags: fd.getAll("biasTags")}, t);
           } else {
@@ -1933,7 +2006,9 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
         }
         const button = event.currentTarget;
         if (button.disabled) return;
+        const status = $("#clear-journal-status");
         button.disabled = true;
+        status.textContent = "";
         const account = cloudUser?.id;
         try {
           if (!(await confirmClearJournal(() => cloudReady && cloudUser?.id === account))) return;
@@ -1945,13 +2020,15 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
             }
             editingId = null;
             await cloudLoad();
-            cloudMessage("云端交易日志、复盘和操作流水已清空。");
+            status.textContent = "云端交易日志、复盘和操作流水已清空。";
+            cloudMessage(status.textContent);
           });
         } catch (error) {
           if (!writingCloud && cloudReady) {
             try { await cloudLoad(); } catch {}
           }
-          cloudMessage("清空未完成：" + error.message);
+          status.textContent = "清空未完成：" + error.message;
+          cloudMessage(status.textContent);
         } finally {
           button.disabled = false;
         }

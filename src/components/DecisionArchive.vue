@@ -21,8 +21,20 @@
               v-for="(label, value) in exitMethods"
               :key="value"
               :value="value"
-            >{{ label }}</option>
+            >
+              {{ label }}
+            </option>
           </select>
+          <small>预设单有调整时，以最后实际执行的订单为准。</small>
+          <small v-if="previousMethod">历史退出记录 · {{ previousMethod }}</small>
+        </label>
+        <label class="field">
+          <span>退出备注（选填）</span>
+          <input
+            v-model="note"
+            maxlength="400"
+            placeholder="例如一半止盈单成交，剩余手动平仓"
+          >
         </label>
         <label class="field">
           <span>最终实际净盈亏（刀，选填）</span>
@@ -63,8 +75,8 @@
 <script setup>
 import { ref } from 'vue';
 import { confirmCancel } from '../composables/journalDialogs';
-import { legacyExitActions } from '../composables/decisionCheck';
-import { canRecordExit, exitMethods } from '../composables/reconciliationReturns.mjs';
+import { exitMethods, legacyExitMethod } from '../composables/exitReview.mjs';
+import { canRecordExit } from '../composables/reconciliationReturns.mjs';
 
 const visible = ref(false);
 const editing = ref(false);
@@ -72,19 +84,23 @@ const saving = ref(false);
 const asset = ref('');
 const showExit = ref(false);
 const method = ref('');
+const note = ref('');
+const previousMethod = ref('');
 const actualPnl = ref('');
 const error = ref('');
 let initialMethod;
+let initialNote;
 let initialPnl;
 let save;
 
 function open(trade, onSave) {
-  const { decisionCheck, processReview } = trade.psychology;
-  const legacyMethod = Object.hasOwn(legacyExitActions, decisionCheck.action) ? decisionCheck.action : '';
+  const { exitReview, processReview } = trade.psychology;
   asset.value = trade.asset;
   showExit.value = canRecordExit(trade);
   editing.value = Boolean(processReview.archivedAt);
-  method.value = initialMethod = processReview.exitMethod ?? legacyMethod;
+  method.value = initialMethod = exitReview?.method || '';
+  note.value = initialNote = exitReview?.note || '';
+  previousMethod.value = legacyExitMethod(trade);
   actualPnl.value = initialPnl = processReview.actualPnl ?? '';
   error.value = '';
   save = onSave;
@@ -92,7 +108,8 @@ function open(trade, onSave) {
 }
 
 async function cancel(done) {
-  if (saving.value || ((method.value !== initialMethod || actualPnl.value !== initialPnl) && !(await confirmCancel()))) return;
+  const changed = method.value !== initialMethod || note.value !== initialNote || actualPnl.value !== initialPnl;
+  if (saving.value || (changed && !(await confirmCancel()))) return;
   if (typeof done === 'function') done();
   else visible.value = false;
 }
@@ -101,7 +118,7 @@ async function submit() {
   if (!visible.value || saving.value) return;
   saving.value = true;
   try {
-    error.value = await save(showExit.value ? { exitMethod: method.value, actualPnl: actualPnl.value } : {});
+    error.value = await save(showExit.value ? { method: method.value, note: note.value, actualPnl: actualPnl.value } : {});
     if (!error.value) visible.value = false;
   } finally {
     saving.value = false;

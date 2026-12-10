@@ -1,8 +1,8 @@
 import { canRecordExit, exitMethods, hasExecuted, readExpectedPnl, summarizeReconciliationReturns, tradeDirections } from './reconciliationReturns.mjs';
-import { confirmCancel, confirmSave } from './journalDialogs';
 import { biasFieldsMarkup, biasTagsMarkup } from './reviewBiases';
 import { exitAdjustmentsMarkup } from './exitAdjustments';
-import { changesPosition, listParentTrades, parentTradeId, positionChangeActions } from './positionReviews.mjs';
+import { exitMethods as exitReviewMethods, legacyExitMethod, legacyExitText } from './exitReview.mjs';
+import { changesPosition, listParentTrades, parentTradeId, positionChangeActions, positionRecordDetails } from './positionReviews.mjs';
 
 const moods = {
   unsure: '拿不准', excited: '很兴奋，想马上开', fomo: '怕错过反弹',
@@ -15,7 +15,6 @@ const actions = { entry: '开仓', reentry: '重新开仓', ...positionChangeAct
 const exitActions = { stop: '改止损', takeProfit: '改止盈' };
 export const newBackfillActions = {entry: actions.entry, reentry: actions.reentry, ...exitActions, other: '其他'};
 export const legacyExitActions = {stopExit: exitMethods.stopExit, profitExit: exitMethods.profitExit, exit: exitMethods.exit};
-export const backfillActions = {...newBackfillActions, ...legacyExitActions, ...positionChangeActions};
 export const pnlDirections = { win: '盈利', loss: '亏损', flat: '基本持平' };
 const signedFormat = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 8, signDisplay: 'exceptZero'});
 const entryFields = {
@@ -37,8 +36,8 @@ const adjustmentFields = {
 
 function planFields(action) {
   if (action === 'entry' || action === 'reentry') return entryFields;
-  if (action === 'add' || action === 'stop') return adjustmentFields;
-  if (action === 'takeProfit' || action === 'reduce') {
+  if (action === 'stop') return adjustmentFields;
+  if (action === 'takeProfit') {
     const {original, proposed, evidence} = adjustmentFields;
     return {original, proposed, evidence};
   }
@@ -52,8 +51,7 @@ function planFieldMarkup(fields) {
 
 export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today, stamp, save}) {
   host.innerHTML = `<form data-decision-check>
-    <label class="field"><span>标的</span><input name="asset" required maxlength="80" placeholder="例如 BTC 或 SNDK"></label>
-    <fieldset class="quick-choice stage-choice"><legend>我想做什么？</legend><div class="quick-options">
+    <fieldset class="quick-choice stage-choice"><legend>要记录什么？</legend><div class="quick-options">
       ${Object.entries(actions).map(([key, label]) => `<label><input type="radio" name="action" value="${key}" required> ${label}</label>`).join('')}
     </div></fieldset>
     <div data-entry-instrument class="holding-fields" hidden>
@@ -62,13 +60,18 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
     </div>
     <div data-position-parent hidden>
       <label class="field"><span>对应的原交易</span><select name="parentTradeId"></select></label>
-      <label class="field"><span>计划调整数量 / 比例（选填）</span><input name="changeSize" maxlength="80" placeholder="例如减当前仓位的 50%"></label>
+      <label class="field"><span data-position-size-label>实际数量 / 比例</span><input name="changeSize" maxlength="80" placeholder="例如 150 USDT 或 25%"></label>
+      <label class="field"><span>原因（选填）</span><textarea name="positionReason" rows="1" maxlength="500"></textarea></label>
+      <label class="check" data-position-plan><input type="checkbox" name="planOnly"> 只记计划，尚未执行</label>
     </div>
+    <div data-decision-context>
+    <label class="field"><span>标的</span><input name="asset" required maxlength="80" placeholder="例如 BTC 或 SNDK"></label>
     <label class="field"><span>我为什么突然想行动？</span><textarea name="thought" required rows="2" maxlength="500" placeholder="写下心里的原话。例如，刚止损，看到价格拉起来，怕再错过反弹。"></textarea></label>
     <label class="field"><span>我现在对行情的判断是什么？依据是什么？</span><textarea name="judgment" required rows="2" maxlength="500" placeholder="写下判断和新出现的证据。还没看到新信号，也可以直接写下来。"></textarea></label>
     <p class="holding-guidance">假设上一笔盈亏为零，我还会现在做同一个动作吗？</p>
+    </div>
     <div class="quick-options">
-      <button type="submit" class="primary">保存当下</button>
+      <button type="submit" class="primary" name="saveDecision">保存当下</button>
       <button type="button" class="quiet" data-decision-new hidden>新记一条</button>
     </div>
     <details class="decision-plan" hidden><summary></summary>
@@ -78,9 +81,13 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
     </details>
     <p role="status" data-saved></p></form>`;
   const form = host.querySelector('form');
-  const {asset, action, direction, leverage, thought, judgment, savePlan, parentTradeId: parentField, changeSize} = form.elements;
+  const {asset, action, direction, leverage, thought, judgment, savePlan, saveDecision, parentTradeId: parentField, changeSize, positionReason, planOnly} = form.elements;
   const instrument = form.querySelector('[data-entry-instrument]');
   const parentArea = form.querySelector('[data-position-parent]');
+  const context = form.querySelector('[data-decision-context]');
+  const planOnlyField = form.querySelector('[data-position-plan]');
+  const sizeLabel = form.querySelector('[data-position-size-label]');
+  const actionInputs = [...action];
   const details = form.querySelector('details');
   const fields = details.querySelector('.holding-fields');
   const useJudgment = form.querySelector('[data-use-judgment]');
@@ -88,12 +95,12 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
   const feedback = form.querySelector('[data-saved]');
   let recordId = null;
   let renderedAction = '';
+  let editingPosition = null;
 
   function refreshParents(selected = parentField.value) {
     const hasParent = changesPosition(action.value);
     parentArea.hidden = !hasParent;
     parentField.required = hasParent;
-    asset.readOnly = hasParent;
     if (!hasParent) {
       parentField.replaceChildren();
       return;
@@ -102,8 +109,17 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
     parentField.innerHTML = `<option value="">${parents.length ? '请选择这次操作对应的原交易' : '先记录开仓决策或导入 OKX 仓位'}</option>` +
       parents.map(t => `<option value="${esc(t.id)}">${esc(tradeLabel(t))}</option>`).join('');
     parentField.value = parents.some(t => t.id === selected) ? selected : '';
-    const parent = parents.find(t => t.id === parentField.value);
-    if (parent) asset.value = parent.asset;
+  }
+
+  function updatePositionFields() {
+    const position = changesPosition(action.value);
+    const planned = planOnly.checked;
+    context.hidden = position;
+    for (const field of [asset, thought, judgment]) field.disabled = position;
+    planOnlyField.hidden = Boolean(editingPosition);
+    changeSize.required = position && !planned && (!editingPosition || Boolean(editingPosition.size));
+    sizeLabel.textContent = planned ? '计划数量 / 比例（选填）' : '实际数量 / 比例' + (changeSize.required ? '' : '（选填）');
+    saveDecision.textContent = !position ? '保存当下' : planned ? '保存计划' : action.value === 'add' ? '保存加仓' : '保存减仓';
   }
 
   function updatePlan(plan = {}) {
@@ -112,7 +128,8 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
     instrument.hidden = !isEntry;
     direction.disabled = leverage.disabled = !isEntry;
     const selectedFields = planFields(renderedAction);
-    details.hidden = !renderedAction;
+    details.hidden = !renderedAction || changesPosition(renderedAction);
+    savePlan.disabled = details.hidden;
     details.querySelector('summary').textContent = isEntry ? '准备开仓？核对正反理由与风险' : '准备调整？核对原计划与新证据';
     savePlan.textContent = isEntry ? '保存开仓计划' : '保存调整计划';
     useJudgment.hidden = !isEntry;
@@ -120,26 +137,34 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
     for (const name of Object.keys(selectedFields)) form.elements[name].value = plan[name] || '';
   }
 
-  function loadRecord(trade) {
+  function loadRecord(trade, startingAction = '', parentId = '', plan = null) {
     const check = trade?.psychology.decisionCheck;
     recordId = trade?.id || null;
+    editingPosition = changesPosition(check?.action) ? positionRecordDetails(trade) : null;
     form.reset();
     asset.value = trade?.asset || '';
-    action.value = check?.action || '';
+    action.value = check?.action || startingAction;
     direction.value = trade?.direction || '';
     leverage.value = check?.leverage ?? '';
+    for (const input of actionInputs) input.disabled = Boolean(trade) &&
+      (editingPosition ? input.value !== check.action : changesPosition(input.value));
     thought.value = check?.thought || '';
     judgment.value = check?.judgment || '';
-    changeSize.value = check?.changeSize || '';
+    changeSize.value = editingPosition?.size ?? plan?.changeSize ?? '';
+    positionReason.value = check?.thought ?? plan?.thought ?? '';
+    planOnly.checked = Boolean(editingPosition && editingPosition.state !== 'executed');
     updatePlan(check?.plan);
-    refreshParents(check?.parentTradeId || '');
+    refreshParents(check?.parentTradeId || parentId);
+    updatePositionFields();
     details.open = Boolean(check?.plan);
     newRecord.hidden = !trade;
     feedback.textContent = '';
-    asset.focus();
+    (changesPosition(action.value) ? (parentField.value ? changeSize : parentField) : asset).focus();
   }
 
-  newRecord.addEventListener('click', async () => { if (await confirmCancel()) loadRecord(); });
+  newRecord.addEventListener('click', () => {
+    if (!form.dataset.saving) loadRecord();
+  });
   useJudgment.addEventListener('click', () => {
     const first = form.elements.support1;
     if (!first.value.trim()) first.value = judgment.value.trim();
@@ -149,13 +174,49 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
     if (event.target.name === 'action' && action.value !== renderedAction) {
       updatePlan();
       refreshParents();
+      updatePositionFields();
     }
-    if (event.target === parentField) refreshParents();
+    if (event.target === planOnly) updatePositionFields();
   });
   form.addEventListener('input', () => { feedback.textContent = ''; });
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (form.dataset.saving) return;
+    const previous = recordId && getTrades().find(t => t.id === recordId);
+    if (recordId && !previous) {
+      feedback.textContent = '原记录已找不到。你可以点「新记一条」。';
+      return;
+    }
+    if (changesPosition(action.value)) {
+      const parent = listParentTrades(getTrades(), recordId).find(t => t.id === parentField.value);
+      if (!parent) {
+        feedback.textContent = '请选择对应的原交易。';
+        return;
+      }
+      const size = changeSize.value.trim();
+      if (changeSize.required && !size) {
+        feedback.textContent = '请填写实际数量或比例。';
+        changeSize.focus();
+        return;
+      }
+      const at = stamp();
+      const check = {...previous?.psychology.decisionCheck, action: action.value, parentTradeId: parent.id, thought: positionReason.value.trim()};
+      check.leverage = parent.psychology?.decisionCheck?.leverage;
+      if (planOnly.checked) check.changeSize = size;
+      else {
+        check.actualSize = size;
+        if (!previous) check.executedAt = at;
+      }
+      const trade = {
+        ...(previous || {id: id(), date: today(), status: 'planned', createdAt: at, actions: [], maxRisk: null}),
+        asset: parent.asset, direction: parent.direction || '', updatedAt: at,
+        psychology: {...previous?.psychology, recordedAt: previous?.psychology.recordedAt || at, decisionCheck: check},
+      };
+      if (!(await saveRecord(trade, previous))) return;
+      loadRecord(trade);
+      feedback.textContent = planOnly.checked ? '调整计划已保存。' : (check.action === 'add' ? '加仓已记录。' : '减仓已记录。');
+      return;
+    }
     const required = [[asset, '标的'], [thought, '行动的触发点'], [judgment, '对行情的判断和依据']];
     const confirmingPlan = event.submitter === savePlan;
     const selectedFields = Object.entries(planFields(action.value));
@@ -172,28 +233,17 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
       return;
     }
 
-    const previous = recordId && getTrades().find(t => t.id === recordId);
-    if (recordId && !previous) {
-      feedback.textContent = '原记录已找不到。你可以点「新记一条」。';
-      return;
-    }
     if (previous?.psychology.processReview?.archivedAt) {
       feedback.textContent = '这条复盘已归档，可以从「决策对账」的更多操作更正。';
       return;
     }
     const oldCheck = previous?.psychology.decisionCheck;
-    const parent = changesPosition(action.value) ? listParentTrades(getTrades(), recordId).find(t => t.id === parentField.value) : null;
-    if (changesPosition(action.value) && !parent) {
-      feedback.textContent = '请选择对应的原交易。';
-      return;
-    }
-    const symbol = parent?.asset || asset.value.trim();
+    const symbol = asset.value.trim();
     const check = {action: action.value, thought: thought.value.trim(), judgment: judgment.value.trim()};
-    if (parent) Object.assign(check, {parentTradeId: parent.id, changeSize: changeSize.value.trim(), leverage: parent.psychology?.decisionCheck?.leverage});
-    else if (leverage.value !== '') check.leverage = leverage.valueAsNumber;
-    const tradeDirection = parent ? parent.direction || '' : direction.value;
+    if (!leverage.disabled && leverage.value !== '') check.leverage = leverage.valueAsNumber;
+    const tradeDirection = direction.disabled ? '' : direction.value;
     const subjectChanged = previous && (previous.asset !== symbol || oldCheck.action !== check.action);
-    if (subjectChanged && previous.psychology.processReview?.outcome && !(parent && oldCheck.action === check.action)) {
+    if (subjectChanged && previous.psychology.processReview?.outcome) {
       feedback.textContent = '这条自检已有复盘。要记录其他标的或动作，请点「新记一条」。';
       return;
     }
@@ -211,22 +261,29 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
       psychology: {...previous?.psychology, stage: 'before', recordedAt: previous?.psychology.recordedAt || at,
         decisionBasis: 'unknown', decisionCheck: check},
     };
-    form.dataset.saving = 'true';
-    try {
-      if (!(await confirmSave(form))) return;
-      if (!(await save(trade, previous || null, {}))) { feedback.textContent = '保存失败，请重试。'; return; }
-    } finally {
-      delete form.dataset.saving;
-    }
+    if (!(await saveRecord(trade, previous))) return;
     recordId = trade.id;
+    for (const input of actionInputs) input.disabled = changesPosition(input.value);
     newRecord.hidden = false;
     feedback.textContent = `${symbol} · ${confirmingPlan ? '计划已保存' : '当时的想法已保存'}，可以在「决策复盘」回看。`;
   });
-  return {openEdit: loadRecord, reset: () => loadRecord(), refreshParents};
+
+  async function saveRecord(trade, previous) {
+    form.dataset.saving = 'true';
+    try {
+      const saved = await save(trade, previous || null, {});
+      if (!saved) feedback.textContent = '保存失败，请重试。';
+      return saved;
+    } finally {
+      delete form.dataset.saving;
+    }
+  }
+
+  return {openEdit: loadRecord, openPosition: (parentId, plan) => loadRecord(null, plan?.action || 'add', parentId, plan), reset: () => loadRecord(), refreshParents};
 }
 
 export function processSummaryMarkup(trades, from, to) {
-  const notes = trades.filter(t => t.psychology?.decisionCheck && t.psychology.stage !== 'after' &&
+  const notes = trades.filter(t => t.psychology?.decisionCheck && !changesPosition(t.psychology.decisionCheck.action) && t.psychology.stage !== 'after' &&
     (!from || t.date >= from) && (!to || t.date <= to));
   if (!notes.length) return '<p class="privacy">所选日期范围内还没有看单自检。</p>';
   const rows = Object.entries({...actions, ...exitActions, ...moods}).map(([key, label]) => {
@@ -293,8 +350,8 @@ function expectedPnlMarkup(check, review, esc) {
   return rows ? `<dl class="expected-pnl-summary">${rows}</dl>` : '';
 }
 
-export function reviewReconciliationMarkup(trades, from, to, esc, editingId = '') {
-  const notes = trades.filter(t => t.psychology?.decisionCheck && (!from || t.date >= from) && (!to || t.date <= to));
+export function reviewReconciliationMarkup(trades, from, to, esc, editingId = '', positionRecords = () => '') {
+  const notes = trades.filter(t => t.psychology?.decisionCheck && !changesPosition(t.psychology.decisionCheck.action) && (!from || t.date >= from) && (!to || t.date <= to));
   const reviewed = notes.filter(t => t.psychology.processReview?.outcome);
   const followed = reviewed.filter(t => t.psychology.processReview.outcome === 'followed');
   const deviated = reviewed.filter(t => t.psychology.processReview.outcome === 'deviated');
@@ -313,7 +370,7 @@ export function reviewReconciliationMarkup(trades, from, to, esc, editingId = ''
   const archived = notes.filter(t => t.psychology.processReview?.archivedAt).sort((a, b) =>
     (b.psychology.processReview.archivedAt || '').localeCompare(a.psychology.processReview.archivedAt || '') ||
     (b.date || '').localeCompare(a.date || ''));
-  const archivedCards = archived.map(t => decisionReviewMarkup(t, esc, '', false, t.id === editingId)).join('');
+  const archivedCards = archived.map(t => decisionReviewMarkup(t, esc, positionRecords(t), false, t.id === editingId)).join('');
   return `<div class="analysis-metrics">
     <div class="metric"><div class="metric-label">已复盘</div><div class="metric-value">${reviewed.length}</div><div class="metric-sub">待复盘 ${notes.length - reviewed.length} 次</div></div>
     <div class="metric"><div class="metric-label">按计划执行率</div><div class="metric-value">${comparable ? Math.round(followed.length / comparable * 100) + '%' : '—'}</div><div class="metric-sub">按计划 ${followed.length} / 有计划可对照 ${comparable}</div></div>
@@ -334,27 +391,64 @@ function reviewFieldsMarkup(review, esc) {
     ${biasFieldsMarkup(review.biasTags)}`;
 }
 
+export function positionRecordMarkup(trade, esc, missingParent = false, readOnly = false) {
+  const {decisionCheck: check, processReview: review, recordedAt} = trade.psychology;
+  const {state, size} = positionRecordDetails(trade);
+  const timestamp = new Date(check.executedAt || recordedAt || trade.createdAt);
+  const date = Number.isFinite(timestamp.getTime()) ? timestamp.toLocaleString('zh-CN', {hour12: false}) : trade.date;
+  const status = {planned: '计划', skipped: '未执行', executed: '已执行'}[state];
+  return `<article class="panel position-record" data-id="${esc(trade.id)}">
+    <div class="position-record-head"><strong>${esc(trade.asset)} · ${esc(positionChangeActions[check.action])}</strong><span class="tag">${status}</span>
+    ${size ? `<span>${esc(size)}</span>` : ''}<time>${esc(date)}</time></div>
+    ${check.thought ? `<p>${esc(check.thought)}</p>` : ''}
+    ${check.judgment || review?.lesson ? `<details><summary>查看旧备注</summary>${check.judgment ? `<p>${esc(check.judgment)}</p>` : ''}${review?.lesson ? `<p>${esc(review.lesson)}</p>` : ''}</details>` : ''}
+    ${missingParent ? '<p class="privacy">原交易未关联，可在编辑时选择。</p>' : ''}
+    ${readOnly ? '' : `<div class="position-record-actions">
+      ${state === 'planned' && !missingParent ? '<button type="button" class="quiet" data-action="record-position-plan">记录实际执行</button>' : ''}
+      <button type="button" class="quiet" data-action="edit-position-record">${review?.archivedAt ? '特殊修改' : '编辑记录'}</button>
+      ${review?.archivedAt ? '' : '<button type="button" class="danger" data-action="delete">删除记录</button>'}
+    </div>`}</article>`;
+}
+
+export function positionRecordEditorMarkup(trade, esc, parentOptions = '') {
+  const {state, size} = positionRecordDetails(trade);
+  const required = state === 'executed' && Boolean(size);
+  const label = state === 'executed' ? '实际数量 / 比例' : '计划数量 / 比例';
+  return `<form class="position-record-edit" data-position-record-edit="${esc(trade.id)}">
+    ${parentOptions ? `<label class="field"><span>关联原交易（选填）</span><select name="parentTradeId"><option value="">保持未关联</option>${parentOptions}</select></label>` : ''}
+    <label class="field"><span>${label}${required ? '' : '（选填）'}</span><input name="size" maxlength="80" value="${esc(size)}" ${required ? 'required' : ''}></label>
+    <label class="field"><span>原因（选填）</span><textarea name="reason" rows="1" maxlength="500">${esc(trade.psychology.decisionCheck.thought || '')}</textarea></label>
+    <div class="position-record-actions"><button type="submit" class="primary">保存修改</button><button type="button" class="quiet" data-action="cancel-position-edit">取消</button></div>
+  </form>`;
+}
+
 export function decisionReviewMarkup(trade, esc, positionReviews = '', missingParent = false, specialEditing = false) {
   const p = trade.psychology, check = p.decisionCheck, review = p.processReview || {};
+  if (changesPosition(check.action)) return positionRecordMarkup(trade, esc, missingParent);
   const isBackfill = p.stage === 'after';
   const archived = Boolean(review.archivedAt);
   const locked = archived && !specialEditing;
   const legacyExit = Object.hasOwn(legacyExitActions, check.action);
-  const action = legacyExit ? '平仓' : backfillActions[check.action] || check.action;
+  const action = legacyExit ? '平仓' : newBackfillActions[check.action] || check.action;
   const tag = isBackfill ? '事后补录 · ' + esc(action) : check.action ? '想做 · ' + esc(action) : '开单前 · ' + esc(moods[check.mood] || '状态未填');
-  const exitMethod = review.exitMethod ?? (legacyExit ? check.action : '');
+  const exitRecord = p.exitReview || {};
+  const exitMethod = Object.hasOwn(exitReviewMethods, exitRecord.method) ? exitReviewMethods[exitRecord.method] : '';
+  const previousMethod = legacyExitMethod(trade);
+  const previousDetails = legacyExitText(exitRecord);
   const showExit = archived && review.outcome !== 'noTrade' &&
-    (canRecordExit(trade) || exitMethod || Number.isFinite(review.actualPnl) || Number.isFinite(review.actualReturnPct));
+    (canRecordExit(trade) || exitMethod || previousMethod || Number.isFinite(review.actualPnl) || Number.isFinite(review.actualReturnPct));
+  const exitNotes = showExit ? `${exitRecord.note ? `<p class="backfill-note"><strong>退出备注</strong><br>${esc(exitRecord.note)}</p>` : ''}
+    ${previousDetails || (exitMethod && previousMethod) ? `<details><summary>查看旧退出明细</summary><p>${esc([exitMethod ? previousMethod : '', previousDetails].filter(Boolean).join(' · '))}</p></details>` : ''}` : '';
   const summary = `<dl class="backfill-summary">
     <div><dt>发生日期</dt><dd>${esc(trade.date)}</dd></div>
     <div><dt>执行情况</dt><dd>${esc(outcomes[review.outcome] || '未填写')}</dd></div>
-    ${showExit ? `<div><dt>退出方式</dt><dd>${Object.hasOwn(exitMethods, exitMethod) ? exitMethods[exitMethod] : '未记录'}</dd></div>
+    ${showExit ? `<div><dt>退出方式</dt><dd>${esc(exitMethod || previousMethod || '未记录')}</dd></div>
     <div><dt>最终实际净盈亏</dt><dd>${actualResultMarkup(review)}</dd></div>` : ''}
-  </dl>${review.recentEvent ? `<p class="backfill-note"><strong>近期事件</strong><br>${esc(review.recentEvent)}</p>` : ''}${review.lesson ? `<p class="backfill-note"><strong>备注</strong><br>${esc(review.lesson)}</p>` : ''}`;
+  </dl>${exitNotes}${review.recentEvent ? `<p class="backfill-note"><strong>近期事件</strong><br>${esc(review.recentEvent)}</p>` : ''}${review.lesson ? `<p class="backfill-note"><strong>备注</strong><br>${esc(review.lesson)}</p>` : ''}`;
   const archiveButton = !archived && review.outcome ? '<button type="button" data-action="archive-review" class="secondary review-archive">归档复盘</button>' : '';
   const editor = isBackfill
     ? '<button type="button" data-action="edit-decision-backfill" class="secondary">编辑补录</button>'
-    : `<details class="process-review-editor"${specialEditing ? ' open' : ''}>
+    : `<details class="process-review-editor">
       <summary>${review.outcome ? '编辑复盘' : '填写复盘'} <small class="review-unsaved">未保存</small></summary>
       <form class="form-grid process-review-form" data-process-review="${esc(trade.id)}">
       ${reviewFieldsMarkup(review, esc)}
@@ -367,8 +461,6 @@ export function decisionReviewMarkup(trade, esc, positionReviews = '', missingPa
     ${Number.isFinite(check.leverage) ? `<span class="tag">${esc(check.leverage)}× 杠杆</span>` : ''}
     <span class="badge">${archived ? '已归档' : review.outcome ? '已复盘' : '待复盘'}</span></div>
     ${expectedPnlMarkup(check, review, esc)}
-    ${check.changeSize ? `<p class="privacy">${isBackfill ? '本次调整' : '计划调整'} · ${esc(check.changeSize)}</p>` : ''}
-    ${missingParent && !isBackfill ? '<p class="privacy">可在「查看或补计划」里关联原交易。</p>' : ''}
     ${isBackfill || locked || review.outcome ? summary : ''}
     ${!isBackfill ? `<p class="trade-date">${esc(new Date(p.recordedAt || trade.createdAt).toLocaleString('zh-CN', {hour12:false}))}</p>${checkDetailsMarkup(check, esc)}` : ''}
     ${archived && Object.hasOwn(pnlDirections, review.result) ? `<p class="privacy">此前手填的实际结果 · ${pnlDirections[review.result]}</p>` : ''}
