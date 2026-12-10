@@ -31,15 +31,18 @@ export function hasExecuted(outcome) {
   return ['followed', 'deviated', 'executed'].includes(outcome);
 }
 
-export function summarizeReconciliationReturns(reviews) {
-  let net = 0;
-  let included = 0;
-  for (const {outcome, expectedResult, expectedAmount} of reviews) {
-    if (!hasExecuted(outcome)) continue;
-    const amount = readExpectedPnl({expectedResult, expectedAmount});
-    if (amount === null) continue;
-    net += amount;
-    included++;
+export function summarizeActualReturns(trades) {
+  const summary = {eligible: 0, included: 0, wins: 0, losses: 0, flats: 0, net: 0};
+  for (const trade of trades) {
+    if (!canRecordExit(trade)) continue;
+    summary.eligible++;
+    const {actualPnl} = trade.psychology.processReview;
+    if (!Number.isFinite(actualPnl)) continue;
+    summary.included++;
+    summary.net += actualPnl;
+    if (actualPnl > 0) summary.wins++;
+    else if (actualPnl < 0) summary.losses++;
+    else summary.flats++;
   }
-  return { net, included };
+  return summary;
 }

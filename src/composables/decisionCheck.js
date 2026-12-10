@@ -1,8 +1,8 @@
-import { canRecordExit, exitMethods, hasExecuted, readExpectedPnl, summarizeReconciliationReturns, tradeDirections } from './reconciliationReturns.mjs';
+import { canRecordExit, exitMethods, hasExecuted, readExpectedPnl, summarizeActualReturns, tradeDirections } from './reconciliationReturns.mjs';
 import { biasFieldsMarkup, biasTagsMarkup } from './reviewBiases';
 import { exitAdjustmentsMarkup } from './exitAdjustments';
 import { exitMethods as exitReviewMethods, legacyExitMethod, legacyExitText } from './exitReview.mjs';
-import { changesPosition, listParentTrades, parentTradeId, positionChangeActions, positionRecordDetails } from './positionReviews.mjs';
+import { changesPosition, listParentTrades, positionChangeActions, positionRecordDetails } from './positionReviews.mjs';
 
 const moods = {
   unsure: '拿不准', excited: '很兴奋，想马上开', fomo: '怕错过反弹',
@@ -307,16 +307,6 @@ function checkDetailsMarkup(check, esc) {
       <dl class="decision-notes">${plan.map(([name, [label]]) => `<dt>${label}</dt><dd>${esc(check.plan[name])}</dd>`).join('')}</dl></details>` : ''}`;
 }
 
-function expectationStats(notes) {
-  const counts = {win: 0, loss: 0, flat: 0};
-  for (const {psychology: {processReview}} of notes) {
-    const direction = processReview.expectedResult;
-    if (Object.hasOwn(counts, direction)) counts[direction]++;
-  }
-  const {win, loss, flat} = counts;
-  return {known: win + loss + flat, wins: win, losses: loss, flats: flat};
-}
-
 function expectationText(review) {
   const amount = readExpectedPnl(review);
   if (amount !== null) return `${signedFormat.format(amount)} USD`;
@@ -336,8 +326,8 @@ function actualResultMarkup({actualPnl, actualReturnPct}) {
 function expectedPnlMarkup(check, review, esc) {
   const plan = check.plan || {};
   const estimates = [
-    ['预计亏损 · 触发止损', plan.riskAtStop, 'negative'],
-    ['预计盈利 · 触发止盈', plan.profitAtTake, 'positive'],
+    ['止损预计亏损', plan.riskAtStop, 'negative'],
+    ['止盈预计盈利', plan.profitAtTake, 'positive'],
     ['调整后预计止损亏损', plan.totalRisk, 'negative'],
   ];
   const amount = readExpectedPnl(review);
@@ -345,7 +335,7 @@ function expectedPnlMarkup(check, review, esc) {
     estimates.push(['初次预期盈亏', expectationText(review), amount === null
       ? ({win: 'positive', loss: 'negative'})[review.expectedResult] || '' : pnlClass(amount)]);
   }
-  const rows = estimates.filter(([, value]) => value).map(([label, value, color]) =>
+  const rows = estimates.filter(([, value]) => value != null && value !== '').map(([label, value, color]) =>
     `<div><dt>${label}</dt><dd class="${color}">${esc(value)}</dd></div>`).join('');
   return rows ? `<dl class="expected-pnl-summary">${rows}</dl>` : '';
 }
@@ -358,14 +348,12 @@ export function reviewReconciliationMarkup(trades, from, to, esc, editingId = ''
   const noPlan = reviewed.filter(t => t.psychology.processReview.outcome === 'executed');
   const noTrade = reviewed.filter(t => t.psychology.processReview.outcome === 'noTrade');
   const comparable = followed.length + deviated.length;
-  const tradeReviews = reviewed.filter(t => hasExecuted(t.psychology.processReview.outcome) && !parentTradeId(t))
-    .map(t => t.psychology.processReview);
-  const returns = summarizeReconciliationReturns(tradeReviews);
-  const actualAmounts = tradeReviews.map(review => review.actualPnl).filter(Number.isFinite);
-  const actualNet = actualAmounts.reduce((total, amount) => total + amount, 0);
-  const expectationRow = (label, group) => {
-    const {known, wins, losses, flats} = expectationStats(group);
-    return `<tr><th scope="row">${label}</th><td>${group.length}</td><td>${known}</td><td>${wins} / ${losses} / ${flats}</td></tr>`;
+  const actual = summarizeActualReturns(reviewed);
+  const actualRow = (outcome, group) => {
+    const {included, wins, losses, flats, net} = summarizeActualReturns(group);
+    return `<tr><th scope="row">${outcomes[outcome]}</th><td>${group.length}</td><td>${hasExecuted(outcome) ? included : '—'}</td>
+      <td>${included ? `${wins} / ${losses} / ${flats}` : '—'}</td>
+      <td class="reconciliation-actual ${pnlClass(net)}">${included ? `${signedFormat.format(net)} USD` : '—'}</td></tr>`;
   };
   const archived = notes.filter(t => t.psychology.processReview?.archivedAt).sort((a, b) =>
     (b.psychology.processReview.archivedAt || '').localeCompare(a.psychology.processReview.archivedAt || '') ||
@@ -375,11 +363,10 @@ export function reviewReconciliationMarkup(trades, from, to, esc, editingId = ''
     <div class="metric"><div class="metric-label">已复盘</div><div class="metric-value">${reviewed.length}</div><div class="metric-sub">待复盘 ${notes.length - reviewed.length} 次</div></div>
     <div class="metric"><div class="metric-label">按计划执行率</div><div class="metric-value">${comparable ? Math.round(followed.length / comparable * 100) + '%' : '—'}</div><div class="metric-sub">按计划 ${followed.length} / 有计划可对照 ${comparable}</div></div>
     <div class="metric"><div class="metric-label">执行偏离</div><div class="metric-value">${deviated.length}</div><div class="metric-sub">最后没有执行 ${noTrade.length} 次</div></div>
-    <div class="metric reconciliation-return"><div class="metric-label">对账收益 · 最终实际</div><div id="reconciliation-return" class="metric-value compact-value ${pnlClass(actualNet)}">${actualAmounts.length ? `${signedFormat.format(actualNet)} USD` : '—'}</div>
-    <div class="metric-sub">整笔实际金额覆盖 ${actualAmounts.length} / ${tradeReviews.length} 笔</div>
-    ${returns.included ? `<div class="reconciliation-estimate">单值预期净额 ${signedFormat.format(returns.net)} USD（${returns.included} / ${tradeReviews.length} 笔）</div>` : ''}</div></div>
+    <div class="metric reconciliation-return"><div class="metric-label">对账收益 · 实际净盈亏</div><div id="reconciliation-return" class="metric-value compact-value ${pnlClass(actual.net)}">${actual.included ? `${signedFormat.format(actual.net)} USD` : '—'}</div>
+    <div class="metric-sub">已录实际盈亏 ${actual.included} / ${actual.eligible} 笔</div></div></div>
     ${notes.length
-      ? `<table class="analysis-table expectation-table"><caption>实际行动与单值盈亏预期</caption><thead><tr><th scope="col">实际行动</th><th scope="col">次数</th><th scope="col">已填单值预期</th><th scope="col">预期盈 / 亏 / 平</th></tr></thead><tbody>${expectationRow(outcomes.followed, followed)}${expectationRow(outcomes.deviated, deviated)}${noPlan.length ? expectationRow(outcomes.executed, noPlan) : ''}${expectationRow(outcomes.noTrade, noTrade)}</tbody></table>`
+      ? `<table class="analysis-table actual-returns-table"><caption>实际行动与净盈亏</caption><thead><tr><th scope="col">实际行动</th><th scope="col">次数</th><th scope="col">已录盈亏</th><th scope="col">实际盈 / 亏 / 平</th><th scope="col">实际净盈亏</th></tr></thead><tbody>${actualRow('followed', followed)}${actualRow('deviated', deviated)}${noPlan.length ? actualRow('executed', noPlan) : ''}${actualRow('noTrade', noTrade)}</tbody></table>`
       : '<div class="empty"><strong>所选日期内没有决策记录</strong></div>'}
     <div class="analysis-heading"><h3>已归档复盘</h3><span class="tag">${archived.length} 条</span></div>
     ${archivedCards || '<div class="empty"><strong>还没有已归档复盘</strong>保存复盘后点击「归档复盘」，记录会移到这里并锁定。</div>'}`;

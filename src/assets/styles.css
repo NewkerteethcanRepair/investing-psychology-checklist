@@ -832,18 +832,18 @@ header {
   .analysis-filters input:not(.el-input__inner), .analysis-filters select { width: 100%; min-width: 0; }
   .analysis-filters label { min-width: 0; }
   .analysis-heading { flex-wrap: wrap; }
-  .expectation-table { table-layout: fixed; }
-  .expectation-table caption { padding-inline: 6px; }
-  .expectation-table th, .expectation-table td {
+  .actual-returns-table { table-layout: fixed; }
+  .actual-returns-table caption { padding-inline: 6px; }
+  .actual-returns-table th, .actual-returns-table td {
     padding: 9px 6px;
     white-space: normal;
     overflow-wrap: anywhere;
     vertical-align: middle;
   }
-  .expectation-table tbody th { min-width: 0; }
-  .expectation-table thead th:first-child { width: 33%; }
-  .expectation-table thead th:nth-child(2) { width: 14%; }
-  .expectation-table thead th:nth-child(3) { width: 22%; }
+  .actual-returns-table tbody th { min-width: 0; }
+  .actual-returns-table thead th:first-child { width: 30%; }
+  .actual-returns-table thead th:nth-child(2) { width: 12%; }
+  .actual-returns-table thead th:nth-child(3) { width: 15%; }
 }
 
 .rule-preview { padding: 13px; margin: 12px 0; background: #f0f5ee; border: 1px solid var(--line); border-radius: 9px; font-size: 12px; overflow-wrap: anywhere; }
@@ -894,19 +894,21 @@ header {
 }
 .expected-pnl-field > span { color: var(--green-dark); font-weight: 700; }
 .expected-pnl-summary {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
-  gap: 10px;
-  margin: 12px 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 8px 0;
 }
 .expected-pnl-summary > div {
-  padding: 10px 12px;
-  background: var(--mint);
-  border-radius: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
   min-width: 0;
+  max-width: 100%;
 }
 .expected-pnl-summary dt { font-size: 12px; color: var(--muted); }
-.expected-pnl-summary dd { margin: 2px 0 0; font-size: 20px; font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.expected-pnl-summary dd { margin: 0; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; min-width: 0; overflow-wrap: anywhere; }
 .backfill-summary {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr));
@@ -958,7 +960,6 @@ header {
 .reconciliation-details th small { display: block; color: var(--muted); font-weight: 400; }
 .reconciliation-actual { font-weight: 700; }
 .reconciliation-return { border-color: #9cbba8; }
-.reconciliation-estimate { margin-top: 8px; color: var(--muted); font-size: 12px; }
 .review-biases summary,
 .process-review-editor > summary { cursor: pointer; font-weight: 650; }
 .review-bias-options {

@@ -5,7 +5,7 @@
   >
     <div class="panel analysis-panel">
       <div class="section-head">
-        <div><h2>决策对账</h2><p>回看计划执行情况和每次决策的盈亏预期。</p></div>
+        <div><h2>决策对账</h2><p>对照计划执行情况与实际净盈亏。</p></div>
         <el-button
           id="open-decision-backfill"
         >
