@@ -1,13 +1,22 @@
-import { canRecordExit, exitMethods, hasExecuted, readExpectedPnl, summarizeActualReturns, tradeDirections } from './reconciliationReturns.mjs';
+import { executionChoices } from './journalDrafts.mjs';
+import {
+  canRecordExit, compareExitToPlan, exitMethods, hasExecuted, initialRiskAmount, lossBudget, readExpectedDollars,
+  readExpectedPnl, rememberInitialAmounts, summarizeActualReturns, summarizeExitComparisons, tradeDirections,
+} from './reconciliationReturns.mjs';
 import { biasFieldsMarkup, biasTagsMarkup } from './reviewBiases';
 import { exitAdjustmentsMarkup } from './exitAdjustments';
-import { exitMethods as exitReviewMethods, legacyExitMethod, legacyExitText } from './exitReview.mjs';
+import { exitMethodText, exitMotives, legacyExitMethod, legacyExitText } from './exitReview.mjs';
 import { changesPosition, listParentTrades, positionChangeActions, positionRecordDetails } from './positionReviews.mjs';
 
 const moods = {
   unsure: '拿不准', excited: '很兴奋，想马上开', fomo: '怕错过反弹',
   revenge: '止损后想赚回来', loss: '信号到了，但怕亏',
 };
+const entryMoods = {normal: '正常信号', fomo: '怕错过', bottom: '想抄底', revenge: '想回本', unsure: '拿不准', impulse: '临时起意'};
+function localMinute(date) {
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+const displayTime = value => new Date(value).toLocaleString('zh-CN', {hour12: false});
 const signals = { yes: '已触发', no: '还没触发', unsure: '说不清' };
 const risks = { yes: '算过，能接受', over: '超出预算', unsure: '还没算清' };
 export const outcomes = { followed: '按计划执行', deviated: '执行有偏离', executed: '已执行 · 无计划可对照', noTrade: '没有执行' };
@@ -17,15 +26,18 @@ export const newBackfillActions = {entry: actions.entry, reentry: actions.reentr
 export const legacyExitActions = {stopExit: exitMethods.stopExit, profitExit: exitMethods.profitExit, exit: exitMethods.exit};
 export const pnlDirections = { win: '盈利', loss: '亏损', flat: '基本持平' };
 const signedFormat = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 8, signDisplay: 'exceptZero'});
+export const exitPlanFields = {
+  stop: ['止损位 SL', '价格或触发条件', true],
+  riskAtStop: ['SL 预计亏损', '例如 20 USDT', true],
+  takeProfit: ['止盈位 TP', '价格或触发条件', true],
+  profitAtTake: ['TP 预计盈利', '例如 40 USDT', true],
+};
 const entryFields = {
   support1: ['支持理由一', '哪条预设信号已经出现？'],
   support2: ['支持理由二', '还有什么独立证据支持入场？'],
   against1: ['反对理由一', '最有分量的反向证据是什么？'],
   invalidation: ['反对理由二 · 失效条件', '出现什么可观察的情况，入场逻辑就失效？'],
-  stop: ['计划止损', '写下价格或触发条件'],
-  riskAtStop: ['触发止损时预计亏多少？', '例如 20 USDT'],
-  takeProfit: ['计划止盈', '写下价格或触发条件', true],
-  profitAtTake: ['触发止盈时预计赚多少？', '例如 40 USDT', true],
+  ...exitPlanFields,
 };
 const adjustmentFields = {
   original: ['原计划是什么？', '写下原仓位、止损或止盈计划'],
@@ -44,20 +56,50 @@ function planFields(action) {
   return {};
 }
 
-function planFieldMarkup(fields) {
-  return Object.entries(fields).map(([name, [label, placeholder, optional]]) =>
-    `<label class="field${['riskAtStop', 'profitAtTake', 'totalRisk'].includes(name) ? ' expected-pnl-field' : ''}"><span>${label}${optional ? '（选填）' : ''}</span><input name="${name}" maxlength="300" placeholder="${placeholder}"></label>`).join('');
+export function estimateFieldClass(name) {
+  if (name === 'riskAtStop' || name === 'totalRisk') return 'expected-pnl-field pnl-loss';
+  return name === 'profitAtTake' ? 'expected-pnl-field pnl-gain' : '';
 }
 
-export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today, stamp, save}) {
+function planFieldMarkup(fields) {
+  return Object.entries(fields).map(([name, [label, placeholder, optional]]) =>
+    `<label class="field ${estimateFieldClass(name)}"><span>${label}${optional ? '（选填）' : ''}</span><input name="${name}" maxlength="300" placeholder="${placeholder}"></label>`).join('');
+}
+
+const usdtFormat = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 8});
+function investmentText({investment, leverage = 1}, count = 1) {
+  if (!Number.isFinite(investment) || investment <= 0 || !Number.isFinite(leverage) || leverage < 1) return '';
+  const notional = investment * leverage;
+  if (!Number.isFinite(notional * count)) return '';
+  const total = count > 1 ? ` · ${count} 笔合计投入 ${usdtFormat.format(investment * count)} USDT，名义仓位 ${usdtFormat.format(notional * count)} USDT` : '';
+  return `${count > 1 ? '每笔' : ''}计划投入 ${usdtFormat.format(investment)} USDT · 名义仓位约 ${usdtFormat.format(notional)} USDT${total}`;
+}
+
+export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today, stamp, save, saveBatch, drafts, dialog, reopen}) {
   host.innerHTML = `<form data-decision-check>
+    <div class="draft-bar"><small data-draft-status role="status"></small><button type="button" class="quiet" data-discard hidden>放弃草稿</button></div>
+    <div class="entry-pending" hidden></div>
     <fieldset class="quick-choice stage-choice"><legend>要记录什么？</legend><div class="quick-options">
       ${Object.entries(actions).map(([key, label]) => `<label><input type="radio" name="action" value="${key}" required> ${label}</label>`).join('')}
     </div></fieldset>
+    <div data-symbol-area>
+    <label class="field"><span data-symbol-label>标的</span><input name="asset" required maxlength="80" placeholder="例如 BTC 或 SNDK"></label>
+    <small data-batch-note hidden></small>
+    </div>
+    <div class="entry-timing">
+      <label class="field" data-timing><span>记录时机</span><select name="timing"><option value="after">已开仓 / 补录</option><option value="before">开仓前自检</option></select></label>
+      <label class="field" data-time><span>实际发生时间（留空按现在）</span><input type="datetime-local" name="occurred"></label>
+      <button type="button" class="secondary" data-yesterday>昨天</button>
+      <button type="button" class="quiet" data-now>现在</button>
+      <label class="check" data-closed><input type="checkbox" name="alreadyClosed"> 已平仓</label>
+    </div>
     <div data-entry-instrument class="holding-fields" hidden>
       <label class="field"><span>方向（选填）</span><select name="direction"><option value="">选择方向</option>${Object.values(tradeDirections).map(direction => `<option>${direction}</option>`).join('')}</select></label>
-      <label class="field"><span>杠杆倍数（选填）</span><input name="leverage" type="number" min="1" step="any" placeholder="1 表示无杠杆"></label>
+      <label class="field"><span>每笔投入金额（选填，USDT）</span><input name="investment" type="number" inputmode="decimal" min="0.00000001" step="any" placeholder="现货填本金，合约填保证金"></label>
+      <label class="field"><span>杠杆倍数（选填）</span><input name="leverage" type="number" min="1" step="any" placeholder="留空按 1 倍估算"></label>
+      <output class="investment-preview" hidden></output>
     </div>
+    <div class="holding-fields exit-plan-inputs" hidden>${planFieldMarkup(exitPlanFields)}</div>
     <div data-position-parent hidden>
       <label class="field"><span>对应的原交易</span><select name="parentTradeId"></select></label>
       <label class="field"><span data-position-size-label>实际数量 / 比例</span><input name="changeSize" maxlength="80" placeholder="例如 150 USDT 或 25%"></label>
@@ -65,15 +107,24 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
       <label class="check" data-position-plan><input type="checkbox" name="planOnly"> 只记计划，尚未执行</label>
     </div>
     <div data-decision-context>
-    <label class="field"><span>标的</span><input name="asset" required maxlength="80" placeholder="例如 BTC 或 SNDK"></label>
-    <label class="field"><span>我为什么突然想行动？</span><textarea name="thought" required rows="2" maxlength="500" placeholder="写下心里的原话。例如，刚止损，看到价格拉起来，怕再错过反弹。"></textarea></label>
-    <label class="field"><span>我现在对行情的判断是什么？依据是什么？</span><textarea name="judgment" required rows="2" maxlength="500" placeholder="写下判断和新出现的证据。还没看到新信号，也可以直接写下来。"></textarea></label>
+    <div class="quick-options mood-options">
+      ${Object.entries(entryMoods).map(([key, label]) => `<label><input type="radio" name="entryMood" value="${key}"> ${label}</label>`).join('')}
+      <button type="button" class="quiet" data-clear-mood hidden>清除</button>
+    </div>
+    <details class="entry-notes"><summary>当时的想法与判断（选填）</summary>
+    <label class="field"><span>我为什么突然想行动？（选填）</span><textarea name="thought" rows="2" maxlength="500" placeholder="写下心里的原话。例如，刚止损，看到价格拉起来，怕再错过反弹。"></textarea></label>
+    <label class="field"><span>当时对行情的判断和依据</span><textarea name="judgment" rows="2" maxlength="500" placeholder="写下判断和新出现的证据。还没看到新信号，也可以直接写下来。"></textarea></label>
     <p class="holding-guidance">假设上一笔盈亏为零，我还会现在做同一个动作吗？</p>
+    </details>
     </div>
     <div class="quick-options">
       <button type="submit" class="primary" name="saveDecision">保存当下</button>
+      <button type="button" class="secondary" data-save-draft>保存草稿</button>
+      <button type="submit" class="secondary" name="queueEntry" hidden>＋ 再加一笔</button>
+      <button type="button" class="secondary" data-reopen hidden>重新开仓</button>
       <button type="button" class="quiet" data-decision-new hidden>新记一条</button>
     </div>
+    <small data-draft-confirm role="status"></small>
     <details class="decision-plan" hidden><summary></summary>
       <fieldset class="decision-plan-fields" aria-label="计划检查"><div class="holding-fields"></div></fieldset>
       <button type="button" class="quiet" data-use-judgment hidden>把上面的判断填入支持理由一</button>
@@ -81,21 +132,183 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
     </details>
     <p role="status" data-saved></p></form>`;
   const form = host.querySelector('form');
-  const {asset, action, direction, leverage, thought, judgment, savePlan, saveDecision, parentTradeId: parentField, changeSize, positionReason, planOnly} = form.elements;
+  const {asset, action, direction, leverage, investment, thought, judgment, savePlan, saveDecision, parentTradeId: parentField, changeSize, positionReason, planOnly} = form.elements;
   const instrument = form.querySelector('[data-entry-instrument]');
+  const preview = form.querySelector('.investment-preview');
   const parentArea = form.querySelector('[data-position-parent]');
   const context = form.querySelector('[data-decision-context]');
   const planOnlyField = form.querySelector('[data-position-plan]');
   const sizeLabel = form.querySelector('[data-position-size-label]');
   const actionInputs = [...action];
-  const details = form.querySelector('details');
+  const details = form.querySelector('.decision-plan');
+  const notes = form.querySelector('.entry-notes');
+  const {timing, occurred, alreadyClosed, entryMood} = form.elements;
+  const clearMood = form.querySelector('[data-clear-mood]');
+  const yesterday = form.querySelector('[data-yesterday]');
+  const now = form.querySelector('[data-now]');
+  function updateTiming() {
+    const position = changesPosition(action.value);
+    const after = !position && timing.value === 'after';
+    const showTime = position ? !planOnly.checked && !recordId : after;
+    form.querySelector('[data-symbol-area]').hidden = position;
+    form.querySelector('[data-timing]').hidden = position || isBackfillDialog();
+    timing.disabled = Boolean(recordId) || position;
+    occurred.disabled = !showTime;
+    form.querySelector('[data-time]').hidden = yesterday.hidden = now.hidden = !showTime;
+    form.querySelector('[data-closed]').hidden = alreadyClosed.disabled = !after;
+    clearMood.hidden = !entryMood.value;
+    if (!position) {
+      details.querySelector('summary').textContent = after ? '补充正反理由与失效条件（选填）' : '核对正反理由与失效条件';
+      savePlan.textContent = after ? '保存记录与计划' : '保存开仓计划';
+    }
+  }
+  yesterday.onclick = () => {
+    const date = new Date();
+    date.setDate(date.getDate() - 1);
+    occurred.value = localMinute(date).slice(0, 10) + (occurred.value || localMinute(date)).slice(10);
+    cache();
+    occurred.focus();
+  };
+  now.onclick = () => { occurred.value = ''; cache(); };
+  clearMood.onclick = () => {
+    for (const input of entryMood) input.checked = false;
+    clearMood.hidden = true;
+    cache();
+  };
   const fields = details.querySelector('.holding-fields');
   const useJudgment = form.querySelector('[data-use-judgment]');
   const newRecord = form.querySelector('[data-decision-new]');
+  const reopenButton = form.querySelector('[data-reopen]');
+  reopenButton.onclick = () => {
+    const trade = getTrades().find(t => t.id === recordId);
+    if (trade) reopen(trade);
+  };
   const feedback = form.querySelector('[data-saved]');
   let recordId = null;
   let renderedAction = '';
   let editingPosition = null;
+
+  const draftStatus = form.querySelector('[data-draft-status]');
+  const discard = form.querySelector('[data-discard]');
+  let draftKey = 'entry';
+  const queueEntry = form.elements.queueEntry;
+  const pending = form.querySelector('.entry-pending');
+  const batchNote = form.querySelector('[data-batch-note]');
+  const symbolLabel = form.querySelector('[data-symbol-label]');
+  let queued = [];
+  const isBackfillDialog = () => draftKey === 'backfill';
+  const batchMode = () => (!dialog || isBackfillDialog()) && !recordId && !changesPosition(action.value);
+  function symbols() {
+    if (!batchMode()) return [asset.value.trim()];
+    const names = asset.value.split(/[，,、；;\s]+/).filter(Boolean);
+    return [...new Map(names.map(name => [name.toUpperCase(), name])).values()];
+  }
+  function updateInvestment(count = symbols().length) {
+    preview.textContent = investment.disabled ? '' : investmentText({
+      investment: investment.valueAsNumber, leverage: leverage.value ? leverage.valueAsNumber : 1,
+    }, count);
+    preview.hidden = !preview.textContent;
+  }
+  function updateBatch(renderQueue = true) {
+    const enabled = batchMode();
+    const names = symbols();
+    updateInvestment(names.length);
+    const count = queued.length + names.length;
+    queueEntry.hidden = !enabled;
+    asset.maxLength = enabled ? 500 : 80;
+    symbolLabel.textContent = enabled ? '标的（可用空格或逗号分隔）' : '标的';
+    asset.placeholder = enabled ? '例如 BTC ETH SOL' : '例如 BTC 或 SNDK';
+    batchNote.hidden = !enabled || names.length < 2;
+    batchNote.textContent = names.join('、') + ' 将共用发生时间、方向、每笔投入金额、杠杆、心理和止盈止损计划。若条件不同，请分开填写。';
+    if (enabled) {
+      saveDecision.textContent = count > 1 ? '全部保存（' + count + ' 笔）' : isBackfillDialog() ? '保存补录' : timing.value === 'after' ? '保存记录' : '保存自检';
+      savePlan.textContent = count > 1 ? '确认当前计划并全部保存' : '保存开仓计划';
+    }
+    if (timing.value === 'after') savePlan.textContent = count > 1 ? '全部保存（含计划）' : '保存记录与计划';
+    if (!renderQueue) return;
+    pending.hidden = !queued.length;
+    pending.innerHTML = queued.length ? '<strong>待保存 · ' + queued.length + ' 笔</strong>' +
+      queued.map((t,i) => `<div><span>${esc(t.asset)} · ${t.psychology.stage === 'after' ? esc(displayTime(t.psychology.decisionCheck.executedAt)) : '开仓前'} · ${esc(actions[t.psychology.decisionCheck.action])} ${esc(t.direction)} · ${investmentText(t.psychology.decisionCheck) ? investmentText(t.psychology.decisionCheck) + " · " : ""}${esc(t.psychology.decisionCheck.judgment)}</span><button type="button" class="quiet" data-drop="${i}">移除</button></div>`).join('') +
+      '<button type="button" class="secondary" data-save-queued>保存以上记录</button>' : '';
+    if (!recordId && (!dialog || isBackfillDialog())) {
+      for (const input of actionInputs) input.disabled = (isBackfillDialog() || queued.length > 0) && changesPosition(input.value);
+    }
+  }
+  pending.onclick = async event => {
+    const button = event.target.closest('button');
+    if (!button || form.dataset.saving) return;
+    if (button.hasAttribute('data-drop')) {
+      queued.splice(Number(button.dataset.drop), 1);
+    } else {
+      const count = queued.length;
+      if (!(await saveRecord(queued))) return;
+      queued = [];
+      feedback.textContent = '已保存 ' + count + ' 笔，当前表单未提交。';
+    }
+    updateBatch();
+    if (queued.length || (!isBackfillDialog() && occurred.value) || entryMood.value || alreadyClosed.checked || asset.value || thought.value || judgment.value || direction.value || leverage.value || investment.value ||
+      [...form.querySelectorAll('.exit-plan-inputs input, .decision-plan-fields input')].some(field => field.value)) cache();
+    else {
+      drafts.write(draftKey, null);
+      discard.hidden = true;
+      draftStatus.textContent = '';
+    }
+  };
+  let initial;
+  const draftConfirm = form.querySelector('[data-draft-confirm]');
+  form.querySelector('[data-save-draft]').onclick = () => {
+    if (form.dataset.saving) return;
+    if (!queued.length && ![...new FormData(form)].some(([name, value]) => !['action', 'timing'].includes(name) && value.trim())) {
+      draftConfirm.textContent = '先填一项内容，例如标的或投入金额。';
+      return;
+    }
+    feedback.textContent = '';
+    draftConfirm.textContent = cache()
+      ? '已保存到「记录决策 → 本机草稿」，可稍后继续填写。'
+      : '保存失败，请确认已登录并允许浏览器存储。';
+  };
+  function cache() {
+    if (form.dataset.saving) return;
+    draftConfirm.textContent = '';
+    const values = Object.fromEntries(new FormData(form));
+    if (!occurred.disabled && !occurred.value) values.occurred = localMinute(new Date());
+    const ok = drafts.write(draftKey, {recordId, values, open: details.open, notesOpen: notes.open, queued});
+    draftStatus.textContent = ok ? '本机草稿已保存 · ' + new Date().toLocaleTimeString('zh-CN', {hour12: false}) : '未缓存，请检查登录或浏览器存储';
+    discard.hidden = false;
+    return ok;
+  }
+  function restore() {
+    draftConfirm.textContent = '';
+    const draft = drafts.read(draftKey);
+    if (!draft?.values) return;
+    const values = draft.values;
+    if ((!dialog || isBackfillDialog()) && !draft.recordId && Array.isArray(draft.queued)) queued = draft.queued;
+    if (draft.recordId && draft.recordId !== recordId) {
+      const trade = getTrades().find(t => t.id === draft.recordId);
+      if (!trade || trade.psychology.processReview?.archivedAt) return;
+      loadRecord(trade);
+    }
+    if (!recordId && Object.hasOwn(actions, values.action)) action.value = values.action;
+    if (!recordId) timing.value = values.timing || (changesPosition(values.action) ? 'after' : 'before');
+    for (const input of entryMood) input.checked = input.value === values.entryMood;
+    updatePlan(values);
+    refreshParents(values.parentTradeId);
+    for (const field of form.querySelectorAll('input:not([type=radio]), textarea, select')) {
+      if (field.type === 'checkbox') field.checked = Boolean(values[field.name]);
+      else if (Object.hasOwn(values, field.name)) field.value = values[field.name];
+    }
+    updatePositionFields();
+    notes.open = Boolean(draft.notesOpen || thought.value || judgment.value);
+    details.open = Boolean(draft.open);
+    discard.hidden = false;
+    draftStatus.textContent = '已恢复本机草稿';
+  }
+  discard.onclick = () => {
+    if (form.dataset.saving || !window.confirm('放弃这份未保存的内容？')) return;
+    drafts.write(draftKey, null);
+    if (dialog) initial();
+    else loadRecord(getTrades().find(t => t.id === recordId));
+  };
 
   function refreshParents(selected = parentField.value) {
     const hasParent = changesPosition(action.value);
@@ -115,41 +328,56 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
     const position = changesPosition(action.value);
     const planned = planOnly.checked;
     context.hidden = position;
+    updateTiming();
     for (const field of [asset, thought, judgment]) field.disabled = position;
     planOnlyField.hidden = Boolean(editingPosition);
     changeSize.required = position && !planned && (!editingPosition || Boolean(editingPosition.size));
     sizeLabel.textContent = planned ? '计划数量 / 比例（选填）' : '实际数量 / 比例' + (changeSize.required ? '' : '（选填）');
-    saveDecision.textContent = !position ? '保存当下' : planned ? '保存计划' : action.value === 'add' ? '保存加仓' : '保存减仓';
+    saveDecision.textContent = !position ? (recordId ? '更新这笔记录' : '保存当下') : planned ? '保存计划' : action.value === 'add' ? '保存加仓' : '保存减仓';
+    updateBatch();
   }
 
   function updatePlan(plan = {}) {
     renderedAction = action.value;
     const isEntry = renderedAction === 'entry' || renderedAction === 'reentry';
     instrument.hidden = !isEntry;
-    direction.disabled = leverage.disabled = !isEntry;
+    direction.disabled = leverage.disabled = investment.disabled = !isEntry;
     const selectedFields = planFields(renderedAction);
     details.hidden = !renderedAction || changesPosition(renderedAction);
     savePlan.disabled = details.hidden;
     details.querySelector('summary').textContent = isEntry ? '准备开仓？核对正反理由与风险' : '准备调整？核对原计划与新证据';
     savePlan.textContent = isEntry ? '保存开仓计划' : '保存调整计划';
     useJudgment.hidden = !isEntry;
-    fields.innerHTML = planFieldMarkup(selectedFields);
+    const exitInputs = form.querySelector('.exit-plan-inputs');
+    exitInputs.hidden = !isEntry;
+    for (const input of exitInputs.querySelectorAll('input')) input.disabled = !isEntry;
+    fields.innerHTML = planFieldMarkup(Object.fromEntries(Object.entries(selectedFields).filter(([key]) => !Object.hasOwn(exitPlanFields, key))));
     for (const name of Object.keys(selectedFields)) form.elements[name].value = plan[name] || '';
   }
 
   function loadRecord(trade, startingAction = '', parentId = '', plan = null) {
     const check = trade?.psychology.decisionCheck;
+    queued = [];
     recordId = trade?.id || null;
     editingPosition = changesPosition(check?.action) ? positionRecordDetails(trade) : null;
     form.reset();
+    draftConfirm.textContent = '';
+    draftStatus.textContent = '';
+    discard.hidden = true;
     asset.value = trade?.asset || '';
     action.value = check?.action || startingAction;
     direction.value = trade?.direction || '';
     leverage.value = check?.leverage ?? '';
+    investment.value = check?.investment ?? '';
     for (const input of actionInputs) input.disabled = Boolean(trade) &&
-      (editingPosition ? input.value !== check.action : changesPosition(input.value));
+      (input.value !== check.action);
     thought.value = check?.thought || '';
     judgment.value = check?.judgment || '';
+    timing.value = trade && trade.psychology.stage !== 'after' ? 'before' : 'after';
+    occurred.value = check?.executedAt ? localMinute(new Date(check.executedAt)) : '';
+    alreadyClosed.checked = trade?.status === 'closed';
+    if (check?.entryMood) entryMood.value = check.entryMood;
+    notes.open = Boolean(trade);
     changeSize.value = editingPosition?.size ?? plan?.changeSize ?? '';
     positionReason.value = check?.thought ?? plan?.thought ?? '';
     planOnly.checked = Boolean(editingPosition && editingPosition.state !== 'executed');
@@ -157,28 +385,39 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
     refreshParents(check?.parentTradeId || parentId);
     updatePositionFields();
     details.open = Boolean(check?.plan);
-    newRecord.hidden = !trade;
+    newRecord.hidden = Boolean(dialog) || !trade;
+    reopenButton.hidden = newRecord.hidden || Boolean(editingPosition);
     feedback.textContent = '';
-    (changesPosition(action.value) ? (parentField.value ? changeSize : parentField) : asset).focus();
+
   }
 
   newRecord.addEventListener('click', () => {
-    if (!form.dataset.saving) loadRecord();
+    if (!form.dataset.saving && (discard.hidden || window.confirm('放弃当前草稿并新记一条？'))) { drafts.write(draftKey, null); loadRecord(null, 'entry'); }
   });
   useJudgment.addEventListener('click', () => {
     const first = form.elements.support1;
     if (!first.value.trim()) first.value = judgment.value.trim();
+    cache();
     first.focus();
   });
   form.addEventListener('change', event => {
     if (event.target.name === 'action' && action.value !== renderedAction) {
-      updatePlan();
+      updatePlan(Object.fromEntries(new FormData(form)));
       refreshParents();
       updatePositionFields();
     }
-    if (event.target === planOnly) updatePositionFields();
+    if (event.target === timing) notes.open = timing.value === 'before' || Boolean(thought.value || judgment.value);
+    if (event.target === timing || event.target === planOnly) updatePositionFields();
+    if (event.target.name === 'entryMood') clearMood.hidden = false;
+    if (event.target === asset) updateBatch(false);
+    cache();
   });
-  form.addEventListener('input', () => { feedback.textContent = ''; });
+  form.addEventListener('input', event => {
+    feedback.textContent = '';
+    if (event.target === asset) updateBatch(false);
+    if (event.target === investment || event.target === leverage) updateInvestment();
+    if (event.target.name !== 'action') cache();
+  });
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (form.dataset.saving) return;
@@ -187,6 +426,14 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
       feedback.textContent = '原记录已找不到。你可以点「新记一条」。';
       return;
     }
+    const at = stamp();
+    const eventTime = new Date(!occurred.disabled && occurred.value ? occurred.value : at);
+    if (!Number.isFinite(eventTime.getTime()) || eventTime > new Date(at)) {
+      feedback.textContent = '发生时间不能晚于现在。';
+      occurred.focus();
+      return;
+    }
+    const eventDate = localMinute(eventTime).slice(0, 10);
     if (changesPosition(action.value)) {
       const parent = listParentTrades(getTrades(), recordId).find(t => t.id === parentField.value);
       if (!parent) {
@@ -199,16 +446,15 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
         changeSize.focus();
         return;
       }
-      const at = stamp();
       const check = {...previous?.psychology.decisionCheck, action: action.value, parentTradeId: parent.id, thought: positionReason.value.trim()};
       check.leverage = parent.psychology?.decisionCheck?.leverage;
       if (planOnly.checked) check.changeSize = size;
       else {
         check.actualSize = size;
-        if (!previous) check.executedAt = at;
+        if (!previous) check.executedAt = eventTime.toISOString();
       }
       const trade = {
-        ...(previous || {id: id(), date: today(), status: 'planned', createdAt: at, actions: [], maxRisk: null}),
+        ...(previous || {id: id(), date: eventDate, status: 'planned', createdAt: at, actions: [], maxRisk: null}),
         asset: parent.asset, direction: parent.direction || '', updatedAt: at,
         psychology: {...previous?.psychology, recordedAt: previous?.psychology.recordedAt || at, decisionCheck: check},
       };
@@ -217,10 +463,10 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
       feedback.textContent = planOnly.checked ? '调整计划已保存。' : (check.action === 'add' ? '加仓已记录。' : '减仓已记录。');
       return;
     }
-    const required = [[asset, '标的'], [thought, '行动的触发点'], [judgment, '对行情的判断和依据']];
+    const required = [[asset, '标的']];
     const confirmingPlan = event.submitter === savePlan;
     const selectedFields = Object.entries(planFields(action.value));
-    if (confirmingPlan) {
+    if (confirmingPlan && timing.value === 'before') {
       for (const [name, [label, , optional]] of selectedFields) {
         if (!optional) required.push([form.elements[name], label]);
       }
@@ -238,8 +484,18 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
       return;
     }
     const oldCheck = previous?.psychology.decisionCheck;
-    const symbol = asset.value.trim();
-    const check = {action: action.value, thought: thought.value.trim(), judgment: judgment.value.trim()};
+    const names = symbols();
+    if (!names.length || names.some(name => name.length > 80)) {
+      feedback.textContent = '请检查标的，每个名称需为 1 至 80 个字符。';
+      asset.focus();
+      return;
+    }
+    const symbol = names[0];
+    const check = {...oldCheck, action: action.value, thought: thought.value.trim(), judgment: judgment.value.trim()};
+    delete check.plan;
+    delete check.leverage;
+    delete check.investment;
+    if (!investment.disabled && investment.value !== '') check.investment = investment.valueAsNumber;
     if (!leverage.disabled && leverage.value !== '') check.leverage = leverage.valueAsNumber;
     const tradeDirection = direction.disabled ? '' : direction.value;
     const subjectChanged = previous && (previous.asset !== symbol || oldCheck.action !== check.action);
@@ -247,63 +503,163 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
       feedback.textContent = '这条自检已有复盘。要记录其他标的或动作，请点「新记一条」。';
       return;
     }
-    const at = stamp();
+    const after = timing.value === 'after';
+    if (entryMood.value) check.entryMood = entryMood.value;
+    else delete check.entryMood;
+    if (after) {
+      check.executedAt = oldCheck?.executedAt && occurred.value === localMinute(new Date(oldCheck.executedAt))
+        ? oldCheck.executedAt : eventTime.toISOString();
+    }
     const plan = Object.fromEntries(selectedFields.map(([name]) => [name, form.elements[name].value.trim()]));
     if (Object.values(plan).some(Boolean)) {
       const unchanged = oldCheck?.plan && !subjectChanged && oldCheck.thought === check.thought && oldCheck.judgment === check.judgment &&
-        (previous.direction || '') === tradeDirection && oldCheck.leverage === check.leverage &&
+        (previous.direction || '') === tradeDirection && oldCheck.leverage === check.leverage && oldCheck.investment === check.investment &&
         Object.keys(plan).every(name => oldCheck.plan[name] === plan[name]);
-      check.plan = {...plan, checkedAt: confirmingPlan ? at : (unchanged && oldCheck.plan.checkedAt) || ''};
+      check.plan = {...plan, checkedAt: confirmingPlan && !after ? at : (unchanged && oldCheck.plan.checkedAt) || ''};
     }
+    if (oldCheck?.plan && !oldCheck.originalPlan && selectedFields.some(([name]) => oldCheck.plan[name] !== plan[name]))
+      check.originalPlan = oldCheck.plan;
+    rememberInitialAmounts(check, oldCheck);
     const trade = {
-      ...(previous || {id: id(), date: today(), status: 'planned', createdAt: at, actions: [], maxRisk: null}),
+      ...(previous || {id: id(), createdAt: at, actions: [], maxRisk: null}),
+      date: after ? eventDate : previous?.date || today(),
+      status: after ? (alreadyClosed.checked ? 'closed' : 'open') : previous?.status || 'planned',
       asset: symbol, direction: tradeDirection, updatedAt: at,
-      psychology: {...previous?.psychology, stage: 'before', recordedAt: previous?.psychology.recordedAt || at,
-        decisionBasis: 'unknown', decisionCheck: check},
+      psychology: {...previous?.psychology, stage: after ? 'after' : 'before', recordedAt: previous?.psychology.recordedAt || at,
+        ...(previous && {supplementedAt: at}), decisionBasis: 'unknown', decisionCheck: check},
     };
+    if (batchMode() && (event.submitter === queueEntry || queued.length || names.length > 1)) {
+      const entries = names.map((name, index) => ({...structuredClone(trade), asset: name, id: index ? id() : trade.id}));
+      const batch = [...queued, ...entries];
+      if (event.submitter === queueEntry) {
+        const mode = action.value;
+        const stage = timing.value;
+        const date = occurred.value;
+        loadRecord(null, mode);
+        timing.value = stage;
+        notes.open = stage === 'before';
+        occurred.value = date;
+        updateTiming();
+        queued = batch;
+        updateBatch();
+        cache();
+        asset.focus();
+        return;
+      }
+      if (!(await saveRecord(batch))) return;
+      loadRecord(null, 'entry');
+      feedback.textContent = '已保存 ' + batch.length + ' 笔 · ' + batch.map(t => t.asset).join('、');
+      return;
+    }
     if (!(await saveRecord(trade, previous))) return;
     recordId = trade.id;
-    for (const input of actionInputs) input.disabled = changesPosition(input.value);
-    newRecord.hidden = false;
-    feedback.textContent = `${symbol} · ${confirmingPlan ? '计划已保存' : '当时的想法已保存'}，可以在「决策复盘」回看。`;
+    asset.value = symbol;
+    if (after) occurred.value = localMinute(new Date(check.executedAt));
+    updateTiming();
+    updateBatch();
+    for (const input of actionInputs) input.disabled = input.value !== check.action;
+    newRecord.hidden = reopenButton.hidden = Boolean(dialog);
+    saveDecision.textContent = '更新这笔记录';
+    feedback.textContent = `${symbol} · ${confirmingPlan ? '计划已保存' : after ? '开仓记录已保存' : '自检已保存'}，可以在「决策复盘」回看。`;
   });
 
   async function saveRecord(trade, previous) {
+    draftConfirm.textContent = '';
     form.dataset.saving = 'true';
+    form.inert = true;
     try {
-      const saved = await save(trade, previous || null, {});
+      const saved = Array.isArray(trade) ? await saveBatch(trade) : await save(trade, previous || null, {});
+      if (saved) {
+        drafts.write(draftKey, null);
+        draftStatus.textContent = '';
+        discard.hidden = true;
+        dialog?.close();
+      }
       if (!saved) feedback.textContent = '保存失败，请重试。';
       return saved;
     } finally {
+      form.inert = false;
       delete form.dataset.saving;
     }
   }
 
-  return {openEdit: loadRecord, openPosition: (parentId, plan) => loadRecord(null, plan?.action || 'add', parentId, plan), reset: () => loadRecord(), refreshParents};
+  function openBackfill() {
+    draftKey = 'backfill';
+    initial = () => {
+      loadRecord(null, 'entry');
+      form.querySelector('.stage-choice').hidden = false;
+      for (const input of actionInputs) input.closest('label').hidden = changesPosition(input.value);
+      judgment.placeholder = '补记开仓时的判断和依据，可以稍后再填。';
+    };
+    initial();
+    restore();
+    dialog.querySelector('h2').textContent = '补录决策';
+    dialog.showModal();
+    dialog.scrollTop = 0;
+    asset.focus({preventScroll: true});
+  }
+
+  function open(trade, mode, source = trade) {
+    const position = changesPosition(mode);
+    draftKey = mode + ':' + source.id;
+    initial = () => {
+      loadRecord(mode === 'edit' ? trade : null, mode, trade.id, source !== trade ? source.psychology.decisionCheck : null);
+      form.querySelector('.stage-choice').hidden = true;
+      parentField.closest('label').hidden = position;
+      judgment.placeholder = '写下判断和新出现的证据。';
+      if (mode === 'reentry') {
+        asset.value = trade.asset;
+        direction.value = trade.direction || '';
+        leverage.value = trade.psychology.decisionCheck?.leverage ?? '';
+        judgment.placeholder = '这次出现了什么新信号？上一笔的判断哪里变了？';
+        saveDecision.textContent = '保存为新一笔';
+      } else if (mode === 'edit') {
+        details.querySelector('summary').textContent = '开仓计划 · 中途移动止盈止损请用「记录调整」';
+        details.open = true;
+        saveDecision.textContent = '保存修改';
+      }
+    };
+    initial();
+    restore();
+    if (position) parentField.value = trade.id;
+    else saveDecision.textContent = mode === 'edit' ? '保存修改' : '保存为新一笔';
+    dialog.querySelector('h2').textContent = trade.asset + ' · ' + (actions[mode] || '查看 / 补充计划');
+    dialog.showModal();
+    (position ? changeSize : asset).focus({preventScroll: true});
+  }
+  if (dialog) {
+    dialog.oncancel = event => { if (form.dataset.saving) event.preventDefault(); };
+    dialog.querySelector('[data-close]').onclick = () => { if (!form.dataset.saving) dialog.close(); };
+  } else loadRecord(null, 'entry');
+  function refreshRecord(trade) {
+    if (trade.id === recordId && discard.hidden) loadRecord(trade);
+  }
+  return {open, openBackfill, restore, refreshRecord, reset: () => loadRecord(null, 'entry'), refreshParents};
 }
 
 export function processSummaryMarkup(trades, from, to) {
   const notes = trades.filter(t => t.psychology?.decisionCheck && !changesPosition(t.psychology.decisionCheck.action) && t.psychology.stage !== 'after' &&
     (!from || t.date >= from) && (!to || t.date <= to));
-  if (!notes.length) return '<p class="privacy">所选日期范围内还没有看单自检。</p>';
+  if (!notes.length) return '<p class="privacy">所选日期范围内还没有开仓前自检。</p>';
   const rows = Object.entries({...actions, ...exitActions, ...moods}).map(([key, label]) => {
     const group = notes.filter(({psychology: {decisionCheck}}) => (decisionCheck.action || decisionCheck.mood) === key);
     if (!group.length) return '';
     const counts = Object.keys(outcomes).map(o => group.filter(t => t.psychology.processReview?.outcome === o).length);
     return `<tr><th>${label}</th><td>${group.length}</td>${counts.map(n => `<td>${n}</td>`).join('')}<td>${group.length - counts.reduce((a,b) => a + b, 0)}</td></tr>`;
   }).join('');
-  return `<table class="analysis-table"><caption>看单自检与实际执行 · 按自检日期统计</caption><thead><tr><th>想做的动作或旧记录状态</th><th>次数</th>${Object.values(outcomes).map(label => `<th>${label}</th>`).join('')}<th>待复盘</th></tr></thead><tbody>${rows}</tbody></table>`;
+  return `<table class="analysis-table"><caption>开仓前自检与实际执行 · 按自检日期统计</caption><thead><tr><th>想做的动作或旧记录状态</th><th>次数</th>${Object.values(outcomes).map(label => `<th>${label}</th>`).join('')}<th>待复盘</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 function checkDetailsMarkup(check, esc) {
   if (!check.action) return `<p>入场信号 · ${esc(signals[check.signal] || '未填')}　止损风险 · ${esc(risks[check.risk] || '未填')}</p>
     ${check.fact ? `<p class="original-plan">${esc(check.fact)}</p>` : ''}`;
   const plan = Object.entries(planFields(check.action)).filter(([name]) =>
-    !['riskAtStop', 'profitAtTake', 'totalRisk'].includes(name) && check.plan?.[name]);
-  return `<dl class="decision-notes">
-      <dt>为什么想行动</dt><dd>${esc(check.thought || '')}</dd>
-      <dt>当时的判断与依据</dt><dd>${esc(check.judgment || '')}</dd></dl>
-    ${plan.length ? `<details class="decision-plan"><summary>${check.plan.checkedAt ? '当时确认的计划' : '当时记录的计划草稿'}</summary>
+    !Object.hasOwn(exitPlanFields, name) && name !== 'totalRisk' && check.plan?.[name]);
+  return `${check.thought || check.judgment ? `<dl class="decision-notes">
+      ${check.thought ? `<dt>为什么想行动</dt><dd>${esc(check.thought)}</dd>` : ''}
+      ${check.judgment ? `<dt>当时的判断与依据</dt><dd>${esc(check.judgment)}</dd>` : ''}</dl>` : ''}
+    ${check.originalPlan ? `<details class="decision-plan"><summary>首次保存的计划</summary><dl class="decision-notes">${Object.entries(planFields(check.action)).filter(([name]) => check.originalPlan[name]).map(([name,[label]]) => `<dt>${label}</dt><dd>${esc(check.originalPlan[name])}</dd>`).join('')}</dl></details>` : ''}
+    ${plan.length ? `<details class="decision-plan"><summary>${check.plan.checkedAt ? '已确认的计划' : '计划草稿'}</summary>
       <dl class="decision-notes">${plan.map(([name, [label]]) => `<dt>${label}</dt><dd>${esc(check.plan[name])}</dd>`).join('')}</dl></details>` : ''}`;
 }
 
@@ -323,13 +679,137 @@ function actualResultMarkup({actualPnl, actualReturnPct}) {
   return [amount, percent].filter(Boolean).join(' · ') || '—';
 }
 
-function expectedPnlMarkup(check, review, esc) {
+const multipleFormat = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 2});
+const signedMultiple = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 2, signDisplay: 'exceptZero'});
+
+function estimateSide(label, amount, level, loss, esc) {
+  const raw = String(amount ?? '').trim();
+  const magnitude = readExpectedDollars(raw);
+  const prefix = loss ? '−' : '+';
+  const value = magnitude !== null
+    ? (magnitude ? prefix : '') + usdtFormat.format(magnitude) + (/USDT$/i.test(raw) ? ' USDT' : ' USD')
+    : (/^\d+(?:\.\d+)?%$/.test(raw) && parseFloat(raw) ? prefix : '') + raw;
+  const price = String(level ?? '').trim();
+  return `<div class="estimate-side ${loss ? 'pnl-loss' : 'pnl-gain'}">
+    <span>${label}</span><strong>${esc(value || '—')}</strong>
+    ${price ? `<small>${loss ? '止损位' : '止盈位'} ${esc(price)}</small>` : ''}
+  </div>`;
+}
+
+function pnlComparison(trade, esc) {
+  const {decisionCheck: check} = trade.psychology;
+  const review = trade.psychology.processReview || {};
   const plan = check.plan || {};
-  const estimates = [
-    ['止损预计亏损', plan.riskAtStop, 'negative'],
-    ['止盈预计盈利', plan.profitAtTake, 'positive'],
-    ['调整后预计止损亏损', plan.totalRisk, 'negative'],
-  ];
+  const entry = ['entry', 'reentry'].includes(check.action);
+  const skipped = review.outcome === 'noTrade' || ['skipped', 'cancelled'].includes(trade.status);
+  const final = Boolean(review.archivedAt) || trade.status === 'closed';
+  const canMark = entry && !skipped && !final;
+  const confirmHolding = canMark && trade.status === 'planned' && !hasExecuted(review.outcome);
+  const corrected = Boolean(review.archivedAt) && Object.hasOwn(review, 'correctedRiskAtStop');
+  const slAmount = corrected ? review.correctedRiskAtStop : plan.riskAtStop;
+  const planned = corrected || Object.keys(exitPlanFields).some(key => String(plan[key] ?? '').trim());
+  if (!planned && (!entry || skipped)) return '';
+
+  const latest = canMark ? (trade.actions || []).reduce((last, item) =>
+    item.type === 'mark' && Number.isFinite(item.unrealizedPnl) && (!last || Date.parse(item.at) > Date.parse(last.at))
+      ? item : last, null) : null;
+  const amount = skipped ? null : final ? review.actualPnl : latest?.unrealizedPnl;
+  const label = skipped ? '未执行' : final ? '最终净盈亏' : canMark ? '当前浮动盈亏' : '待确认开仓';
+  const result = !skipped && final ? actualResultMarkup(review)
+    : Number.isFinite(amount) ? `<span class="${pnlClass(amount)}">${signedFormat.format(amount)} USD</span>` : '—';
+  const editor = canMark ? `<details class="pnl-update">
+    <summary>${latest ? '更新' : '填写浮盈亏'}</summary>
+    ${confirmHolding ? '<small>已开仓才填写，保存后会标记为持仓中。</small>' : ''}
+    <form data-pnl-mark data-action-form="${esc(trade.id)}">
+      <input type="hidden" name="type" value="mark">
+      <input type="hidden" name="note" value="">
+      <label class="field"><span>浮动盈亏（USD）</span><input type="number" name="unrealizedPnl" step="any" required
+        placeholder="亏损填负数" value="${latest?.unrealizedPnl ?? ''}"></label>
+      <button class="primary" type="submit">保存</button>
+    </form>
+  </details>` : '';
+
+  const risk = readExpectedDollars(slAmount);
+  const reward = readExpectedDollars(plan.profitAtTake);
+  const initialRisk = review.archivedAt ? lossBudget(trade.psychology) : initialRiskAmount(check);
+  const ratios = [];
+  if (risk > 0 && reward !== null) ratios.push('计划风险收益比 1 : ' + multipleFormat.format(reward / risk));
+  if (initialRisk > 0 && Number.isFinite(amount)) {
+    ratios.push(`1R = ${usdtFormat.format(initialRisk)}`);
+    ratios.push(`${final ? '实际' : '浮动'}收益 <b class="${pnlClass(amount)}">${signedMultiple.format(amount / initialRisk)}R</b>`);
+  }
+  return `<div class="estimate-comparison${planned ? '' : ' result-only'}">
+    ${planned ? estimateSide(corrected ? 'SL 预计亏损 · 已更正' : 'SL 预计亏损', slAmount, plan.stop, true, esc) : ''}
+    <div class="estimate-current">
+      <span>${label}</span><strong>${result}</strong>
+      ${latest ? `<small>手动更新 · ${esc(displayTime(latest.at))}</small>` : ''}
+      ${editor}
+    </div>
+    ${planned ? estimateSide('TP 预计盈利', plan.profitAtTake, plan.takeProfit, false, esc) : ''}
+  </div>${ratios.length ? `<div class="estimate-ratios">${ratios.map(text => `<span>${text}</span>`).join('')}</div>` : ''}`;
+}
+
+const percentFormat = new Intl.NumberFormat('zh-CN', {style: 'percent', maximumFractionDigits: 2});
+const percentText = ratio => Number.isFinite(ratio) ? percentFormat.format(ratio) : '—';
+const tpRatioLabel = '实际止盈 ÷ 预期止盈';
+const slRatioLabel = '实际止损 ÷ 预期止损';
+
+function exitComparisonMarkup(trade) {
+  const comparison = compareExitToPlan(trade);
+  if (!comparison) return '';
+  const {kind, target, ratio, gap} = comparison;
+  const unavailable = {
+    missingActual: '未填最终净盈亏，暂不计算偏差',
+    missingTP: '缺少有效的预期止盈金额，不计入止盈比例均值',
+    missingSL: '缺少有效的预期止损金额，不计入止损比例均值',
+    flat: '净盈亏持平，单独计数',
+  };
+  if (unavailable[kind]) return `<p class="comparison-note">${unavailable[kind]}</p>`;
+
+  const win = kind === 'win';
+  const direction = win ? (gap > 0 ? '高于目标' : '低于目标') : (gap > 0 ? '超出预算' : '少亏');
+  const difference = gap === 0 ? (win ? '刚好达标' : '符合预算')
+    : `${direction} ${percentText(Math.abs(gap) / target)}（${usdtFormat.format(Math.abs(gap))} USD）`;
+  return `<div class="exit-comparison">
+    <span>${win ? tpRatioLabel : slRatioLabel}（USD）${comparison.fromExpectation ? ' · 采用初次预期盈亏' : ''}</span>
+    <strong>${usdtFormat.format(Math.abs(trade.psychology.processReview.actualPnl))} ÷ ${usdtFormat.format(target)} = ${percentText(ratio)}</strong>
+    <strong class="${pnlClass(win ? gap : -gap)}">${difference}</strong>
+  </div>`;
+}
+
+function comparisonSummaryMarkup(archived) {
+  const stats = summarizeExitComparisons(archived);
+  if (!stats.eligible) return '';
+  const overrunTone = stats.overBudgetCount ? 'negative' : '';
+  const noLossSample = '暂无可对比的亏损单';
+  const metric = (label, value, note, tone = '') => `<div class="metric">
+    <div class="metric-label">${label}</div><div class="metric-value compact-value ${tone}">${value}</div>
+    <div class="metric-sub">${note}</div></div>`;
+  return `<section class="comparison-summary" aria-label="实际与预期对比">
+    <h3>实际与预期对比</h3>
+    <div class="analysis-metrics">
+      ${metric(tpRatioLabel, percentText(stats.meanTP), stats.win ? `${stats.win} 笔盈利单的平均比例` : stats.missingTP ? `${stats.missingTP} 笔盈利单缺有效预期盈利金额` : '暂无盈利单')}
+      ${metric(slRatioLabel, percentText(stats.meanSL), stats.loss ? `${stats.loss} 笔亏损单的平均比例` : stats.missingSL ? `${stats.missingSL} 笔亏损单缺有效预期亏损金额` : '暂无亏损单', stats.meanSL > 1 ? 'negative' : '')}
+      ${metric('超预算发生率', percentText(stats.overBudgetRate), stats.loss ? `超预算 ${stats.overBudgetCount} / ${stats.loss} 笔` : noLossSample, overrunTone)}
+      ${metric('平均超亏幅度', percentText(stats.meanLossOverrun), stats.loss ? `整体影响 ${percentText(stats.overallLossOverrun)}` : noLossSample, overrunTone)}
+    </div>
+    <details><summary>统计口径 · 有效对账样本 ${stats.included} / ${stats.eligible} 笔 · 持平 ${stats.flat} 笔</summary>
+      <p>缺实际盈亏 ${stats.missingActual} 笔，缺有效 TP ${stats.missingTP} 笔，缺有效 SL ${stats.missingSL} 笔。</p>
+      <p>先算每笔的比例，再分别取平均，每笔权重相同。两笔比例为 50% 和 120% 时，平均为 85%。</p>
+      <p>按整笔最终净盈亏分组，含手动和分批平仓。盈利单用净盈利除以初始 TP 预计盈利，亏损单用净亏损绝对值除以初始 SL 预计亏损。</p>
+      <p>超预算发生率是超预算笔数占可对比亏损单的比例。平均超亏幅度只看超预算的交易，逐笔用超出金额除以预计亏损，再取平均。</p>
+      <p>整体影响按全部可对比亏损单取平均，未超预算的按 0% 计。比如 10 笔中只有 1 笔超亏 50%，发生率为 10%，平均超亏幅度为 50%，整体影响为 5%。</p>
+      <p>默认取 TP 或 SL 首次有效的预计金额。缺少时，盈利单可用「初次预期盈亏」中的正数，亏损单可用负数的绝对值。更正过 SL 的交易按更正后的金额计算。</p>
+      <p>USD 和 USDT 按相同面值比较。空白、零目标、百分比或价格条件不作分母。实际净盈亏为 0 的交易只计入持平。持仓浮盈亏、未成交和加减仓记录不参与。</p>
+    </details>
+  </section>`;
+}
+
+function expectedPnlMarkup(trade, esc) {
+  const {decisionCheck: check} = trade.psychology;
+  const review = trade.psychology.processReview || {};
+  const plan = check.plan || {};
+  const estimates = [['调整后预计止损亏损', plan.totalRisk, 'negative']];
   const amount = readExpectedPnl(review);
   if (amount !== null || review.expectedResult || review.expectedAmount) {
     estimates.push(['初次预期盈亏', expectationText(review), amount === null
@@ -337,7 +817,8 @@ function expectedPnlMarkup(check, review, esc) {
   }
   const rows = estimates.filter(([, value]) => value != null && value !== '').map(([label, value, color]) =>
     `<div><dt>${label}</dt><dd class="${color}">${esc(value)}</dd></div>`).join('');
-  return rows ? `<dl class="expected-pnl-summary">${rows}</dl>` : '';
+  return pnlComparison(trade, esc) + exitComparisonMarkup(trade) +
+    (rows ? `<dl class="expected-pnl-summary">${rows}</dl>` : '');
 }
 
 export function reviewReconciliationMarkup(trades, from, to, esc, editingId = '', positionRecords = () => '') {
@@ -365,6 +846,7 @@ export function reviewReconciliationMarkup(trades, from, to, esc, editingId = ''
     <div class="metric"><div class="metric-label">执行偏离</div><div class="metric-value">${deviated.length}</div><div class="metric-sub">最后没有执行 ${noTrade.length} 次</div></div>
     <div class="metric reconciliation-return"><div class="metric-label">对账收益 · 实际净盈亏</div><div id="reconciliation-return" class="metric-value compact-value ${pnlClass(actual.net)}">${actual.included ? `${signedFormat.format(actual.net)} USD` : '—'}</div>
     <div class="metric-sub">已录实际盈亏 ${actual.included} / ${actual.eligible} 笔</div></div></div>
+    ${comparisonSummaryMarkup(archived)}
     ${notes.length
       ? `<table class="analysis-table actual-returns-table"><caption>实际行动与净盈亏</caption><thead><tr><th scope="col">实际行动</th><th scope="col">次数</th><th scope="col">已录盈亏</th><th scope="col">实际盈 / 亏 / 平</th><th scope="col">实际净盈亏</th></tr></thead><tbody>${actualRow('followed', followed)}${actualRow('deviated', deviated)}${noPlan.length ? actualRow('executed', noPlan) : ''}${actualRow('noTrade', noTrade)}</tbody></table>`
       : '<div class="empty"><strong>所选日期内没有决策记录</strong></div>'}
@@ -372,9 +854,14 @@ export function reviewReconciliationMarkup(trades, from, to, esc, editingId = ''
     ${archivedCards || '<div class="empty"><strong>还没有已归档复盘</strong>保存复盘后点击「归档复盘」，记录会移到这里并锁定。</div>'}`;
 }
 
-function reviewFieldsMarkup(review, esc) {
-  return `<label class="field"><span>实际行动</span><select name="outcome" required><option value="">选择实际行动</option>${Object.entries(outcomes).map(([key, label]) => `<option value="${key}" ${review.outcome === key ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
-    <label class="field"><span>备注（选填）</span><textarea name="lesson" rows="1" maxlength="400" placeholder="下次想改的一件事">${esc(review.lesson || '')}</textarea></label>
+function reviewFieldsMarkup(review, esc, executed) {
+  const choice = review.execution || ({executed:'unplanned', noTrade:'skipped'})[review.outcome];
+  const legacy = !choice && review.outcome ? `<option selected value="${esc(review.outcome)}">保留旧记录 · ${esc(outcomes[review.outcome])}</option>` : '';
+  return `<label class="field full"><span>对照开仓时的条件，实际发生了什么？</span>
+    <select name="execution" required><option value="">选择最影响结果的一项</option>${legacy}${Object.entries(executionChoices).filter(([key]) => !executed || key !== "skipped").map(([key,[label]]) => `<option value="${key}" ${choice === key ? 'selected' : ''}>${label}</option>`).join('')}</select>
+    <small>事先约定的移动止损算按计划。临时依据新信号调整也算计划外，单独记录原因。</small></label>
+    <label class="field"><span>哪个判断被验证或推翻？（选填）</span><textarea name="evidence" rows="2" maxlength="400" placeholder="例如，突破后没有站稳，原来的入场依据失效">${esc(review.evidence || '')}</textarea></label>
+    <label class="field"><span>再遇到这种情况，我会怎么做？（选填）</span><textarea name="lesson" rows="2" maxlength="400" placeholder="写一条具体的触发条件和动作">${esc(review.lesson || '')}</textarea></label>
     ${biasFieldsMarkup(review.biasTags)}`;
 }
 
@@ -409,53 +896,90 @@ export function positionRecordEditorMarkup(trade, esc, parentOptions = '') {
   </form>`;
 }
 
+export const positionButtons = '<button type="button" class="secondary" data-action="add">加仓</button><button type="button" class="secondary" data-action="reduce">减仓</button>';
+
 export function decisionReviewMarkup(trade, esc, positionReviews = '', missingParent = false, specialEditing = false) {
   const p = trade.psychology, check = p.decisionCheck, review = p.processReview || {};
   if (changesPosition(check.action)) return positionRecordMarkup(trade, esc, missingParent);
-  const isBackfill = p.stage === 'after';
+  const late = p.stage === 'after' && Boolean(check.executedAt);
+  const isBackfill = p.stage === 'after' && !late;
   const archived = Boolean(review.archivedAt);
   const locked = archived && !specialEditing;
   const legacyExit = Object.hasOwn(legacyExitActions, check.action);
   const action = legacyExit ? '平仓' : newBackfillActions[check.action] || check.action;
-  const tag = isBackfill ? '事后补录 · ' + esc(action) : check.action ? '想做 · ' + esc(action) : '开单前 · ' + esc(moods[check.mood] || '状态未填');
+  let tag = check.action ? '想做 · ' + esc(action) : '开单前 · ' + esc(moods[check.mood] || '状态未填');
+  if (isBackfill) tag = '事后补录 · ' + esc(action);
+  else if (late || trade.status === 'open' || trade.status === 'closed') {
+    const timing = late ? '开仓后补记' : '开仓前自检';
+    tag = timing + ' · ' + (trade.status === 'closed' ? '已平仓' : '持仓中') + ' · ' + esc(action || '开仓');
+  }
   const exitRecord = p.exitReview || {};
-  const exitMethod = Object.hasOwn(exitReviewMethods, exitRecord.method) ? exitReviewMethods[exitRecord.method] : '';
+  const exitMethod = exitMethodText(exitRecord);
+  const exitMotive = Object.hasOwn(exitMotives, exitRecord.motive) ? exitMotives[exitRecord.motive] : '';
   const previousMethod = legacyExitMethod(trade);
   const previousDetails = legacyExitText(exitRecord);
   const showExit = archived && review.outcome !== 'noTrade' &&
-    (canRecordExit(trade) || exitMethod || previousMethod || Number.isFinite(review.actualPnl) || Number.isFinite(review.actualReturnPct));
+    (canRecordExit(trade) || exitMethod || exitMotive || previousMethod || Number.isFinite(review.actualPnl) || Number.isFinite(review.actualReturnPct));
   const exitNotes = showExit ? `${exitRecord.note ? `<p class="backfill-note"><strong>退出备注</strong><br>${esc(exitRecord.note)}</p>` : ''}
     ${previousDetails || (exitMethod && previousMethod) ? `<details><summary>查看旧退出明细</summary><p>${esc([exitMethod ? previousMethod : '', previousDetails].filter(Boolean).join(' · '))}</p></details>` : ''}` : '';
   const summary = `<dl class="backfill-summary">
     <div><dt>发生日期</dt><dd>${esc(trade.date)}</dd></div>
-    <div><dt>执行情况</dt><dd>${esc(outcomes[review.outcome] || '未填写')}</dd></div>
-    ${showExit ? `<div><dt>退出方式</dt><dd>${esc(exitMethod || previousMethod || '未记录')}</dd></div>
-    <div><dt>最终实际净盈亏</dt><dd>${actualResultMarkup(review)}</dd></div>` : ''}
-  </dl>${exitNotes}${review.recentEvent ? `<p class="backfill-note"><strong>近期事件</strong><br>${esc(review.recentEvent)}</p>` : ''}${review.lesson ? `<p class="backfill-note"><strong>备注</strong><br>${esc(review.lesson)}</p>` : ''}`;
+    <div><dt>执行情况</dt><dd>${esc(executionChoices[review.execution]?.[0] || outcomes[review.outcome] || '未填写')}</dd></div>
+    ${showExit ? `<div><dt>实际退出方式</dt><dd>${esc(exitMethod || previousMethod || '未记录')}</dd></div>
+    ${exitMotive ? `<div><dt>主要退出原因</dt><dd>${esc(exitMotive)}</dd></div>` : ''}
+    ${['entry', 'reentry'].includes(check.action) ? '' : `<div><dt>最终实际净盈亏</dt><dd>${actualResultMarkup(review)}</dd></div>`}` : ''}
+  </dl>${review.evidence ? `<p class="backfill-note"><strong>判断验证</strong><br>${esc(review.evidence)}</p>` : ''}${exitNotes}${review.recentEvent ? `<p class="backfill-note"><strong>近期事件</strong><br>${esc(review.recentEvent)}</p>` : ''}${review.lesson ? `<p class="backfill-note"><strong>备注</strong><br>${esc(review.lesson)}</p>` : ''}`;
   const archiveButton = !archived && review.outcome ? '<button type="button" data-action="archive-review" class="secondary review-archive">归档复盘</button>' : '';
   const editor = isBackfill
     ? '<button type="button" data-action="edit-decision-backfill" class="secondary">编辑补录</button>'
     : `<details class="process-review-editor">
       <summary>${review.outcome ? '编辑复盘' : '填写复盘'} <small class="review-unsaved">未保存</small></summary>
       <form class="form-grid process-review-form" data-process-review="${esc(trade.id)}">
-      ${reviewFieldsMarkup(review, esc)}
-      <div class="field full review-save-actions"><button type="submit" class="primary">${specialEditing ? '保存特殊修改' : '保存复盘'}</button></div>
+      ${reviewFieldsMarkup(review, esc, late || trade.status === 'open')}
+      <div class="field full review-save-actions">${specialEditing ? '' : '<button type="button" class="quiet" data-action="discard-review">放弃草稿</button>'}<button type="submit" class="primary">${specialEditing ? '保存特殊修改' : '保存复盘'}</button></div>
       </form></details>`;
   const editPlan = !isBackfill && !specialEditing && Object.hasOwn(actions, check.action)
-    ? '<button type="button" data-action="edit-decision-check" class="quiet">查看或补计划</button>' : '';
-  return `<article class="panel trade-card ${archived ? 'archived-review' : ''}" data-id="${esc(trade.id)}"><div class="trade-name"><h3>${esc(trade.asset)}</h3>
+    ? '<button type="button" data-action="edit-decision-check" class="secondary">补充判断与计划</button>' : '';
+  const entry = ['entry', 'reentry'].includes(check.action);
+  const corrections = locked ? `<details class="archive-corrections">
+    <summary>更多操作</summary>
+    ${canRecordExit(trade) ? '<button type="button" class="quiet" data-action="correct-archived-amounts">更正盈亏</button>' : ''}
+    <button type="button" class="quiet" data-action="edit-archived-review">更正归档记录</button>
+  </details>` : '';
+  const content = `<div class="trade-name"><h3>${esc(trade.asset)}</h3>
     <span class="tag">${tag}</span>${trade.direction ? `<span class="tag">${esc(trade.direction)}</span>` : ''}
     ${Number.isFinite(check.leverage) ? `<span class="tag">${esc(check.leverage)}× 杠杆</span>` : ''}
     <span class="badge">${archived ? '已归档' : review.outcome ? '已复盘' : '待复盘'}</span></div>
-    ${expectedPnlMarkup(check, review, esc)}
+    ${entry ? `<div class="trade-shortcuts">
+      <button type="button" class="primary" data-action="reentry">重新开仓</button>
+      ${!locked ? editPlan : ''}
+      ${!locked && review.outcome !== 'noTrade' ? positionButtons : ''}
+    </div>` : ''}
+    ${investmentText(check) ? `<p class="investment-preview">${investmentText(check)}</p>` : ''}
+    ${expectedPnlMarkup(trade, esc)}
     ${isBackfill || locked || review.outcome ? summary : ''}
-    ${!isBackfill ? `<p class="trade-date">${esc(new Date(p.recordedAt || trade.createdAt).toLocaleString('zh-CN', {hour12:false}))}</p>${checkDetailsMarkup(check, esc)}` : ''}
+    ${check.entryMood && entryMoods[check.entryMood] ? `<span class="tag">当时心理 · ${esc(entryMoods[check.entryMood])}</span>` : ''}
+    ${!isBackfill ? `<p class="trade-date">${late ? '实际开仓 ' + esc(displayTime(check.executedAt)) + ' · ' : ''}首次记录 ${esc(displayTime(p.recordedAt || trade.createdAt))}${p.supplementedAt ? ' · 最近补充 ' + esc(displayTime(p.supplementedAt)) : ''}</p>${checkDetailsMarkup(check, esc)}` : ''}
     ${archived && Object.hasOwn(pnlDirections, review.result) ? `<p class="privacy">此前手填的实际结果 · ${pnlDirections[review.result]}</p>` : ''}
     ${biasTagsMarkup(review.biasTags, esc)}
     ${exitAdjustmentsMarkup(trade, esc, locked)}
-    ${locked ? '<details class="archive-corrections"><summary>更多操作</summary><button type="button" data-action="edit-archived-review" class="quiet">更正归档记录</button></details>'
-      : `${specialEditing ? '<p class="archive-notice">归档更正仅用于修正记录错误。保存后继续归档。</p>' : ''}<div class="review-card-actions">${editor}${archiveButton}</div>${editPlan}
+    ${locked ? '' : `${specialEditing ? '<p class="archive-notice">归档更正仅用于修正记录错误。保存后继续归档。</p>' : ''}<div class="review-card-actions">${editor}${archiveButton}</div>
         ${specialEditing ? `${canRecordExit(trade) ? '<button type="button" data-action="edit-archived-exit" class="quiet">更正退出结果</button>' : ''}<button type="button" data-action="cancel-archived-edit" class="quiet">退出更正</button>` : ''}`}
     ${positionReviews}
-    ${locked ? '' : specialEditing ? '<details class="archive-corrections"><summary>删除选项</summary><button type="button" data-action="delete" class="quiet">删除这条判断</button></details>' : '<div class="trade-card-delete"><button type="button" data-action="delete" class="danger">删除这条判断</button></div>'}</article>`;
+    ${locked ? corrections : specialEditing ? '<details class="archive-corrections"><summary>删除选项</summary><button type="button" data-action="delete" class="quiet">删除这条判断</button></details>' : '<div class="trade-card-delete"><button type="button" data-action="delete" class="danger">删除这条判断</button></div>'}`;
+  if (!archived) return `<article class="panel trade-card" data-id="${esc(trade.id)}">${content}</article>`;
+
+  const outcome = review.outcome === 'executed' ? '无计划可对照' : outcomes[review.outcome] || '未填写';
+  return `<article class="panel trade-card archived-review" data-id="${esc(trade.id)}">
+    <details class="archive-entry"${specialEditing ? ' open' : ''}>
+      <summary>
+        <span class="archive-symbol"><strong>${esc(trade.asset)}</strong> ${esc(trade.direction || action || '')}</span>
+        <time>${esc(trade.date)}</time>
+        <span class="archive-outcome">${esc(outcome)}</span>
+        <span class="archive-result">${showExit ? actualResultMarkup(review) : '—'}</span>
+        <span class="archive-toggle"><span>展开</span><span>收起</span></span>
+      </summary>
+      <div class="archive-body">${content}</div>
+    </details>
+  </article>`;
 }

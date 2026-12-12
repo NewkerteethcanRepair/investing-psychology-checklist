@@ -31,6 +31,82 @@ export function hasExecuted(outcome) {
   return ['followed', 'deviated', 'executed'].includes(outcome);
 }
 
+// The first plan can be partial. Keep the earliest usable amount for each side independently.
+function firstAmount(...values) {
+  return values.map(readExpectedDollars).find(value => value > 0);
+}
+
+export function initialRiskAmount(check) {
+  return firstAmount(check.initialRiskAtStop, check.originalPlan?.riskAtStop, check.plan?.riskAtStop);
+}
+
+function initialProfitAmount(check) {
+  return firstAmount(check.initialProfitAtTake, check.originalPlan?.profitAtTake, check.plan?.profitAtTake);
+}
+
+function comparisonTarget({decisionCheck, processReview}, win) {
+  // An explicit blank correction must not bring back the original budget.
+  if (!win && processReview && Object.hasOwn(processReview, 'correctedRiskAtStop')) {
+    return {target: processReview.correctedRiskAtStop, fromExpectation: false};
+  }
+  const planned = win ? initialProfitAmount(decisionCheck) : initialRiskAmount(decisionCheck);
+  if (planned) return {target: planned, fromExpectation: false};
+  const expected = readExpectedPnl(processReview);
+  const matches = win ? expected > 0 : expected < 0;
+  return {target: matches ? Math.abs(expected) : null, fromExpectation: matches};
+}
+
+export function lossBudget(psychology) {
+  return comparisonTarget(psychology, false).target;
+}
+
+export function rememberInitialAmounts(check, previous) {
+  check.initialRiskAtStop = (previous && initialRiskAmount(previous)) ?? initialRiskAmount(check);
+  check.initialProfitAtTake = (previous && initialProfitAmount(previous)) ?? initialProfitAmount(check);
+}
+
+export function compareExitToPlan(trade) {
+  const {processReview} = trade.psychology;
+  if (!processReview?.archivedAt || !canRecordExit(trade) || ['skipped', 'cancelled'].includes(trade.status)) return null;
+  const actual = processReview.actualPnl;
+  if (!Number.isFinite(actual)) return {kind: 'missingActual'};
+  if (actual === 0) return {kind: 'flat'};
+  const win = actual > 0;
+  const {target, fromExpectation} = comparisonTarget(trade.psychology, win);
+  if (!Number.isFinite(target) || target <= 0) return {kind: win ? 'missingTP' : 'missingSL'};
+  const ratio = Math.abs(actual) / target;
+  return {kind: win ? 'win' : 'loss', target, ratio, gap: Math.abs(actual) - target, fromExpectation};
+}
+
+export function summarizeExitComparisons(trades) {
+  const counts = {win: 0, loss: 0, flat: 0, missingActual: 0, missingTP: 0, missingSL: 0};
+  let eligible = 0, winSum = 0, lossSum = 0;
+  let overBudgetCount = 0, overrunSum = 0;
+  for (const trade of trades) {
+    const comparison = compareExitToPlan(trade);
+    if (!comparison) continue;
+    eligible++;
+    counts[comparison.kind]++;
+    if (comparison.kind === 'win') winSum += comparison.ratio;
+    if (comparison.kind === 'loss') {
+      lossSum += comparison.ratio;
+      if (comparison.gap > 0) {
+        overBudgetCount++;
+        overrunSum += comparison.gap / comparison.target;
+      }
+    }
+  }
+  return {
+    ...counts, eligible, included: counts.win + counts.loss,
+    meanTP: counts.win ? winSum / counts.win : null,
+    meanSL: counts.loss ? lossSum / counts.loss : null,
+    overBudgetCount,
+    overBudgetRate: counts.loss ? overBudgetCount / counts.loss : null,
+    meanLossOverrun: overBudgetCount ? overrunSum / overBudgetCount : counts.loss ? 0 : null,
+    overallLossOverrun: counts.loss ? overrunSum / counts.loss : null,
+  };
+}
+
 export function summarizeActualReturns(trades) {
   const summary = {eligible: 0, included: 0, wins: 0, losses: 0, flats: 0, net: 0};
   for (const trade of trades) {

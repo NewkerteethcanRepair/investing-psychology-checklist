@@ -83,7 +83,7 @@
         data-tab="new-view"
         type="button"
       >
-        看单自检
+        记录决策
       </button>
       <button
         class="tab"
@@ -112,13 +112,36 @@
       id="new-view"
       class="view active"
     >
+      <details
+        id="local-drafts"
+        class="panel"
+      >
+        <summary>本机草稿 <span id="draft-count">0</span></summary>
+        <div id="draft-list" />
+      </details>
       <section
         id="decision-check"
         class="panel quick-entry"
-        aria-label="看单自检与计划检查"
+        aria-label="记录决策与计划检查"
       />
     </section>
 
+    <dialog
+      id="decision-dialog"
+      aria-labelledby="decision-title"
+    >
+      <header class="draft-bar">
+        <h2 id="decision-title" />
+        <button
+          type="button"
+          class="quiet"
+          data-close
+        >
+          关闭
+        </button>
+      </header>
+      <section class="quick-entry" />
+    </dialog>
     <TradeHistory />
     <PsychologyAnalysis />
     <DecisionBackfill ref="backfillEditor" />
@@ -204,14 +227,14 @@ const headerMessages = {
     pickerLabel: "Title language",
     eyebrow: "Investment psychology · Personal trading journal",
     title: "Trading Psychology Journal",
-    intro: "Record your thinking before opening, reopening, or adding to a position. Log any adjustments when you review the decision.",
+    intro: "Start with the symbol and add your reasoning later. For past trades, select the original entry time.",
   },
   "zh-CN": {
     languageName: "简体中文",
     pickerLabel: "标题语言",
     eyebrow: "投资心理学 · 个人交易日志",
     title: "交易心理清单",
-    intro: "想开仓、重新开仓或加仓时，先记下当时的判断。持仓中的调整可以在决策复盘里补记。",
+    intro: "先记标的，稍后补充判断。过去的交易可选择实际开仓时间。",
   },
 };
 

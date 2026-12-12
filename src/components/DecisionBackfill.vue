@@ -112,6 +112,20 @@
           />
         </el-form-item>
       </div>
+      <div class="backfill-fields">
+        <el-form-item
+          v-for="([label, placeholder], key) in exitPlanFields"
+          :key="key"
+          :class="estimateFieldClass(key)"
+          :label="label + '（选填）'"
+        >
+          <el-input
+            v-model="draft[key]"
+            maxlength="300"
+            :placeholder="placeholder"
+          />
+        </el-form-item>
+      </div>
       <el-form-item
         class="expected-pnl-field"
         label="初次预期盈亏（刀，选填）"
@@ -210,7 +224,7 @@
 <script setup>
 import { commonBiasKeys, supplementalBiasKeys, reviewBiases, readBiasTags } from '../composables/reviewBiases';
 import { computed, nextTick, reactive, ref } from 'vue';
-import { legacyExitActions, newBackfillActions, outcomes, pnlDirections } from '../composables/decisionCheck';
+import { estimateFieldClass, exitPlanFields, legacyExitActions, newBackfillActions, outcomes, pnlDirections } from '../composables/decisionCheck';
 import { localDay } from '../composables/journalDates';
 import { readExpectedPnl, tradeDirections } from '../composables/reconciliationReturns.mjs';
 
@@ -250,6 +264,7 @@ function open(trade, onSave) {
     direction: trade?.direction || '',
     leverage: check?.leverage ?? undefined,
     outcome: review?.outcome || '',
+    ...Object.fromEntries(Object.keys(exitPlanFields).map(key => [key, check?.plan?.[key] ?? ''])),
     expectedPnl: expectedPnl ?? undefined,
     lesson: review?.lesson || '',
     biasTags: initialBiasTags.value,

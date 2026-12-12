@@ -14,6 +14,19 @@
       class="adjustment-form"
       @submit.prevent="submit"
     >
+      <p
+        v-if="draftMessage"
+        role="status"
+      >
+        {{ draftMessage }}
+        <el-button
+          text
+          :disabled="saving"
+          @click="discardDraft"
+        >
+          放弃草稿
+        </el-button>
+      </p>
       <el-form-item label="持仓期间是否调整？">
         <el-radio-group
           v-model="status"
@@ -126,7 +139,7 @@
           :disabled="saving"
           @click="cancel()"
         >
-          取消
+          关闭
         </el-button>
         <el-button
           type="primary"
@@ -141,7 +154,7 @@
 </template>
 
 <script setup>
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
 import { adjustmentReasons, adjustmentTargets, targetsForAdjustment } from '../composables/exitAdjustments';
 import { confirmDeletion } from '../composables/journalDialogs';
 
@@ -152,6 +165,12 @@ const error = ref('');
 const saving = ref(false);
 let nextKey = 0;
 let save;
+let context;
+const draftMessage = ref('');
+watch([items, status], () => {
+  if (!visible.value || !context) return;
+  draftMessage.value = context.write({status: status.value, items: items.value}) ? '草稿已存到本机' : '未缓存';
+}, {deep: true, flush: 'sync'});
 
 function draftItem(item = {}) {
   return {
@@ -166,7 +185,16 @@ function draftItem(item = {}) {
   };
 }
 
-function open(record, onSave) {
+async function discardDraft() {
+  if (!(await confirmDeletion('放弃未保存的调整？', '放弃草稿'))) return;
+  context.write(null);
+  visible.value = false;
+}
+
+function open(original, onSave, options) {
+  context = options;
+  const record = options.draft || original;
+  draftMessage.value = options.draft ? '已恢复本机草稿' : '';
   status.value = record?.status || '';
   items.value = (record?.items || []).map(draftItem);
   error.value = '';
@@ -175,7 +203,12 @@ function open(record, onSave) {
 }
 
 function addItem() {
-  items.value.push(draftItem());
+  const item = draftItem();
+  for (const target of Object.keys(adjustmentTargets)) {
+    const latest = [...items.value].reverse().find(entry => entry.targets.includes(target));
+    item.changes[target].from = latest ? latest.changes[target].to : (context.plan?.[target] || '').slice(0, 80);
+  }
+  items.value.push(item);
 }
 
 function startAdjustments() {
@@ -218,7 +251,10 @@ async function submit() {
       ])),
     })) : [];
     error.value = await save({status: status.value, items: entries});
-    if (!error.value) visible.value = false;
+    if (!error.value) {
+      context.write(null);
+      visible.value = false;
+    }
   } finally {
     saving.value = false;
   }
