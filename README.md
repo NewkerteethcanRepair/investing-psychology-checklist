@@ -3,7 +3,7 @@
 一个用 Vue 3 和 Element Plus 做的个人交易日志。想开仓、重新开仓或加仓时，记下当时为什么想行动、判断依据是什么。事后对照计划和实际操作，再看结果。
 
 - `cloudflare` 分支将 Vue 静态资源和 API 部署到同一个 Worker。原腾讯云版本留在 `main`。
-- 自定义域名 `www.cookbaleme.site`（待完成接入）
+- 自定义域名 `cookbaleme.site`（待完成接入）
 - 代码仓库 [investing-psychology-checklist](https://github.com/NewkerteethcanRepair/investing-psychology-checklist)
 
 ## 使用流程
@@ -45,7 +45,9 @@
 
 一笔仓位可能有多次委托。仓位历史按平仓或最近更新日期筛选，由委托整理的交易按最后一次委托日期筛选。同一筛选范围同时含两种来源时，最终盈亏汇总优先采用仓位历史。
 
-Cloudflare Access 验证邮箱身份。交易、操作流水、复盘、OKX 历史和规则模板保存在 D1，未完成的草稿只保存在当前浏览器。已有的交易日志 JSON 和 OKX 文件仍可从原入口导入。跨设备编辑时，如果另一端先保存，当前页面会提示刷新，避免覆盖新数据。
+首页默认使用游客模式，记录只保存在当前站点的浏览器 localStorage，同一浏览器配置下的访客可见。清除站点数据会删除本机记录。点击「登录云端」通过 /api/login 进入 Cloudflare Access，验证后回到 /?cloud=1。游客数据不自动上传，切换到游客也不会注销 Access，共用设备请退出登录。
+
+云端模式下，Cloudflare Access 验证邮箱身份。交易、操作流水、复盘、OKX 历史和规则模板保存在 D1，未完成的草稿只保存在当前浏览器。已有的交易日志 JSON 和 OKX 文件仍可从原入口导入。跨设备编辑时，如果另一端先保存，当前页面会提示刷新，避免覆盖新数据。
 
 ## 本地开发
 
@@ -53,7 +55,7 @@ Cloudflare Access 验证邮箱身份。交易、操作流水、复盘、OKX 历�
 
 ```bash
 npm ci
-npm run serve -- --host 127.0.0.1 --port 8080  # 只预览界面，无法登录或写入 D1
+npm run serve -- --host 127.0.0.1 --port 8080  # 可使用游客模式，无法登录或写入 D1
 ```
 
 ```bash
@@ -66,10 +68,10 @@ npm run build   # 生成 dist/ 静态网站
 ## 部署 Cloudflare 版本
 
 1. 在 Workers 和 Pages 中打开已有的 `investing-psychology-checklist`。生产分支使用 `cloudflare`，根目录使用仓库根目录，构建命令为 `npm run build`，部署命令为 `npx wrangler deploy`。不要使用仅上传静态文件的命令。
-2. 在 Cloudflare Access 中为实际访问的整个主机名启用登录，覆盖网页及 `/api/*`，允许策略只填写自己的邮箱。使用邮箱验证码时，启用 One-time PIN。其他预览和默认域名也应保护或关闭。
+2. 自定义域名绑定 Worker 后，允许公开首页和静态资源。若已有 Worker 级 Access 应用，保留它和原有邮箱白名单、AUD，单独为 cookbaleme.site 的首页 /、/js/* 和 /css/* 配置更具体的公开路径。切勿为整个域名设置 Bypass。确认 /api/login 和 /api/journal 仍受原应用保护。其他预览和默认域名应继续保护或关闭。
 3. 在 Worker 的运行时「设置 → 变量和机密」中配置 `ACCESS_TEAM_DOMAIN`（例如 `my-team.cloudflareaccess.com`，不要带协议或路径）和 `ACCESS_AUD`（该 Access 应用的 Application Audience 标签）。这两个值用于校验签名，不能用账户 ID 或 D1 ID 代替。配置未完成时 API 拒绝读写。
 4. 提交前检查 `wrangler.jsonc` 的数据库名称和 ID。文件已指定现有的 `investing-psychology-db`，发布时以 `DB` 绑定，不需要在静态 Worker 上手动添加。首次通过身份验证后访问 `GET /api/journal` 将自动建表。
-5. 用允许的邮箱登录，做一条测试记录，刷新核对，再在无痕窗口确认未登录时看不到数据。生产分支推送可能自动触发部署。
+5. 用允许的邮箱登录，做一条测试记录，刷新核对，再在无痕窗口确认游客可本地保存、刷新恢复，未登录不能读取云端数据。生产分支推送可能自动触发部署。
 
 ### 迁移与限制
 
@@ -83,7 +85,7 @@ npm run build   # 生成 dist/ 静态网站
 | --- | --- |
 | `src/App.vue`、`src/components/` | 页面导航、记录表单与列表 |
 | `src/composables/decisionCheck.js` | 看单自检、计划检查、决策复盘与对账 |
-| `src/composables/useJournal.js`、`cloudJournal.mjs` | 日志管理与同源 API |
+| `src/composables/useJournal.js`、`cloudJournal.mjs`、`localJournal.mjs` | 日志管理、同源 API 与游客本机存储 |
 | `worker/index.mjs`、`access.mjs`、`journal.mjs` | API、Access 验签和 D1 事务 |
 | `src/composables/okxPositions.mjs`、`okxOrderCsv.mjs`、`orderExecutions.mjs` | OKX 导入、合并和执行记录整理 |
 | `tests/` | 日志、执行记录与 CSV 导入测试 |

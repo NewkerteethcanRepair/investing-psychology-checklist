@@ -60,6 +60,13 @@ async function api(auth, data, status = 200, source = origin, bindings = env) {
 await api(a, undefined, 503, origin, {DB});
 await api(a, undefined, 503);
 redirectCerts = false;
+const login = async headers => worker.fetch(new Request(origin + '/api/login', {headers}), env);
+assert.equal((await login({})).status, 401);
+assert.equal((await login({'Cf-Access-Jwt-Assertion': b + 'bad'})).status, 401);
+const signedIn = await login({'Cf-Access-Jwt-Assertion': a});
+assert.equal(signedIn.status, 303);
+assert.equal(signedIn.headers.get('location'), '/?cloud=1');
+await api('', {account: 'a', version: '', clear: true}, 401);
 async function cookieLogin(cookie, headers = {}) {
   return worker.fetch(new Request(origin + '/api/journal', {
     headers: {Cookie: 'theme=dark; CF_Authorization=' + cookie + '; locale=zh', ...headers}

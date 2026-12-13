@@ -71,7 +71,7 @@
       class="quick-detail"
       open
     >
-      <summary>Cloudflare 账号</summary>
+      <summary>本机与云端</summary>
       <CloudSyncPanel />
     </details>
     <nav
