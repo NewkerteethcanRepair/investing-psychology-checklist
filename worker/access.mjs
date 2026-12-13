@@ -9,7 +9,9 @@ const json = s => JSON.parse(new TextDecoder().decode(decode(s)));
 
 async function publicKeys(issuer) {
   if (cached?.issuer === issuer && cached.until > Date.now()) return cached.keys;
-  const response = await fetch(issuer + '/cdn-cgi/access/certs', { redirect: 'error' });
+  // Our Workers compatibility date does not support redirect: 'error'.
+  // Manual mode leaves redirects as non-OK responses and never follows them.
+  const response = await fetch(issuer + '/cdn-cgi/access/certs', { redirect: 'manual' });
   if (!response.ok) throw new Error('Access keys unavailable');
   const { keys } = await response.json();
   cached = { issuer, keys, until: Date.now() + 300000 };
