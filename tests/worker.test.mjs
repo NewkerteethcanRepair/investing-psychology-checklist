@@ -31,8 +31,11 @@ const alg = {name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256'};
 const keys = await crypto.subtle.generateKey({...alg, modulusLength: 2048,
   publicExponent: new Uint8Array([1, 0, 1])}, true, ['sign', 'verify']);
 const jwk = await crypto.subtle.exportKey('jwk', keys.publicKey);
-globalThis.fetch = async url => {
+let redirectCerts = true;
+globalThis.fetch = async (url, options) => {
   assert.equal(url, 'https://example.cloudflareaccess.com/cdn-cgi/access/certs');
+  assert.equal(options.redirect, 'manual');
+  if (redirectCerts) return Response.redirect('https://other.example.org', 302);
   return Response.json({keys: [{...jwk, kid: 'local'}]});
 };
 const b64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -55,6 +58,20 @@ async function api(auth, data, status = 200, source = origin, bindings = env) {
   return result;
 }
 await api(a, undefined, 503, origin, {DB});
+await api(a, undefined, 503);
+redirectCerts = false;
+async function cookieLogin(cookie, headers = {}) {
+  return worker.fetch(new Request(origin + '/api/journal', {
+    headers: {Cookie: 'theme=dark; CF_Authorization=' + cookie + '; locale=zh', ...headers}
+  }), env);
+}
+assert.equal((await cookieLogin(a)).status, 200);
+assert.equal((await cookieLogin(await token({aud: 'journal'}))).status, 200);
+assert.equal((await cookieLogin(a, {'Cf-Access-Jwt-Assertion': 'bad'})).status, 401);
+for (const bad of ['bad', await token({aud: 'other'}), await token({exp: 1}),
+  await token({email: ''}), a.slice(0, -10) + 'AAAAAAAAAA']) {
+  assert.equal((await cookieLogin(bad)).status, 401);
+}
 for (const invalid of ['', 'bad', a.slice(0,-10) + 'AAAAAAAAAA', await token({exp: 1}),
   await token({aud: ['wrong']}), await token({iss: 'https://other.cloudflareaccess.com'})]) {
   await api(invalid, undefined, 401);
