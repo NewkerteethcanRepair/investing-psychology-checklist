@@ -96,11 +96,8 @@ button:not(.el-button):disabled {
   letter-spacing: 0.14em;
   text-transform: uppercase;
 }
-.eyebrow:before {
-  content: "";
-  width: 22px;
-  height: 2px;
-  background: var(--green);
+.eyebrow img {
+  flex: none;
 }
 header {
   display: flex;

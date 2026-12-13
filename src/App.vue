@@ -5,6 +5,12 @@
         class="eyebrow"
         :lang="headerLanguage"
       >
+        <img
+          :src="'./journal.svg'"
+          alt=""
+          width="28"
+          height="28"
+        >
         {{ headerCopy.eyebrow }}
       </div>
       <el-select
@@ -279,9 +285,6 @@ export default {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-}
-.journal-title-bar .eyebrow::before {
-  flex-shrink: 0;
 }
 .journal-language {
   flex: none;
