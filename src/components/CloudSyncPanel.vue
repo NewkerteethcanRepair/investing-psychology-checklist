@@ -4,32 +4,43 @@
     aria-label="云端同步"
   >
     <div>
-      <h2>云端同步</h2>
+      <h2 id="sync-title">
+        日志存储
+      </h2>
       <p
         id="cloud-status"
         aria-live="polite"
       >
-        正在验证 Cloudflare Access 身份并读取交易记录…
+        正在读取日志…
       </p>
     </div>
-    <button
-      id="cloud-login"
-      class="secondary hidden"
-      type="button"
-    >
-      刷新并重试
-    </button>
-    <div
-      id="cloud-user-controls"
-      class="cloud-actions hidden"
-    >
+    <div class="cloud-actions">
       <button
-        id="cloud-logout"
-        class="secondary"
+        id="guest-mode"
+        type="button"
+        class="secondary hidden"
+      >
+        切换到游客
+      </button>
+      <button
+        id="cloud-login"
+        class="secondary hidden"
         type="button"
       >
-        退出登录
+        登录云端
       </button>
+      <div
+        id="cloud-user-controls"
+        class="cloud-actions hidden"
+      >
+        <button
+          id="cloud-logout"
+          class="secondary"
+          type="button"
+        >
+          退出登录
+        </button>
+      </div>
     </div>
   </section>
 </template>

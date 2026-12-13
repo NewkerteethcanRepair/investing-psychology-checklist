@@ -265,7 +265,7 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
     feedback.textContent = '';
     draftConfirm.textContent = cache()
       ? '已保存到「记录决策 → 本机草稿」，可稍后继续填写。'
-      : '保存失败，请确认已登录并允许浏览器存储。';
+      : '保存失败，请确认已允许浏览器存储。';
   };
   function cache() {
     if (form.dataset.saving) return;
@@ -273,7 +273,7 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
     const values = Object.fromEntries(new FormData(form));
     if (!occurred.disabled && !occurred.value) values.occurred = localMinute(new Date());
     const ok = drafts.write(draftKey, {recordId, values, open: details.open, notesOpen: notes.open, queued});
-    draftStatus.textContent = ok ? '本机草稿已保存 · ' + new Date().toLocaleTimeString('zh-CN', {hour12: false}) : '未缓存，请检查登录或浏览器存储';
+    draftStatus.textContent = ok ? '本机草稿已保存 · ' + new Date().toLocaleTimeString('zh-CN', {hour12: false}) : '未缓存，请检查浏览器存储';
     discard.hidden = false;
     return ok;
   }

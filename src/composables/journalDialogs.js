@@ -8,7 +8,7 @@ function confirmOperation(message, title, label) {
   }).then(() => true, () => false);
 }
 
-export function confirmSave(form = null, message = '确认保存这次修改到云端？') {
+export function confirmSave(form = null, message = '确认保存这次修改到当前日志？') {
   if (form?.closest('dialog[open]')) return Promise.resolve(window.confirm(message));
   return confirmOperation(message, '确认保存', '确认保存');
 }
@@ -30,6 +30,6 @@ export function confirmDeletion(message, button = '确认删除', title = '确�
 }
 
 export async function confirmClearJournal(isCurrentAccount) {
-  const message = '将删除当前账号的交易日志、复盘、操作流水和整理后的执行记录。原始委托与成交会保留。清空后无法恢复。';
+  const message = '将删除当前日志中的交易记录、复盘、操作流水和整理后的执行记录。原始委托与成交会保留。清空后无法恢复。';
   return isCurrentAccount() && await confirmDeletion(message, '确认清空', '清空记录') && isCurrentAccount();
 }
