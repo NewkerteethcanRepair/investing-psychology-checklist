@@ -55,6 +55,18 @@ async function api(auth, data, status = 200, source = origin, bindings = env) {
   return result;
 }
 await api(a, undefined, 503, origin, {DB});
+async function cookieLogin(cookie, headers = {}) {
+  return worker.fetch(new Request(origin + '/api/journal', {
+    headers: {Cookie: 'theme=dark; CF_Authorization=' + cookie + '; locale=zh', ...headers}
+  }), env);
+}
+assert.equal((await cookieLogin(a)).status, 200);
+assert.equal((await cookieLogin(await token({aud: 'journal'}))).status, 200);
+assert.equal((await cookieLogin(a, {'Cf-Access-Jwt-Assertion': 'bad'})).status, 401);
+for (const bad of ['bad', await token({aud: 'other'}), await token({exp: 1}),
+  await token({email: ''}), a.slice(0, -10) + 'AAAAAAAAAA']) {
+  assert.equal((await cookieLogin(bad)).status, 401);
+}
 for (const invalid of ['', 'bad', a.slice(0,-10) + 'AAAAAAAAAA', await token({exp: 1}),
   await token({aud: ['wrong']}), await token({iss: 'https://other.cloudflareaccess.com'})]) {
   await api(invalid, undefined, 401);

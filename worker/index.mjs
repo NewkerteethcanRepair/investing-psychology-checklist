@@ -14,7 +14,8 @@ export default {
     if (!env.DB || !/^[a-z0-9-]+\.cloudflareaccess\.com$/i.test(env.ACCESS_TEAM_DOMAIN || '') ||
         !env.ACCESS_AUD) return error('请先配置 D1 绑定与 Cloudflare Access。', 503);
     const user = await identity(request, env);
-    if (!user) return error('请刷新页面，通过 Cloudflare Access 登录。', 401);
+    if (user?.error) return error(user.error, user.status || 401);
+    if (!user) return error('Access 登录凭证无效或已过期，请重新登录。', 401);
     try {
       if (request.method === 'GET') return reply({user, ...await load(env.DB, user.id)});
       if (request.method !== 'POST') return error('不支持的请求方式', 405);
