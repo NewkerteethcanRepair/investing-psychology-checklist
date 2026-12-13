@@ -45,9 +45,9 @@
 
 一笔仓位可能有多次委托。仓位历史按平仓或最近更新日期筛选，由委托整理的交易按最后一次委托日期筛选。同一筛选范围同时含两种来源时，最终盈亏汇总优先采用仓位历史。
 
-首页默认使用游客模式，记录只保存在当前站点的浏览器 localStorage，同一浏览器配置下的访客可见。清除站点数据会删除本机记录。点击「登录云端」通过 /api/login 进入 Cloudflare Access，验证后回到 /?cloud=1。游客数据不自动上传，切换到游客也不会注销 Access，共用设备请退出登录。
+首次访问默认使用游客模式，本机记录不会自动上传。点击「登录 / 注册」使用站内邮箱和密码，邮箱仅作登录名，不发送验证邮件，暂不支持密码找回。新账号使用随机 ID，与原 Access 用户隔离。
 
-云端模式下，Cloudflare Access 验证邮箱身份。交易、操作流水、复盘、OKX 历史和规则模板保存在 D1，未完成的草稿只保存在当前浏览器。已有的交易日志 JSON 和 OKX 文件仍可从原入口导入。跨设备编辑时，如果另一端先保存，当前页面会提示刷新，避免覆盖新数据。
+网站用 HttpOnly Cookie 保持登录 30 天。切换到游客仅改变默认视图，共用设备请点「退出登录」。清除浏览器数据会删除游客记录和本机草稿。云端记录仍保存在 D1。
 
 ## 本地开发
 
@@ -68,10 +68,10 @@ npm run build   # 生成 dist/ 静态网站
 ## 部署 Cloudflare 版本
 
 1. 在 Workers 和 Pages 中打开已有的 `investing-psychology-checklist`。生产分支使用 `cloudflare`，根目录使用仓库根目录，构建命令为 `npm run build`，部署命令为 `npx wrangler deploy`。不要使用仅上传静态文件的命令。
-2. 自定义域名绑定 Worker 后，允许公开首页和静态资源。若已有 Worker 级 Access 应用，保留它和原有邮箱白名单、AUD，单独为 cookbaleme.site 的首页 /、/js/* 和 /css/* 配置更具体的公开路径。切勿为整个域名设置 Bypass。确认 /api/login 和 /api/journal 仍受原应用保护。其他预览和默认域名应继续保护或关闭。
-3. 在 Worker 的运行时「设置 → 变量和机密」中配置 `ACCESS_TEAM_DOMAIN`（例如 `my-team.cloudflareaccess.com`，不要带协议或路径）和 `ACCESS_AUD`（该 Access 应用的 Application Audience 标签）。这两个值用于校验签名，不能用账户 ID 或 D1 ID 代替。配置未完成时 API 拒绝读写。
-4. 提交前检查 `wrangler.jsonc` 的数据库名称和 ID。文件已指定现有的 `investing-psychology-db`，发布时以 `DB` 绑定，不需要在静态 Worker 上手动添加。首次通过身份验证后访问 `GET /api/journal` 将自动建表。
-5. 用允许的邮箱登录，做一条测试记录，刷新核对，再在无痕窗口确认游客可本地保存、刷新恢复，未登录不能读取云端数据。生产分支推送可能自动触发部署。
+2. 首次升级有旧日志的站点时，先备份 D1，保持现有 Access 保护和邮箱白名单。检查 DB 指向原库。设置运行时变量 ALLOW_ACCESS_CLAIM=1、ACCESS_TEAM_DOMAIN（团队域名，不带协议）和 ACCESS_AUD（当前 Access 应用 → 其他设置 → AUD 标签）。绑定期间暂停普通注册。先发布新版 Worker 和前端。
+3. 在原 Access 保护的站点打开 /?cloud=0&claim=1，用原邮箱通过 Access 后点「登录 / 注册」→「绑定旧账号」，输入同一邮箱并设置新密码。绑定只采用验签后的原身份 ID，不更改日志。核对决策对账，并退出后用站内密码再次登录。若原身份找不到日志，保持保护并核对原账号，不要注册同名新账号。
+4. 确认成功后移除 ALLOW_ACCESS_CLAIM、ACCESS_TEAM_DOMAIN 和 ACCESS_AUD 并部署。仅在正式域名解除外层 Access 要求，默认域名和预览保持限制或关闭。新站无需开启绑定或配置 Access。站内登录和日志接口不依赖 Access。
+5. 无痕窗口确认首页可用、未登录 GET /api/journal 返回 401，注册新账号后云端为空。不同域名的登录和本机记录不共享。推送生产分支可能触发自动部署。
 
 ### 迁移与限制
 
@@ -86,6 +86,6 @@ npm run build   # 生成 dist/ 静态网站
 | `src/App.vue`、`src/components/` | 页面导航、记录表单与列表 |
 | `src/composables/decisionCheck.js` | 看单自检、计划检查、决策复盘与对账 |
 | `src/composables/useJournal.js`、`cloudJournal.mjs`、`localJournal.mjs` | 日志管理、同源 API 与游客本机存储 |
-| `worker/index.mjs`、`access.mjs`、`journal.mjs` | API、Access 验签和 D1 事务 |
+| `worker/index.mjs`、`auth.mjs`、`access.mjs`、`journal.mjs` | API、Access 验签和 D1 事务 |
 | `src/composables/okxPositions.mjs`、`okxOrderCsv.mjs`、`orderExecutions.mjs` | OKX 导入、合并和执行记录整理 |
 | `tests/` | 日志、执行记录与 CSV 导入测试 |

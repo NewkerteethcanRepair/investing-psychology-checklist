@@ -1,3 +1,4 @@
+import { cloudMode, accountRequest } from './account.mjs';
 import { mountQuickRecord, quickMotiveLabel } from "./quickRecord";
 import { journalDrafts, executionChoices } from "./journalDrafts.mjs";
 import { exitPlanFields, mountDecisionCheck, positionButtons, decisionReviewMarkup, legacyExitActions, newBackfillActions, outcomes, positionRecordEditorMarkup, positionRecordMarkup, processSummaryMarkup, reviewReconciliationMarkup } from "./decisionCheck";
@@ -42,7 +43,8 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       let journalReady = false;
       let writingJournal = false;
       // 切换模式时整页导航，避免把上一个账号的内存数据带入另一份日志。
-      const cloud = new URLSearchParams(location.search).get("cloud") === "1";
+      const requested = new URLSearchParams(location.search).get("cloud");
+      const cloud = requested === null ? cloudMode() : requested === "1";
       const destination = cloud ? "云端" : "本机";
       let journal;
       let journalUser = null;
@@ -57,6 +59,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
         const data = await journal.load();
         const history = data.orders ? validateOrderHistory(data.orders) : orderHistoryFromTrades(data.trades);
         journalUser = data.user;
+        if (cloud) cloudMode(true);
         trades = data.trades;
         orderHistory = history;
         storedOrders = Boolean(data.orders);
@@ -88,6 +91,10 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
           journal = cloud ? journalClient() : localJournal();
           await loadJournal();
         } catch (error) {
+          if (cloud && error.status === 401) {
+            cloudMode(false);
+            return window.location.replace("/?cloud=0");
+          }
           reportError(error);
           $("#guest-mode").classList.toggle("hidden", !cloud);
           $("#cloud-login").classList.remove("hidden");
@@ -1642,18 +1649,26 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
         }
       });
       $("#cloud-login").addEventListener("click", () => {
-        if (!writingJournal) window.location.assign("/api/login");
+        if (!writingJournal) $("#account-dialog").showModal();
       });
       $("#guest-mode").addEventListener("click", () => {
-        if (!writingJournal) window.location.replace("/");
+        if (writingJournal) return;
+        cloudMode(false);
+        window.location.replace("/?cloud=0");
       });
       // 注销后从浏览器的往返缓存返回时，重新验证身份再展示记录。
       window.addEventListener("pageshow", event => {
         if (cloud && event.persisted) window.location.reload();
       });
-      $("#cloud-logout").addEventListener("click", () => {
+      $("#cloud-logout").addEventListener("click", async () => {
         if (writingJournal) return setStatus("云端保存正在进行，请完成后退出。");
-        window.location.replace("/cdn-cgi/access/logout");
+        try {
+          await accountRequest("logout");
+          cloudMode(false);
+          window.location.replace("/");
+        } catch {
+          setStatus("退出失败，请检查网络后重试。");
+        }
       });
       journalDates.trade = today();
       addPosition();

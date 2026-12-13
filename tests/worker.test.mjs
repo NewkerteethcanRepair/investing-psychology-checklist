@@ -46,43 +46,67 @@ async function token(extra = {}) {
   const sig = await crypto.subtle.sign(alg, keys.privateKey, Buffer.from(message));
   return message + '.' + Buffer.from(sig).toString('base64url');
 }
-const a = await token(), b = await token({sub: 'b'});
+const legacy = await token();
 const origin = 'https://journal.example.org';
 async function api(auth, data, status = 200, source = origin, bindings = env) {
   const res = await worker.fetch(new Request(origin + '/api/journal', {
     method: data ? 'POST' : 'GET', body: data && JSON.stringify(data),
-    headers: {Origin: source, 'Content-Type': 'application/json', 'Cf-Access-Jwt-Assertion': auth}
+    headers: {Origin: source, 'Content-Type': 'application/json', Cookie: auth}
   }), bindings);
   const result = await res.json();
   assert.equal(res.status, status, result.error || 'Unexpected status');
   return result;
 }
-await api(a, undefined, 503, origin, {DB});
-await api(a, undefined, 503);
+import { credentials } from '../src/composables/account.mjs';
+import { identity } from '../worker/access.mjs';
+import { load } from '../worker/journal.mjs';
+const original = await credentials('Test@Example.org', 'long example pass');
+async function sign(action, data, status, headers = {}, bindings = {DB}) {
+  const res = await worker.fetch(new Request(origin + '/api/auth/' + action, {
+    method: 'POST', headers: {Origin: origin, 'Content-Type': 'application/json', ...headers},
+    body: JSON.stringify(data)
+  }), bindings);
+  assert.equal(res.status, status, JSON.stringify(await res.json()));
+  const cookie = res.headers.get('Set-Cookie');
+  if (status === 200 && action !== 'logout') {
+    assert.match(cookie, /Secure; HttpOnly; SameSite=Lax; Max-Age=2592000/);
+  }
+  return cookie?.split(';')[0];
+}
+await api('', undefined, 401);
+await api('CF_Authorization=' + legacy, undefined, 401);
+await sign('register', original, 403, {Origin: 'https://other.example.org'});
+const claimEnv = {...env, ALLOW_ACCESS_CLAIM: '1'};
+const access = {'Cf-Access-Jwt-Assertion': legacy};
+await sign('register', original, 403, {}, claimEnv);
+await sign('claim', original, 403, access, env);
+await sign('claim', original, 403, {}, claimEnv);
+const verify = cookie => identity(new Request(origin, {headers:{Cookie:'CF_Authorization=' + cookie}}), env);
+assert.equal((await verify(legacy)).status, 503);
 redirectCerts = false;
-const login = async headers => worker.fetch(new Request(origin + '/api/login', {headers}), env);
-assert.equal((await login({})).status, 401);
-assert.equal((await login({'Cf-Access-Jwt-Assertion': b + 'bad'})).status, 401);
-const signedIn = await login({'Cf-Access-Jwt-Assertion': a});
-assert.equal(signedIn.status, 303);
-assert.equal(signedIn.headers.get('location'), '/?cloud=1');
-await api('', {account: 'a', version: '', clear: true}, 401);
-async function cookieLogin(cookie, headers = {}) {
-  return worker.fetch(new Request(origin + '/api/journal', {
-    headers: {Cookie: 'theme=dark; CF_Authorization=' + cookie + '; locale=zh', ...headers}
-  }), env);
+assert.equal((await verify(legacy)).id, 'a');
+for (const invalid of ['bad', legacy.slice(0,-10) + 'AAAAAAAAAA', await token({exp: 1}),
+  await token({aud: ['wrong']}), await token({email: ''}), await token({iss: 'https://other.cloudflareaccess.com'})]) {
+  assert.ok(!(await verify(invalid))?.id);
 }
-assert.equal((await cookieLogin(a)).status, 200);
-assert.equal((await cookieLogin(await token({aud: 'journal'}))).status, 200);
-assert.equal((await cookieLogin(a, {'Cf-Access-Jwt-Assertion': 'bad'})).status, 401);
-for (const bad of ['bad', await token({aud: 'other'}), await token({exp: 1}),
-  await token({email: ''}), a.slice(0, -10) + 'AAAAAAAAAA']) {
-  assert.equal((await cookieLogin(bad)).status, 401);
-}
-for (const invalid of ['', 'bad', a.slice(0,-10) + 'AAAAAAAAAA', await token({exp: 1}),
-  await token({aud: ['wrong']}), await token({iss: 'https://other.cloudflareaccess.com'})]) {
-  await api(invalid, undefined, 401);
-}
+await load(DB, 'a');
+sql.exec(`INSERT INTO journal_versions VALUES ('a','old'); INSERT INTO journal_parts VALUES ('a','trade:prior',0,'{"id":"prior"}')`);
+await sign('claim', {...original,email:'other@example.org'}, 403, access, claimEnv);
+const bound = await sign('claim', original, 200, access, claimEnv);
+assert.equal(parseJournal(await api(bound)).trades[0].id, 'prior');
+await sign('claim', original, 409, access, claimEnv);
+await sign('logout', {}, 200, {Cookie:bound});
+await api(bound, undefined, 401);
+await sign('login', {...original, proof: 'a'.repeat(64)}, 401);
+const a = await sign('login', original, 200);
+assert.equal((await api(a)).user.id,'a');
+assert.equal((await api(a)).version,'old');
+sql.exec("DELETE FROM journal_parts; DELETE FROM journal_versions");
+const second = await credentials('another@example.org', 'second example pass');
+const b = await sign('register', {...second,owner:'a'}, 200);
+const other = (await api(b)).user.id;
+assert.match(other,/^user:/);
+await sign('register', second, 409);
 assert.equal((await api(a)).version, '');
 const trade = {id: 'x', asset: 'BTC', date: '2026-01-05', actions: [{id: 't', note: '记录'}]};
 const start = {account: 'a', version: '', trades: [trade]};
@@ -93,7 +117,7 @@ const v1 = (await api(a, start)).version;
 await api(a, {...start, trades: [], clear: true}, 409);
 assert.deepEqual(parseJournal(await api(a)).trades, [trade]);
 assert.deepEqual(parseJournal(await api(b)).trades, []);
-await api(b, {...start, account:'b'});
+await api(b, {...start, account:other});
 const orders = {schema: 'okx-order-history-v1', orders: [], unmatchedFills: [],
   period: '导入📈'.repeat(330000)};
 const templates = [{id: 'rule'}];
@@ -115,7 +139,7 @@ assert.deepEqual(parseJournal(await api(b)).trades, [trade]);
 const certificates = globalThis.fetch;
 globalThis.fetch = async (url, init) => {
   if (url !== '/api/journal') return certificates(url);
-  const headers = {...init.headers, Origin: origin, 'Cf-Access-Jwt-Assertion': b};
+  const headers = {...init.headers, Origin: origin, Cookie: b};
   return worker.fetch(new Request(origin + url, {...init, headers}), env);
 };
 const desktop = journalClient(), phone = journalClient();
@@ -126,5 +150,9 @@ await assert.rejects(phone.save({clear:true}), /刷新/);
 assert.deepEqual((await phone.load()).trades, [edit]);
 await phone.save({remove:['x']});
 assert.deepEqual((await desktop.load()).trades, []);
+sql.exec('UPDATE sessions SET expires=0');
+await api(b, undefined, 401);
+for(let i=0;i<13;i++) await sign('login', second, 200);
+await sign('login', second, 429);
 sql.close();
-console.log('Worker: Access, origin, isolation, conflicts, CRUD, chunked OKX and clear passed.');
+console.log('Worker: accounts, sessions, Access migration, origin, isolation, conflicts, CRUD, chunked OKX and clear passed.');

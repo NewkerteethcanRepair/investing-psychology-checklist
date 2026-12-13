@@ -1,4 +1,4 @@
-import { identity } from './access.mjs';
+import { auth, sessionUser } from './auth.mjs';
 import { commit, load, validChange } from './journal.mjs';
 
 // 统一返回 JSON。日志含个人数据，no-store 要求浏览器和中间缓存不要保存响应。
@@ -14,19 +14,14 @@ export default {
   async fetch(request, env) {
     // request 是本次 HTTP 请求，env 是运行环境提供的配置和资源，env.DB 就是绑定的 D1 数据库。
     const url = new URL(request.url);
-    const login = url.pathname === '/api/login';
-    if (!login && url.pathname !== '/api/journal') return error('接口不存在', 404);
-    if (!env.DB || !/^[a-z0-9-]+\.cloudflareaccess\.com$/i.test(env.ACCESS_TEAM_DOMAIN || '') ||
-        !env.ACCESS_AUD) return error('请先配置 D1 绑定与 Cloudflare Access。', 503);
-    // 第一步：先验证登录凭证。只有验证成功，才能用 user.id 确定应该读写谁的日志。
-    const user = await identity(request, env);
-    if (user?.error) return error(user.error, user.status || 401);
-    if (!user) return error('Access 登录凭证无效或已过期，请重新登录。', 401);
-    // 浏览器主动导航到受 Access 保护的登录入口。验签成功才返回云端视图。
-    if (login) return new Response(null, {
-      status: 303, headers: {Location: '/?cloud=1', 'Cache-Control': 'no-store'}
-    });
+    if (!env.DB) return error('D1 未配置。', 503);
     try {
+      const route = url.pathname.match(/^\/api\/auth\/(login|register|logout|claim)$/);
+      if (route) return await auth(request, env, route[1]);
+      if (url.pathname !== '/api/journal') return error('接口不存在', 404);
+      // 第一步：只用网站的会话确定当前用户。请求里自填的账号不能决定日志归属。
+      const user = await sessionUser(request, env.DB);
+      if (!user) return error('请登录后使用云端日志。', 401);
       // 第二步：按请求方法分流。GET 读取当前用户的版本号和数据片段，前端负责拼回完整日志。
       if (request.method === 'GET') return reply({user, ...await load(env.DB, user.id)});
       if (request.method !== 'POST') return error('不支持的请求方式', 405);
