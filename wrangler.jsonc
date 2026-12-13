@@ -1,0 +1,15 @@
+{
+  "name": "investing-psychology-checklist",
+  "main": "worker/index.mjs",
+  "keep_vars": true,
+  "compatibility_date": "2026-06-01",
+  "assets": {
+    "directory": "./dist",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "investing-psychology-db",
+    "database_id": "3a5bc747-d3bc-4d26-8151-3ddc32675ba7"
+  }]
+}

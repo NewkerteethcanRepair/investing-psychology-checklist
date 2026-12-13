@@ -4,47 +4,21 @@
     aria-label="云端同步"
   >
     <div>
-      <h2>CloudBase 云端同步</h2>
+      <h2>云端同步</h2>
       <p
         id="cloud-status"
         aria-live="polite"
       >
-        登录后可读取和保存云端记录。
+        正在验证 Cloudflare Access 身份并读取交易记录…
       </p>
     </div>
-    <div
-      id="cloud-login-controls"
-      class="cloud-actions"
+    <button
+      id="cloud-login"
+      class="secondary hidden"
+      type="button"
     >
-      <input
-        id="cloud-user"
-        autocomplete="username"
-        placeholder="用户名或邮箱"
-      ><input
-        id="cloud-password"
-        type="password"
-        autocomplete="current-password"
-        placeholder="密码"
-      ><input
-        id="cloud-otp"
-        class="hidden"
-        inputmode="numeric"
-        autocomplete="one-time-code"
-        placeholder="邮箱验证码"
-      ><button
-        id="cloud-login"
-        class="primary"
-        type="button"
-      >
-        登录 CloudBase
-      </button><button
-        id="cloud-register"
-        class="secondary"
-        type="button"
-      >
-        注册新账号
-      </button>
-    </div>
+      刷新并重试
+    </button>
     <div
       id="cloud-user-controls"
       class="cloud-actions hidden"
@@ -54,7 +28,7 @@
         class="secondary"
         type="button"
       >
-        退出云端登录
+        退出登录
       </button>
     </div>
   </section>

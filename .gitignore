@@ -3,6 +3,9 @@
 
 # Production build output
 /dist/
+/.wrangler/
+.dev.vars
+.dev.vars.*
 
 # Local environment files
 .env

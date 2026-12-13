@@ -11,13 +11,13 @@ import { parsePositionTable, mergePositionCsv } from "./okxPositions.mjs";
 import { readOkxTable } from "./okxCsv.mjs";
 import { parseOrderTable, mergeOrderCsv } from "./okxOrderCsv.mjs";
 import { positionCheckText, positionFields, readPositionCheck, fillPositionCheck, updatePositionFields } from "./positionCheck.mjs";
-import { buildOrderExecutions, executionId, mergeOrderExecutions } from "./orderExecutions.mjs";
+import { buildOrderExecutions, mergeOrderExecutions } from "./orderExecutions.mjs";
+import { journalClient } from "./cloudJournal.mjs";
 import { ORDER_HISTORY_KEY, validateOrderHistory, orderHistoryFromTrades } from "./orderHistory.mjs";
 import { journalDates, recentDateRange } from "./journalDates";
 import { onMounted, watch } from "vue";
 import { initDecisionCards } from "./decisionCards.mjs";
 import { analyzeTrades, BASES, DISCIPLINES, basisOf, disciplineOf, tradeResult } from "./journalAnalysis.mjs";
-
 export default function useJournal(backfillEditor, adjustmentEditor, archiveEditor) {
   onMounted(() => {
       const $ = (s, root = document) => root.querySelector(s);
@@ -34,443 +34,39 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       const stamp = () => new Date().toISOString();
       let trades = [];
       let orderHistory = null;
+      let storedOrders = false;
       let ruleTemplates = [];
       let editingId = null;
       let archivedEditingId = null;
-      let cloudKnownIds = new Set();
       let cloudReady = false;
       let writingCloud = false;
-
-      const CLOUD_KEY =
-        "eyJhbGciOiJSUzI1NiIsImtpZCI6ImY4Y2ZjNDAyLTZiYjgtNDA3ZC1iYWRjLTkyZDRkMTg3NDUyMSJ9.eyJpc3MiOiJodHRwczovL2Rpc2NpcGxpbmFyeS1yYWJiaXQtZDBibTEyM2IxNzUwLmFwLXNoYW5naGFpLnRjYi1hcGkudGVuY2VudGNsb3VkYXBpLmNvbSIsInN1YiI6ImFub24iLCJhdWQiOiJkaXNjaXBsaW5hcnktcmFiYml0LWQwYm0xMjNiMTc1MCIsImV4cCI6NDA5ODIyMjg1MSwiaWF0IjoxNzk0NTM5NjUxLCJub25jZSI6IlNiM3NnUEdTUVZxRDZHUWJaNlNEdWciLCJhdF9oYXNoIjoiU2Izc2dQR1NRVnFENkdRYlo2U0R1ZyIsIm5hbWUiOiJBbm9ueW1vdXMiLCJzY29wZSI6ImFub255bW91cyIsInByb2plY3RfaWQiOiJkaXNjaXBsaW5hcnktcmFiYml0LWQwYm0xMjNiMTc1MCIsIm1ldGEiOnsicGxhdGZvcm0iOiJQdWJsaXNoYWJsZUtleSJ9LCJyb2xlIjoiYW5vbiIsImlzX2Fub255bW91cyI6dHJ1ZSwiYXBwX21ldGFkYXRhIjp7InByb3ZpZGVyIjoiYW5vbnltb3VzIiwicHJvdmlkZXJzIjpbImFub255bW91cyJdfSwidXNlcl9tZXRhZGF0YSI6eyJuYW1lIjoiQW5vbnltb3VzIn0sInVzZXJfdHlwZSI6IiIsImNsaWVudF90eXBlIjoiY2xpZW50X3VzZXIiLCJpc19zeXN0ZW1fYWRtaW4iOmZhbHNlfQ.c75M8ekxTrsv-lAH3Q6jKK5g3gddFbJLpfa3k-x4QuaByKxhgpRArtC16I_I8CSbL5L6YkPHO-n5fW3gTgxdfCiU1brgEnziVXcq9vwIIPcWRrYk47sbX9wVpv5wNaZBrr7vpN21jXHrd3nib0TYZwyiQsLQ9Pi5dhUbFa4Pjb1JlnD9io8NLfkuLfMeWvCE7as_CpWcY8Ks5LH9xna8obP5A5QMXWSlkcBF1609PWimJi_ChvFerEFFPt3sCWGeFpiIGmGcSeuX0aJVCNaGRIJaPHrFUbJbCnStWLoEEbIgAR-ogNzu0ke6b-i2yo7iu9whLqoDA4wtZcacMxxTaw";
-      const CLOUD_AUTH_API =
-        // disciplinary-rabbit-d0bm123b1750-1302180810.tcloudbaseapp.com
-        "https://disciplinary-rabbit-d0bm123b1750.api.tcloudbasegateway.com";
-      const CLOUD_REST_APIS = [
-        "https://disciplinary-rabbit-d0bm123b1750.api.tcloudbasegateway.com",
-      ];
-      const CLOUD_SESSION_KEY = "investing-psychology-cloud-session-v1";
-      let cloudSession = null;
-      let refreshSession = null;
+      const journal = journalClient();
       let cloudUser = null;
-      let pendingVerification = null;
       function cloudMessage(message) {
         $("#cloud-status").textContent = message;
       }
       function cloudReport(error) {
         cloudMessage("云端操作失败：" + (error?.message || error));
       }
-      function requireCloud(result) {
-        if (result?.error) throw result.error;
-        return result?.data;
-      }
-      function readCloudSession() {
-        try {
-          const saved = JSON.parse(localStorage.getItem(CLOUD_SESSION_KEY));
-          if (typeof saved?.access_token === "string" && typeof saved.user?.id === "string" && saved.user.id) return saved;
-        } catch {
-          // A blocked or invalid session entry should not prevent sign-in.
-        }
-        return null;
-      }
-      function saveCloudSession(tokens, user) {
-        cloudSession = {
-          access_token: tokens.access_token,
-          refresh_token: tokens.refresh_token || cloudSession?.refresh_token,
-          expires_at: Date.now() + Number(tokens.expires_in || 7200) * 1000,
-          user,
-        };
-        cloudUser = user;
-        try {
-          localStorage.setItem(CLOUD_SESSION_KEY, JSON.stringify(cloudSession));
-        } catch {
-          // The current page can still use the session if persistence is blocked.
-        }
-        return cloudSession;
-      }
-      function clearCloudSession() {
-        cloudSession = null;
-        cloudUser = null;
-        try {
-          localStorage.removeItem(CLOUD_SESSION_KEY);
-        } catch {
-          // The current page is signed out even when browser storage is blocked.
-        }
-        cloudReady = false;
-        archivedEditingId = null;
-        trades = [];
-        orderHistory = null;
-        ruleTemplates = [];
-        cloudKnownIds.clear();
-        resetForm();
-        dialog.close();
-        decisionCheck.reset();
-        render();
-        $("#cloud-user-controls").classList.add("hidden");
-        $("#cloud-login-controls").classList.remove("hidden");
-        $("#journal-data-actions").classList.add("hidden");
-        $("#journal-data-actions details").open = false;
-        $("#clear-journal-status").textContent = "";
-        $("#order-import-status").textContent = "";
-        $("#position-import-status").textContent = "";
-      }
-      async function cloudFetch(
-        base,
-        path,
-        { method = "GET", body, anonymous = false } = {},
-      ) {
-        const token = anonymous
-          ? CLOUD_KEY
-          : await cloudAccessToken();
-        if (!token) throw new Error("请先登录 CloudBase。");
-        // Anonymous auth endpoints use CloudBase's public HTTP API shape and
-        // should not send apikey/Authorization headers (which trigger CORS preflight).
-        const headers = anonymous
-          ? { Accept: "application/json" }
-          : {
-              Accept: "application/json",
-              apikey: CLOUD_KEY,
-              Authorization: "Bearer " + token,
-            };
-        if (body !== undefined && !anonymous)
-          headers["Content-Type"] = "application/json";
-        let response;
-        try {
-          response = await fetch(base + path, {
-            method,
-            cache: "no-store",
-            headers,
-            body: body === undefined ? undefined : JSON.stringify(body),
-          });
-        } catch (error) {
-          throw new Error(
-            "浏览器无法连接 CloudBase 接口：" +
-              (error?.message || "网络请求失败"),
-          );
-        }
-        const raw = await response.text();
-        let data = null;
-        if (raw) {
-          try {
-            data = JSON.parse(raw);
-          } catch {
-            data = raw;
-          }
-        }
-        if (!response.ok || data?.error) {
-          const detail =
-            data?.error_description ||
-            data?.message ||
-            data?.error ||
-            "HTTP " + response.status;
-          const error = new Error("HTTP " + response.status + ": " + detail);
-          error.status = response.status;
-          throw error;
-        }
-        return data;
-      }
-      async function cloudAccessToken() {
-        if (!cloudSession?.access_token) return null;
-        if (Number(cloudSession.expires_at || 0) > Date.now() + 60000)
-          return cloudSession.access_token;
-        if (!cloudSession.refresh_token) {
-          clearCloudSession();
-          return null;
-        }
-        if (refreshSession) return refreshSession;
-        const session = cloudSession;
-        refreshSession = (async () => {
-          try {
-            const refreshed = await cloudFetch(CLOUD_AUTH_API, "/auth/v1/token", {
-              method: "POST",
-              body: {
-                grant_type: "refresh_token",
-                refresh_token: session.refresh_token,
-              },
-              anonymous: true,
-            });
-            if (cloudSession !== session) throw new Error("登录状态已改变。");
-            saveCloudSession(refreshed, session.user);
-            return cloudSession.access_token;
-          } catch (error) {
-            if (cloudSession === session && [400, 401, 403].includes(error.status)) {
-              clearCloudSession();
-              throw new Error("登录已过期，请重新登录。");
-            }
-            throw error;
-          } finally {
-            refreshSession = null;
-          }
-        })();
-        return refreshSession;
-      }
-      async function authResult(fn) {
-        try {
-          return { data: await fn(), error: null };
-        } catch (error) {
-          return { data: null, error };
-        }
-      }
-      function userFromTokens(tokens, login) {
-        let sub = "";
-        try {
-          sub =
-            JSON.parse(
-              atob(
-                tokens.access_token
-                  .split(".")[1]
-                  .replace(/-/g, "+")
-                  .replace(/_/g, "/"),
-              ),
-            ).sub || "";
-        } catch {}
-        return {
-          id: tokens.sub || sub,
-          username: login || "",
-          email: String(login || "").includes("@") ? login : "",
-        };
-      }
-      const cloudAuth = {
-        signInWithPassword: (credentials) =>
-          authResult(async () => {
-            const login = credentials.username || credentials.email;
-            const tokens = await cloudFetch(CLOUD_AUTH_API, "/auth/v1/signin", {
-              method: "POST",
-              body: { username: login, password: credentials.password },
-              anonymous: true,
-            });
-            const user = userFromTokens(tokens, login);
-            const session = saveCloudSession(tokens, user);
-            return { user, session };
-          }),
-        getVerification: ({ email }) =>
-          authResult(() =>
-            cloudFetch(CLOUD_AUTH_API, "/auth/v1/verification", {
-              method: "POST",
-              body: { email, target: "ANY" },
-              anonymous: true,
-            }),
-          ),
-        verify: ({ verification_id, verification_code }) =>
-          authResult(() =>
-            cloudFetch(CLOUD_AUTH_API, "/auth/v1/verification/verify", {
-              method: "POST",
-              body: { verification_id, verification_code },
-              anonymous: true,
-            }),
-          ),
-        signUp: ({ email, password, verification_token }) =>
-          authResult(async () => {
-            const tokens = await cloudFetch(CLOUD_AUTH_API, "/auth/v1/signup", {
-              method: "POST",
-              body: { email, password, verification_token },
-              anonymous: true,
-            });
-            const user = userFromTokens(tokens, email);
-            const session = saveCloudSession(tokens, user);
-            return { user, session };
-          }),
-        signOut: () =>
-          authResult(async () => {
-            clearCloudSession();
-            return {};
-          }),
-      };
-      function makeCloudQuery(table) {
-        let method = "GET",
-          payload,
-          params = new URLSearchParams(),
-          executed = null;
-        const query = {
-          select(columns = "*") {
-            method = "GET";
-            params.set("select", columns);
-            return this;
-          },
-          order(column, { ascending = true } = {}) {
-            params.set("order", column + "." + (ascending ? "asc" : "desc"));
-            return this;
-          },
-          insert(value) {
-            method = "POST";
-            payload = value;
-            return this.execute();
-          },
-          update(value) {
-            method = "PATCH";
-            payload = value;
-            return this;
-          },
-          delete() {
-            method = "DELETE";
-            return this;
-          },
-          eq(column, value) {
-            params.set(column, "eq." + String(value));
-            return this.execute();
-          },
-          execute() {
-            if (executed) return executed;
-            executed = (async () => {
-              const suffix = params.toString();
-              const path =
-                "/v1/rdb/rest/" +
-                encodeURIComponent(table) +
-                (suffix ? "?" + suffix : "");
-              const options = { method, body: payload };
-              let lastError;
-              for (const base of CLOUD_REST_APIS) {
-                try {
-                  return {
-                    data: await cloudFetch(base, path, options),
-                    error: null,
-                  };
-                } catch (error) {
-                  lastError = error;
-                  if (
-                    !/Failed to fetch|NetworkError|HTTP (404|502|503)/.test(
-                      String(error?.message || ""),
-                    )
-                  )
-                    throw error;
-                }
-              }
-              throw (
-                lastError || new Error("无法连接 CloudBase PostgreSQL 接口")
-              );
-            })();
-            return executed;
-          },
-          then(resolve, reject) {
-            return this.execute().then(resolve, reject);
-          },
-        };
-        return query;
-      }
-      const cloudDb = { from: makeCloudQuery };
-      function cloudTradeRow(t) {
-        return {
-          id: t.id,
-          trade_date: t.date,
-          asset: t.asset,
-          direction: t.direction || "",
-          timeframe: t.timeframe || "",
-          thesis: t.thesis || "",
-          entry_trigger: t.entry || "",
-          invalidation: t.invalidation || "",
-          position_size: t.size || "",
-          planned_max_loss: t.maxRisk,
-          exit_plan: t.exitPlan || "",
-          status: t.status === "skipped" ? "cancelled" : t.status || "planned",
-          psychology: t.psychology || {},
-          review: t.review || "",
-          updated_at: t.updatedAt || stamp(),
-        };
-      }
-      function fromCloudTrade(r, actions) {
-        return {
-          id: r.id,
-          date: r.trade_date,
-          asset: r.asset,
-          direction: r.direction || "",
-          timeframe: r.timeframe || "",
-          thesis: r.thesis || "",
-          entry: r.entry_trigger || "",
-          invalidation: r.invalidation || "",
-          size: r.position_size || "",
-          maxRisk:
-            r.planned_max_loss == null ? null : Number(r.planned_max_loss),
-          exitPlan: r.exit_plan || "",
-          status: r.status === "cancelled" && r.psychology?.opportunitySkipped ? "skipped" : r.status || "planned",
-          psychology: r.psychology || {},
-          review: r.review || "",
-          createdAt: r.psychology?.positionHistory?.openedAt || r.psychology?.orderExecution?.orders?.[0]?.["Order Time"] || (r.psychology?.decisionCheck && r.psychology.recordedAt) || r.created_at || stamp(),
-          updatedAt: r.updated_at || r.created_at || stamp(),
-          actions: r.psychology?.orderExecution?.actions || actions
-            .filter((a) => a.trade_id === r.id)
-            .map((a) => ({
-              id: a.id,
-              at: a.occurred_at,
-              type: a.action_type,
-              ...decodeActionNote(a.note || ""),
-              pnl: a.realized_pnl == null ? null : Number(a.realized_pnl),
-            })),
-        };
-      }
       async function cloudLoad() {
-        const account = cloudUser?.id;
-        const [tr, ar] = await Promise.all([
-          cloudDb
-            .from("trade_records")
-            .select("*")
-            .order("created_at", { ascending: false }),
-          cloudDb
-            .from("trade_actions")
-            .select("*")
-            .order("occurred_at", { ascending: false }),
-        ]);
-        const records = requireCloud(tr) || [],
-          actions = requireCloud(ar) || [];
-        if (!account || cloudUser?.id !== account) throw new Error("账号已切换，请重新登录。");
-        cloudKnownIds = new Set(records.map(r => r.id));
-        trades = records.filter(r => !r.psychology?.journalMetadata)
-          .map(r => fromCloudTrade(r, actions));
-        const metadata = kind => records.find(r => r.id === metadataId(kind))?.psychology.journalMetadata?.value;
-        const rawOrders = metadata("okx-orders");
-        orderHistory = rawOrders ? validateOrderHistory(rawOrders) : orderHistoryFromTrades(trades);
-        const templates = metadata("rule-templates");
-        ruleTemplates = Array.isArray(templates) ? templates : [];
+        const data = await journal.load();
+        const history = data.orders ? validateOrderHistory(data.orders) : orderHistoryFromTrades(data.trades);
+        cloudUser = data.user;
+        trades = data.trades;
+        orderHistory = history;
+        storedOrders = Boolean(data.orders);
+        ruleTemplates = data.templates;
         if (!cloudReady) decisionCheck.restore();
         cloudReady = true;
         render();
         cloudMessage(
           `已连接云端：${
-            cloudUser?.email || cloudUser?.username || "当前账户"
+            cloudUser.email
           }，共 ${trades.length} 条记录。`,
         );
-        $("#cloud-login-controls").classList.add("hidden");
+        $("#cloud-login").classList.add("hidden");
         $("#cloud-user-controls").classList.remove("hidden");
         $("#journal-data-actions").classList.remove("hidden");
-      }
-      async function cloudWriteTrade(t, isNew = false) {
-        const q = cloudDb.from("trade_records");
-        const result = isNew
-          ? await q.insert(cloudTradeRow(t))
-          : await q.update(cloudTradeRow(t)).eq("id", t.id);
-        requireCloud(result);
-        cloudKnownIds.add(t.id);
-      }
-      async function cloudWriteAction(t, a) {
-        requireCloud(
-          await cloudDb.from("trade_actions").insert({
-            id: a.id,
-            trade_id: t.id,
-            action_type: a.type,
-            note: encodeActionNote(a),
-            realized_pnl: a.pnl,
-            occurred_at: a.at,
-          }),
-        );
-      }
-      async function cloudUpdateAction(a) {
-        requireCloud(
-          await cloudDb.from("trade_actions").update({
-            action_type: a.type,
-            note: encodeActionNote(a),
-            realized_pnl: a.pnl,
-            occurred_at: a.at,
-          }).eq("id", a.id),
-        );
-      }
-      function metadataId(kind) {
-        return executionId(JSON.stringify(["journal-metadata", kind, cloudUser.id]));
-      }
-      async function writeMetadata(kind, value) {
-        const id = metadataId(kind);
-        await cloudWriteTrade({
-          id, date: today(), asset: kind, maxRisk: null, status: "planned",
-          psychology: {journalMetadata: {kind, value}},
-        }, !cloudKnownIds.has(id));
       }
       async function runCloudWrite(task) {
         if (!cloudReady || !cloudUser) throw new Error("请先登录并读取云端记录。");
@@ -482,127 +78,12 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
           writingCloud = false;
         }
       }
-      async function cloudStart(user) {
-        if (!user?.id) throw new Error("登录没有返回账号标识。");
-        cloudUser = user;
+      async function restoreCloudSession() {
         try {
           await cloudLoad();
         } catch (error) {
-          if (error.status === 401) clearCloudSession();
-          throw error;
-        }
-      }
-      async function restoreCloudSession() {
-        const saved = readCloudSession();
-        if (!saved) return;
-        const login = $("#cloud-login");
-        const register = $("#cloud-register");
-        login.disabled = register.disabled = true;
-        cloudMessage("正在恢复登录并读取云端记录…");
-        cloudSession = saved;
-        try {
-          if (await cloudAccessToken()) await cloudStart(saved.user);
-          else cloudMessage("登录已过期，请重新登录。");
-        } catch (error) {
           cloudReport(error);
-        } finally {
-          login.disabled = register.disabled = false;
-        }
-      }
-      async function cloudLogin() {
-        if ($("#cloud-login").disabled || $("#cloud-register").disabled) return;
-        const login = $("#cloud-user").value.trim(),
-          password = $("#cloud-password").value;
-        if (!login || !password) {
-          cloudMessage("请输入用户名或邮箱，以及密码。");
-          return;
-        }
-        $("#cloud-login").disabled = true;
-        cloudMessage("正在登录并读取云端记录…");
-        try {
-          const credentials = login.includes("@")
-            ? { email: login, password }
-            : { username: login, password };
-          const result = await cloudAuth.signInWithPassword(credentials);
-          const data = requireCloud(result);
-          if (!data?.user) throw new Error("登录没有返回用户信息");
-          $("#cloud-password").value = "";
-          await cloudStart(data.user);
-        } catch (error) {
-          cloudReport(error);
-        } finally {
-          $("#cloud-login").disabled = false;
-        }
-      }
-      async function cloudRegister() {
-        if ($("#cloud-login").disabled || $("#cloud-register").disabled) return;
-        const email = $("#cloud-user").value.trim(),
-          password = $("#cloud-password").value;
-        if (!email.includes("@")) {
-          cloudMessage("注册时请在“用户名或邮箱”中填写邮箱地址。");
-          return;
-        }
-        if (!password) {
-          cloudMessage("请先设置登录密码。");
-          return;
-        }
-        const button = $("#cloud-register");
-        button.disabled = true;
-        try {
-          if (!pendingVerification) {
-            const raw = await cloudAuth.getVerification({ email });
-            if (raw?.error) throw raw.error;
-            const v = raw?.data || raw;
-            if (!v?.verification_id)
-              throw new Error(
-                "没有取得验证码编号，请确认身份认证中已启用邮箱验证码。",
-              );
-            pendingVerification = { id: v.verification_id, email };
-            $("#cloud-otp").classList.remove("hidden");
-            button.textContent = "验证并完成注册";
-            cloudMessage(
-              `验证码已发送到 ${email}，输入邮件中的验证码后再点“验证并完成注册”。`,
-            );
-            return;
-          }
-          const code = $("#cloud-otp").value.trim();
-          if (!code) {
-            cloudMessage("请输入邮箱收到的验证码。");
-            return;
-          }
-          const verifiedRaw = await cloudAuth.verify({
-            verification_id: pendingVerification.id,
-            verification_code: code,
-          });
-          if (verifiedRaw?.error) throw verifiedRaw.error;
-          const verified = verifiedRaw?.data || verifiedRaw;
-          const signupRaw = await cloudAuth.signUp({
-            email: pendingVerification.email,
-            verification_code: code,
-            verification_token: verified.verification_token,
-            password,
-          });
-          if (signupRaw?.error) throw signupRaw.error;
-          let user = (signupRaw?.data || signupRaw)?.user;
-          if (!user) {
-            const loginRaw = await cloudAuth.signInWithPassword({
-              email: pendingVerification.email,
-              password,
-            });
-            if (loginRaw?.error) throw loginRaw.error;
-            user = (loginRaw?.data || loginRaw)?.user;
-          }
-          pendingVerification = null;
-          $("#cloud-otp").value = "";
-          $("#cloud-otp").classList.add("hidden");
-          button.textContent = "注册新账号";
-          $("#cloud-password").value = "";
-          await cloudStart(user);
-          cloudMessage("账号注册成功，已登录并连接云端。");
-        } catch (error) {
-          cloudReport(error);
-        } finally {
-          button.disabled = false;
+          $("#cloud-login").classList.remove("hidden");
         }
       }
       const decisionCards = initDecisionCards({
@@ -612,7 +93,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
         async saveTemplate(template) {
           await runCloudWrite(async () => {
             const next = [...ruleTemplates, template];
-            await writeMetadata("rule-templates", next);
+            await journal.save({templates: next});
             ruleTemplates = next;
           });
         },
@@ -630,11 +111,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
             if (parent && trades.some(t => parentTradeId(t) === trade.id)) {
               throw new Error("这笔交易已有加减仓记录，请从卡片内补录新的操作。");
             }
-            await cloudWriteTrade(trade, !previous && !cloudKnownIds.has(trade.id));
-            if (delta.added) await cloudWriteAction(trade, delta.added);
-            if (delta.edited) await cloudUpdateAction(delta.edited);
-            if (delta.changed) requireCloud(await cloudDb.from("trade_actions").update({note: encodeActionNote(delta.changed)}).eq("id", delta.changed.id));
-            if (delta.removed) requireCloud(await cloudDb.from("trade_actions").delete().eq("id", delta.removed));
+            await journal.save({trades: [trade]});
             trades.splice(index, previous ? 1 : 0, trade);
           });
           refresh();
@@ -649,8 +126,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       async function saveBatch(entries) {
         try {
           await runCloudWrite(async () => {
-            requireCloud(await cloudDb.from("trade_records").insert(entries.map(cloudTradeRow)));
-            for (const entry of entries) cloudKnownIds.add(entry.id);
+            await journal.save({trades: entries});
             trades.unshift(...entries);
           });
         } catch (error) {
@@ -926,7 +402,6 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
         quickRecord.notifySaved(next.asset + (isBackfill ? " · 补录已保存" : " · 决策复盘已保存"));
         return true;
       }
-
       function esc(value = "") {
         return String(value).replace(
           /[&<>"']/g,
@@ -945,19 +420,6 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
           style: "currency",
           currency: "USD",
         }).format(Number(n) || 0);
-      }
-      const ACTION_DATA_MARKER = "\n<!--trade-data:";
-      function encodeActionNote(action) {
-        const data = { size: action.size ?? "", price: action.price ?? "", unrealizedPnl: action.unrealizedPnl ?? null };
-        return `${action.note || ""}${ACTION_DATA_MARKER}${encodeURIComponent(JSON.stringify(data))}-->`;
-      }
-      function decodeActionNote(note = "") {
-        const markerIndex = note.lastIndexOf(ACTION_DATA_MARKER);
-        if (markerIndex < 0) return { note, size: "", price: "", unrealizedPnl: null };
-        try {
-          const data = JSON.parse(decodeURIComponent(note.slice(markerIndex + ACTION_DATA_MARKER.length, -3)));
-          return { note: note.slice(0, markerIndex), size: data.size || "", price: data.price || "", unrealizedPnl: data.unrealizedPnl == null ? null : Number(data.unrealizedPnl) };
-        } catch { return { note, size: "", price: "", unrealizedPnl: null }; }
       }
       function latestUnrealizedPnl(t) {
         return [...(t.actions || [])].filter((action) => action.type === "mark" && action.unrealizedPnl != null)
@@ -1479,7 +941,6 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
         if (!editingId) $("#save-trade").textContent = after ? "确认已成交，保存持仓记录" : "保存当时状态";
         $("#impulse-title").textContent = after ? "02 · 回想下单当时的状态" : "02 · 我现在为什么想做这笔单？";
         if (after) $("#urge-warning").classList.add("hidden");
-
       }
       $$('input[name="entryStage"]').forEach((radio) =>
         radio.addEventListener("change", applyEntryStage),
@@ -1695,10 +1156,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
         }
         try {
           await runCloudWrite(async () => {
-            for (const saved of savedTrades) {
-              await cloudWriteTrade(saved, isNew);
-              if (isNew) for (const action of saved.actions) await cloudWriteAction(saved, action);
-            }
+            await journal.save({trades: savedTrades});
             if (previous) trades.splice(trades.indexOf(previous), 1, savedTrades[0]);
             else trades.unshift(...savedTrades);
           });
@@ -1863,10 +1321,8 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
             !trades.some(trade => trade.id === t.id)) return;
           try {
             await runCloudWrite(async () => {
-              requireCloud(await cloudDb.from("trade_actions").delete().eq("trade_id", t.id));
-              requireCloud(await cloudDb.from("trade_records").delete().eq("id", t.id));
+              await journal.save({remove: [t.id]});
               drafts.clear(t.id);
-              cloudKnownIds.delete(t.id);
               trades = trades.filter(x => x.id !== t.id);
               if (archivedEditingId === t.id) archivedEditingId = null;
             });
@@ -2036,7 +1492,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
           const previous = new Map(trades.map(t => [t.id, t]));
           const merged = mergePositionCsv(trades, positions);
           const changed = merged.filter(t => previous.get(t.id) !== t);
-          for (const trade of changed) await cloudWriteTrade(trade, !cloudKnownIds.has(trade.id));
+          if (changed.length) await journal.save({trades: changed});
           const added = merged.length - trades.length;
           trades = merged;
           return {added, count: changed.length};
@@ -2065,12 +1521,11 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       async function writeOrderHistory(data) {
         validateOrderHistory(data);
         const merged = mergeOrderExecutions(trades, buildOrderExecutions(data));
-        for (const trade of merged.filter(t => t.psychology?.orderExecution)) {
-          await cloudWriteTrade(trade, !cloudKnownIds.has(trade.id));
-        }
-        await writeMetadata("okx-orders", data);
+        const previous = new Map(trades.map(t => [t.id, t]));
+        await journal.save({orders: data, trades: merged.filter(t => previous.get(t.id) !== t)});
         trades = merged;
         orderHistory = data;
+        storedOrders = true;
         $("#execution-type-filter").value = "execution";
         setTab("orders-view");
         render();
@@ -2117,24 +1572,23 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
             }
             const incoming = Array.isArray(data) ? data : data.trades;
             const existing = new Map(trades.map(t => [t.id, t]));
+            const changed = [];
             let added = 0, actionCount = 0;
             for (const trade of new Map(incoming.filter(t => t?.id).map(t => [t.id, t])).values()) {
-              if (!trade?.id || !trade.asset || !trade.date) continue;
-              const knownTrade = existing.get(trade.id);
-              const target = knownTrade || {...trade, actions: []};
-              if (!knownTrade && !cloudKnownIds.has(trade.id)) {
-                await cloudWriteTrade(target, true);
-                added++;
-              }
-              const actions = Array.isArray(trade.actions) ? trade.actions : [];
-              const currentIds = new Set((target.actions || []).map(a => a.id));
-              for (const action of actions) {
-                if (!action?.id || currentIds.has(action.id)) continue;
-                await cloudWriteAction(target, action);
-                currentIds.add(action.id);
+              if (!trade.asset || !trade.date) continue;
+              const known = existing.get(trade.id);
+              const actions = [...(known?.actions || [])];
+              const ids = new Set(actions.map(a => a.id));
+              for (const action of Array.isArray(trade.actions) ? trade.actions : []) {
+                if (!action?.id || ids.has(action.id)) continue;
+                ids.add(action.id);
+                actions.push(action);
                 actionCount++;
               }
+              if (!known) added++;
+              if (!known || actions.length !== known.actions.length) changed.push({...(known || trade), actions});
             }
+            if (changed.length) await journal.save({trades: changed});
             await cloudLoad();
             alert(`已保存到云端：新增 ${added} 条记录，补齐 ${actionCount} 条操作流水。`);
           });
@@ -2162,11 +1616,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
         try {
           if (!(await confirmClearJournal(() => cloudReady && cloudUser?.id === account))) return;
           await runCloudWrite(async () => {
-            if (orderHistory && !cloudKnownIds.has(metadataId("okx-orders"))) await writeMetadata("okx-orders", orderHistory);
-            for (const trade of trades) {
-              requireCloud(await cloudDb.from("trade_actions").delete().eq("trade_id", trade.id));
-              requireCloud(await cloudDb.from("trade_records").delete().eq("id", trade.id));
-            }
+            await journal.save({clear: true, ...(orderHistory && !storedOrders ? {orders: orderHistory} : {})});
             editingId = null;
             drafts.clear();
             decisionCheck.reset();
@@ -2184,19 +1634,10 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
           button.disabled = false;
         }
       });
-      $("#cloud-login").addEventListener("click", cloudLogin);
-      $("#cloud-register").addEventListener("click", cloudRegister);
-      $("#cloud-password").addEventListener("keydown", (e) => {
-        if (e.key === "Enter") cloudLogin();
-      });
-      $("#cloud-logout").addEventListener("click", async () => {
-        if (writingCloud) {
-          cloudMessage("云端保存正在进行，请完成后退出。");
-          return;
-        }
-        const result = await cloudAuth.signOut();
-        requireCloud(result);
-        cloudMessage("已退出云端账号。");
+      $("#cloud-login").addEventListener("click", () => window.location.reload());
+      $("#cloud-logout").addEventListener("click", () => {
+        if (writingCloud) return cloudMessage("云端保存正在进行，请完成后退出。");
+        window.location.replace("/cdn-cgi/access/logout");
       });
       journalDates.trade = today();
       addPosition();

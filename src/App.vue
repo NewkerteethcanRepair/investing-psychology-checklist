@@ -71,7 +71,7 @@
       class="quick-detail"
       open
     >
-      <summary>CloudBase 账号</summary>
+      <summary>Cloudflare 账号</summary>
       <CloudSyncPanel />
     </details>
     <nav
