@@ -36,8 +36,48 @@
         aria-live="polite"
       >
         <strong :class="active[mode] < 0 ? 'negative' : 'positive'">{{ money(active[mode]) }} {{ currency }}</strong>
-        <span>{{ fullDate(active.time) }} · {{ active.asset }} · 第 {{ index + 1 }} / {{ points.length }} 笔</span>
+        <span>{{ fullDate(active.time) }} · {{ active.asset }} · 第 {{ offset + index + 1 }} / {{ series.length }} 笔</span>
         <span>{{ mode === 'total' ? '单笔' : '累计' }} {{ money(mode === 'total' ? active.pnl : active.total) }}</span>
+      </div>
+      <div
+        v-if="series.length > 2"
+        class="zoom-controls"
+      >
+        <button
+          type="button"
+          class="secondary"
+          aria-label="缩小走势"
+          :disabled="!zoomed"
+          @click="zoom(2)"
+        >
+          −
+        </button>
+        <button
+          type="button"
+          class="secondary"
+          aria-label="放大走势"
+          :disabled="points.length <= 2"
+          @click="zoom(0.5)"
+        >
+          ＋
+        </button>
+        <button
+          type="button"
+          class="secondary"
+          :disabled="!zoomed"
+          @click="resetZoom"
+        >
+          重置
+        </button>
+        <span>第 {{ offset + 1 }}–{{ offset + points.length }} 笔</span>
+        <input
+          v-if="zoomed"
+          v-model.number="offset"
+          type="range"
+          min="0"
+          :max="series.length - points.length"
+          aria-label="平移可见交易区间"
+        >
       </div>
       <div
         ref="plot"
@@ -51,6 +91,9 @@
         :aria-valuetext="fullDate(active.time) + ' ' + money(active[mode]) + ' ' + currency"
         @keydown.left.prevent="cursor = Math.max(0,index - 1)"
         @keydown.right.prevent="cursor = Math.min(points.length - 1,index + 1)"
+        @keydown.+.prevent="zoom(0.5)"
+        @keydown.-.prevent="zoom(2)"
+        @keydown.home.prevent="resetZoom"
         @pointerdown="inspect"
         @pointermove="inspect"
         @pointerleave="leave"
@@ -61,6 +104,54 @@
           height="230"
           aria-hidden="true"
         >
+          <defs>
+            <linearGradient
+              :id="areaId"
+              gradientUnits="userSpaceOnUse"
+              x1="0"
+              x2="0"
+              y1="14"
+              y2="192"
+            >
+              <stop
+                offset="0"
+                stop-color="var(--green)"
+                stop-opacity=".32"
+              />
+              <stop
+                :offset="chart.zero"
+                stop-color="var(--green)"
+                stop-opacity=".04"
+              />
+              <stop
+                :offset="chart.zero"
+                stop-color="var(--red)"
+                stop-opacity=".04"
+              />
+              <stop
+                offset="1"
+                stop-color="var(--red)"
+                stop-opacity=".30"
+              />
+            </linearGradient>
+            <linearGradient
+              :id="lineId"
+              gradientUnits="userSpaceOnUse"
+              x1="0"
+              x2="0"
+              y1="14"
+              y2="192"
+            >
+              <stop
+                :offset="chart.zero"
+                stop-color="var(--green)"
+              />
+              <stop
+                :offset="chart.zero"
+                stop-color="var(--red)"
+              />
+            </linearGradient>
+          </defs>
           <g
             v-for="tick in chart.ticks"
             :key="tick"
@@ -76,8 +167,12 @@
               :x="left - 8"
               :y="chart.y(tick) + 4"
               text-anchor="end"
-            >{{ compact(tick) }}</text>
+            >{{ axisMoney(tick) }}</text>
           </g>
+          <polygon
+            :points="chart.area"
+            :fill="'url(#' + areaId + ')'"
+          />
           <line
             :x1="left"
             :x2="width - 12"
@@ -89,7 +184,7 @@
           <polyline
             :points="chart.path"
             fill="none"
-            stroke="var(--green)"
+            :stroke="'url(#' + lineId + ')'"
             stroke-width="2.4"
             stroke-linejoin="round"
           />
@@ -130,7 +225,7 @@
 </template>
 
 <script setup>
-import {computed, ref, watch} from 'vue';
+import {computed, ref, useId, watch} from 'vue';
 
 import {profitSeries} from '../composables/profitSeries.mjs';
 
@@ -140,15 +235,45 @@ const currencies = computed(() => [...groups.value.keys()].sort());
 const selected = ref('');
 const currency = computed(() => groups.value.has(selected.value) ? selected.value : currencies.value[0]);
 watch(currency, code => { selected.value = code; }, {immediate:true});
-const points = computed(() => groups.value.get(currency.value) || []);
+const series = computed(() => groups.value.get(currency.value) || []);
+const offset = ref(0);
+const size = ref(null);
+const zoomed = computed(() => size.value !== null);
+// 先计算完整序列再截取可见区间，缩放、平移都不会改变累计金额。
+const points = computed(() => zoomed.value
+  ? series.value.slice(offset.value, offset.value + size.value)
+  : series.value);
+function resetZoom() {
+  offset.value = 0;
+  size.value = null;
+}
+watch(series, resetZoom, {flush:'sync'});
 const mode = ref('total');
 const cursor = ref(null);
 watch(points, () => { cursor.value = null; }, {flush:'sync'});
 const index = computed(() => cursor.value ?? points.value.length - 1);
 const active = computed(() => points.value[index.value]);
+function zoom(factor) {
+  const count = points.value.length;
+  const next = Math.max(2, Math.ceil(count * factor));
+  if (next === count || count < 2) return;
+  const anchor = offset.value + index.value;
+  if (next >= series.value.length) {
+    resetZoom();
+  } else {
+    const start = anchor - Math.round(index.value / (count - 1) * (next - 1));
+    offset.value = Math.max(0, Math.min(start, series.value.length - next));
+    size.value = next;
+  }
+  cursor.value = anchor - offset.value;
+}
 const timeLabel = computed(() => props.records[0]?.psychology?.orderExecution ? '最后委托时间（未含资金费）' : '平仓时间');
-const money = value => value.toLocaleString('zh-CN',{maximumFractionDigits:8, signDisplay:'exceptZero'});
-const compact = value => value.toLocaleString('zh-CN',{notation:'compact',maximumSignificantDigits:4});
+const areaId = useId();
+const lineId = useId();
+const decimals = {minimumFractionDigits: 2, maximumFractionDigits: 2};
+const money = new Intl.NumberFormat('zh-CN', {...decimals, signDisplay:'exceptZero'}).format;
+const axisFormat = new Intl.NumberFormat('zh-CN', {...decimals, notation:'compact'});
+const axisMoney = value => axisFormat.format(Math.abs(value) < 0.005 ? 0 : value);
 const fullDate = time => new Date(time).toLocaleString('zh-CN',{hour12:false});
 const plot = ref(null);
 const width = ref(640);
@@ -171,6 +296,11 @@ const chart = computed(() => {
     hi = Math.max(hi, row[mode.value]);
   }
   if (hi === lo) { hi = 1; lo = -1; }
+  // 金额很小时仍让相邻刻度至少相差一分，不舍入实际盈亏。
+  if (hi - lo < 0.04) {
+    lo = Math.floor(lo * 100) / 100;
+    hi = lo + 0.04;
+  }
   const x = time => left + (span ? (time - start) / span : 0.5) * (width.value - left - 12);
   const y = value => 192 - (value - lo) / (hi - lo) * 178;
   const ticks = Array.from({length:5}, (_,i) => lo + (hi - lo) * i / 4);
@@ -181,7 +311,10 @@ const chart = computed(() => {
     const text = span < 86400000 ? date.toTimeString().slice(0,8) : date.toLocaleDateString('zh-CN');
     return {time, text, anchor: count === 1 ? 'middle' : i === 0 ? 'start' : i === count - 1 ? 'end' : 'middle'};
   });
-  return {x, y, ticks, dates, path:rows.map(row => x(row.time) + ',' + y(row[mode.value])).join(' ')};
+  const path = rows.map(row => x(row.time) + ',' + y(row[mode.value])).join(' ');
+  // 面积沿零轴闭合，正负区间在折线穿过零轴的位置换色。
+  const area = `${x(start)},${y(0)} ${path} ${x(start + span)},${y(0)}`;
+  return {x, y, ticks, dates, path, area, zero: hi / (hi - lo)};
 });
 function inspect(event) {
   const px = event.clientX - plot.value.getBoundingClientRect().left;
@@ -204,6 +337,9 @@ function leave(event) {
 .chart-top strong { margin-right:auto; font-size:16px; }
 .chart-readout { margin:12px 0 6px; font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; }
 .chart-readout strong { font-size:20px; }
+.zoom-controls { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin:8px 0; font-size:12px; color:var(--muted); }
+.zoom-controls button { min-width:32px; padding:4px 9px; min-height:30px; }
+.zoom-controls input[type="range"] { flex:1 1 120px; min-width:0; max-width:320px; accent-color:var(--green); padding:0; }
 .profit-plot { cursor:crosshair; touch-action:pan-y; }
 .profit-plot text { font-size:11px; fill:var(--muted); }
 .profit-chart small { color:var(--muted); }
