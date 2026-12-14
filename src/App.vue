@@ -157,7 +157,7 @@
       id="orders-view"
       class="view"
     >
-      <ExecutionHistory />
+      <ExecutionHistory :records="executionRecords" />
     </section>
     <div hidden>
       <div id="quick-record" />
@@ -274,8 +274,8 @@ export default {
       }
     }
 
-    useJournal(backfillEditor, adjustmentEditor, archiveEditor, accountPanel);
-    return { accountPanel, backfillEditor, adjustmentEditor, archiveEditor, headerLanguage, headerCopy, headerMessages, setHeaderLanguage };
+    const executionRecords = useJournal(backfillEditor, adjustmentEditor, archiveEditor, accountPanel);
+    return { executionRecords, accountPanel, backfillEditor, adjustmentEditor, archiveEditor, headerLanguage, headerCopy, headerMessages, setHeaderLanguage };
   },
 };
 </script>

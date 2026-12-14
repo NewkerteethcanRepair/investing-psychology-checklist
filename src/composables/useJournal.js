@@ -17,10 +17,11 @@ import { localJournal } from "./localJournal.mjs";
 import { journalClient } from "./cloudJournal.mjs";
 import { ORDER_HISTORY_KEY, validateOrderHistory, orderHistoryFromTrades } from "./orderHistory.mjs";
 import { journalDates, recentDateRange } from "./journalDates";
-import { onMounted, watch } from "vue";
+import { onMounted, shallowRef, watch } from "vue";
 import { initDecisionCards } from "./decisionCards.mjs";
 import { analyzeTrades, BASES, DISCIPLINES, basisOf, disciplineOf, tradeResult } from "./journalAnalysis.mjs";
 export default function useJournal(backfillEditor, adjustmentEditor, archiveEditor, accountPanel) {
+  const executionRecords = shallowRef([]);
   onMounted(() => {
       const $ = (s, root = document) => root.querySelector(s);
       const $$ = (s, root = document) => [...root.querySelectorAll(s)];
@@ -248,6 +249,10 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
         if (parentId && !parent) return;
         const next = structuredClone(trade);
         const check = next.psychology.decisionCheck;
+        if (check.action === "add") {
+          check.leverage = form.elements.addLeverage.valueAsNumber;
+          delete check.autoEstimates;
+        }
         check.positionExit = readPositionExit(form);
         check.thought = form.elements.reason.value.trim();
         check[positionRecordDetails(trade).state === "executed" ? "actualSize" : "changeSize"] = size;
@@ -495,6 +500,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       }
       function renderSummary(candidates) {
         const records = accountingTrades(candidates);
+        executionRecords.value = records;
         const all = analyzeTrades(records);
         const bothSources = records[0]?.psychology?.positionHistory &&
           candidates.some(t => t.psychology?.orderExecution);
@@ -1676,4 +1682,5 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       render();
       openJournal();
     });
+  return executionRecords;
 }

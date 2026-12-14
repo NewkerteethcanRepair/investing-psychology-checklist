@@ -1,3 +1,6 @@
+import { h, reactive, render } from 'vue';
+import AddPositionPlan from '../components/AddPositionPlan.vue';
+import { currentNotional, previewAdd } from './addPosition.mjs';
 import { executionChoices } from './journalDrafts.mjs';
 import {
   canRecordExit, compareExitToPlan, exitMethods, hasExecuted, initialRiskAmount, lossBudget, readExpectedDollars,
@@ -121,7 +124,8 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
       <label class="field"><span data-position-size-label>实际数量 / 比例</span><input name="changeSize" maxlength="80" placeholder="例如 150 USDT 或 25%"></label>
       <label class="field"><span>原因（选填）</span><textarea name="positionReason" rows="1" maxlength="500"></textarea></label>
       <label class="check" data-position-plan><input type="checkbox" name="planOnly"> 只记计划，尚未执行</label>
-      ${positionExitFields()}
+      <div data-add-plan></div>
+      <div data-reduce-plan>${positionExitFields()}</div>
     </div>
     <div data-decision-context>
     <div class="quick-options mood-options">
@@ -153,6 +157,17 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
   const instrument = form.querySelector('[data-entry-instrument]');
   const preview = form.querySelector('.investment-preview');
   const parentArea = form.querySelector('[data-position-parent]');
+  const addHost = form.querySelector('[data-add-plan]');
+  const reduceHost = form.querySelector('[data-reduce-plan]');
+  const add = reactive({parent: '', leverage: '1', before: '', size: '', plan: {}, edits: {}, planned: false});
+  function updateAdd(key, value) {
+    add[key] = value;
+    cache();
+  }
+  function syncAdd() {
+    add.size = changeSize.value.trim();
+    add.planned = planOnly.checked;
+  }
   const context = form.querySelector('[data-decision-context]');
   const planOnlyField = form.querySelector('[data-position-plan]');
   const sizeLabel = form.querySelector('[data-position-size-label]');
@@ -288,6 +303,7 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
     if (form.dataset.saving) return;
     draftConfirm.textContent = '';
     const values = Object.fromEntries(new FormData(form));
+    if (action.value === 'add') values.addPlan = {leverage: add.leverage, before: add.before, edits: add.edits};
     if (!occurred.disabled && !occurred.value) values.occurred = localMinute(new Date());
     const ok = drafts.write(draftKey, {recordId, values, open: details.open, notesOpen: notes.open, queued});
     draftStatus.textContent = ok ? '本机草稿已保存 · ' + new Date().toLocaleTimeString('zh-CN', {hour12: false}) : '未缓存，请检查浏览器存储';
@@ -314,6 +330,10 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
       if (field.type === 'checkbox') field.checked = Boolean(values[field.name]);
       else if (Object.hasOwn(values, field.name)) field.value = values[field.name];
     }
+    if (action.value === 'add') {
+      if (values.addPlan) Object.assign(add, values.addPlan);
+      else add.edits = readPositionExit(form);
+    }
     updatePositionFields();
     notes.open = Boolean(draft.notesOpen || thought.value || judgment.value);
     details.open = Boolean(draft.open);
@@ -329,9 +349,13 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
 
   function refreshParents(selected = parentField.value) {
     const hasParent = changesPosition(action.value);
+    const adding = action.value === 'add';
+    reduceHost.hidden = adding;
+    addHost.hidden = !adding;
+    render(adding ? h(AddPositionPlan, {state: add, onUpdate: updateAdd}) : null, addHost);
     parentArea.hidden = !hasParent;
     parentField.required = hasParent;
-    for (const input of parentArea.querySelectorAll('[name^="position_"]')) input.disabled = !hasParent;
+    for (const input of parentArea.querySelectorAll('[name^="position_"]')) input.disabled = !hasParent || adding;
     if (!hasParent) {
       parentField.replaceChildren();
       return;
@@ -347,7 +371,18 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
   function showCurrentExit() {
     const trades = getTrades();
     const parent = trades.find(t => t.id === parentField.value);
-    const plan = parent ? currentExitPlan(parent, trades) : {};
+    const records = trades.filter(t => t.id !== recordId);
+    const plan = parent ? currentExitPlan(parent, records) : {};
+    if (action.value === 'add') {
+      if (add.parent !== parentField.value) {
+        add.parent = parentField.value;
+        add.edits = {};
+        add.leverage = String(parent?.psychology.decisionCheck?.leverage ?? 1);
+        add.before = parent ? String(currentNotional(parent, records) ?? '') : '';
+      }
+      add.plan = plan;
+      syncAdd();
+    }
     for (const [key, [, placeholder]] of Object.entries(exitPlanFields)) {
       form.elements['position_' + key].placeholder = plan[key] ? '当前 ' + plan[key] : placeholder;
     }
@@ -361,7 +396,9 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
     for (const field of [asset, thought, judgment]) field.disabled = position;
     planOnlyField.hidden = Boolean(editingPosition);
     changeSize.required = position && !planned && (!editingPosition || Boolean(editingPosition.size));
-    sizeLabel.textContent = planned ? '计划数量 / 比例（选填）' : '实际数量 / 比例' + (changeSize.required ? '' : '（选填）');
+    const unit = action.value === 'add' ? '加仓保证金（USDT）或比例' : '数量 / 比例';
+    sizeLabel.textContent = (planned ? '计划' : '实际') + unit + (changeSize.required ? '' : '（选填）');
+    if (action.value === 'add') syncAdd();
     saveDecision.textContent = !position ? (recordId ? '更新这笔记录' : '保存当下') : planned ? '保存计划' : action.value === 'add' ? '保存加仓' : '保存减仓';
     updateBatch();
   }
@@ -389,6 +426,7 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
     queued = [];
     recordId = trade?.id || null;
     editingPosition = changesPosition(check?.action) ? positionRecordDetails(trade) : null;
+    render(null, addHost);
     form.reset();
     draftConfirm.textContent = '';
     draftStatus.textContent = '';
@@ -414,7 +452,15 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
     }
     planOnly.checked = Boolean(editingPosition && editingPosition.state !== 'executed');
     updatePlan(check?.plan);
+    add.parent = null;
     refreshParents(check?.parentTradeId || parentId);
+    const savedAdd = check || plan;
+    if (action.value === 'add' && savedAdd) {
+      add.leverage = String(savedAdd.leverage ?? add.leverage);
+      if (savedAdd.beforeNotional) add.before = String(savedAdd.beforeNotional);
+      add.edits = {...savedAdd.positionExit};
+      for (const field of savedAdd.autoEstimates || []) delete add.edits[field];
+    }
     updatePositionFields();
     details.open = Boolean(check?.plan);
     newRecord.hidden = Boolean(dialog) || !trade;
@@ -447,6 +493,7 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
   form.addEventListener('input', event => {
     feedback.textContent = '';
     if (event.target === asset) updateBatch(false);
+    if (event.target === changeSize) syncAdd();
     if (event.target === investment || event.target === leverage) updateInvestment();
     if (event.target.name !== 'action') cache();
   });
@@ -479,8 +526,24 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
         return;
       }
       const check = {...previous?.psychology.decisionCheck, action: action.value, parentTradeId: parent.id, thought: positionReason.value.trim()};
-      check.positionExit = readPositionExit(form);
-      check.leverage = parent.psychology?.decisionCheck?.leverage;
+      if (check.action === 'add') {
+        syncAdd();
+        const preview = previewAdd(add);
+        check.leverage = Number(add.leverage);
+        if (!Number.isFinite(check.leverage) || check.leverage < 1) {
+          feedback.textContent = '请填写至少 1 倍的加仓杠杆。';
+          return;
+        }
+        check.marginInput = true;
+        if (Number(add.before) > 0 && Number(add.before) !== currentNotional(parent, getTrades().filter(t => t.id !== recordId))) {
+          check.beforeNotional = Number(add.before);
+        } else delete check.beforeNotional;
+        check.positionExit = preview.patch;
+        check.autoEstimates = preview.estimates;
+      } else {
+        check.positionExit = readPositionExit(form);
+        check.leverage = parent.psychology?.decisionCheck?.leverage;
+      }
       if (planOnly.checked) check.changeSize = size;
       else {
         check.actualSize = size;
@@ -658,6 +721,7 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
     else saveDecision.textContent = mode === 'edit' ? '保存修改' : '保存为新一笔';
     dialog.querySelector('h2').textContent = trade.asset + ' · ' + (actions[mode] || '查看 / 补充计划');
     dialog.showModal();
+    dialog.scrollTop = 0;
     (position ? changeSize : asset).focus({preventScroll: true});
   }
   if (dialog) {
@@ -909,7 +973,7 @@ export function positionRecordMarkup(trade, esc, missingParent = false, readOnly
   const status = {planned: '计划', skipped: '未执行', executed: '已执行'}[state];
   return `<article class="panel position-record" data-id="${esc(trade.id)}">
     <div class="position-record-head"><strong>${esc(trade.asset)} · ${esc(positionChangeActions[check.action])}</strong><span class="tag">${status}</span>
-    ${size ? `<span>${esc(size)}</span>` : ''}<time>${esc(date)}</time></div>
+    ${size ? `<span>${esc(size)}</span>` : ''}${check.action === 'add' && Number.isFinite(check.leverage) ? `<span class="tag">${esc(check.leverage)}× 杠杆</span>` : ''}<time>${esc(date)}</time></div>
     ${check.thought ? `<p>${esc(check.thought)}</p>` : ''}
     ${exitSummary(check.positionExit, esc) ? `<p>整仓调整 · ${exitSummary(check.positionExit, esc)}</p>` : ''}
     ${check.judgment || review?.lesson ? `<details><summary>查看旧备注</summary>${check.judgment ? `<p>${esc(check.judgment)}</p>` : ''}${review?.lesson ? `<p>${esc(review.lesson)}</p>` : ''}</details>` : ''}
@@ -928,6 +992,7 @@ export function positionRecordEditorMarkup(trade, esc, parentOptions = '') {
   return `<form class="position-record-edit" data-position-record-edit="${esc(trade.id)}">
     ${parentOptions ? `<label class="field"><span>关联原交易（选填）</span><select name="parentTradeId"><option value="">保持未关联</option>${parentOptions}</select></label>` : ''}
     <label class="field"><span>${label}${required ? '' : '（选填）'}</span><input name="size" maxlength="80" value="${esc(size)}" ${required ? 'required' : ''}></label>
+    ${trade.psychology.decisionCheck.action === 'add' ? `<label class="field"><span>本次加仓杠杆（倍）</span><input name="addLeverage" type="number" min="1" step="any" required value="${esc(trade.psychology.decisionCheck.leverage ?? 1)}"></label>` : ''}
     <label class="field"><span>原因（选填）</span><textarea name="reason" rows="1" maxlength="500">${esc(trade.psychology.decisionCheck.thought || '')}</textarea></label>
     ${positionExitFields(trade.psychology.decisionCheck.positionExit, esc)}
     <div class="position-record-actions"><button type="submit" class="primary">保存修改</button><button type="button" class="quiet" data-action="cancel-position-edit">取消</button></div>

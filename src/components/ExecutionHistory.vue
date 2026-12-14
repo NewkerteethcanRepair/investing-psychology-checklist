@@ -82,6 +82,7 @@
       </select>
     </div>
     <TradeSummary />
+    <ProfitChart :records="records" />
     <details
       id="execution-details"
       class="quick-detail"
@@ -97,6 +98,8 @@
 
 <script setup>
 import TradeDateFilter from './TradeDateFilter.vue';
+import ProfitChart from './ProfitChart.vue';
 import TradeSummary from './TradeSummary.vue';
 import { journalDates } from '../composables/journalDates';
+defineProps({records: {type: Array, required: true}});
 </script>

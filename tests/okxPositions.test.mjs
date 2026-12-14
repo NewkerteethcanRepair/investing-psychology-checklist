@@ -23,3 +23,16 @@ assert.throws(() => parsePositionCsv(header + '\n' + full), /时区/);
 assert.throws(() => parse(full.replace('10,-2,1,0','bad,-2,1,0')), /不是数字/);
 assert.notEqual(parsePositionCsv([meta.replace('123','456'),header,full].join('\n'))[0].id, closed.id);
 console.log('Position CSV: timestamps, account identity, cumulative snapshots and net P&L passed.');
+
+import {profitSeries} from '../src/composables/profitSeries.mjs';
+const loss = parse(full.replace('13 15:00:00','13 16:00:00').replace('10,-2,1,0','-6,-2,1,0'))[0];
+const flat = parse(full.replace('13 15:00:00','13 17:00:00').replace('10,-2,1,0','1,-2,1,0'))[0];
+const btc = parse(full.replace('long,USDT', 'long,BTC'))[0];
+const missing = parse(full.replace('10,-2,1,0','10,,1,0'))[0];
+const series = profitSeries([flat, loss, partial, missing, btc, closed]);
+assert.deepEqual(series.get('USDT').map(p => [p.pnl,p.total]), [[9,9],[-7,2],[0,2]]);
+assert.equal(series.get('USDT')[0].time, Date.parse('2026-11-13T07:00:00Z'));
+assert.equal(series.get('BTC')[0].total, 9);
+assert.equal(profitSeries([partial, missing]).size, 0);
+const filled = {status:'closed', psychology:{orderExecution:{lastAt:'2026-11-13 08:00:00'},result:{netPnl:7,currency:'USD'}}};
+assert.equal(profitSeries([filled]).get('USD')[0].time,new Date(2026,10,13,8).getTime());
