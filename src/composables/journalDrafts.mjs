@@ -1,9 +1,9 @@
 // Drafts belong to this browser and account. Never send them with cloud records.
-export function journalDrafts(account, onChange = () => {}) {
+export function journalDrafts(account, onChange = () => {}, storage) {
   const prefix = () => 'journal-draft:v1:' + encodeURIComponent(account()) + ':';
   function readStored(key) {
     if (!account()) return null;
-    try { return JSON.parse(localStorage.getItem(prefix() + key)); }
+    try { return JSON.parse((storage ?? localStorage).getItem(prefix() + key)); }
     catch { return null; }
   }
   function read(key) {
@@ -14,8 +14,8 @@ export function journalDrafts(account, onChange = () => {}) {
   function write(key, value) {
     if (!account()) return false;
     try {
-      if (value == null) localStorage.removeItem(prefix() + key);
-      else localStorage.setItem(prefix() + key, JSON.stringify({...value, savedAt: Date.now()}));
+      if (value == null) (storage ?? localStorage).removeItem(prefix() + key);
+      else (storage ?? localStorage).setItem(prefix() + key, JSON.stringify({...value, savedAt: Date.now()}));
     } catch { return false; }
     onChange();
     return true;
@@ -23,11 +23,11 @@ export function journalDrafts(account, onChange = () => {}) {
   function clear(id) {
     if (!account()) return;
     try {
-      for (const key of Object.keys(localStorage)) {
+      for (const key of Object.keys(storage ?? localStorage)) {
         if (!key.startsWith(prefix())) continue;
         const name = key.slice(prefix().length);
         if (!id || name.endsWith(':' + id) || read(name)?.recordId === id || read(name)?.values?.parentTradeId === id)
-          localStorage.removeItem(key);
+          (storage ?? localStorage).removeItem(key);
       }
     } catch { /* Browser storage may be disabled. */ }
   }
@@ -35,7 +35,7 @@ export function journalDrafts(account, onChange = () => {}) {
     if (!account()) return [];
     try {
       const base = prefix();
-      return Object.keys(localStorage).filter(key => key.startsWith(base))
+      return Object.keys(storage ?? localStorage).filter(key => key.startsWith(base))
         .map(key => key.slice(base.length))
         .map(key => ({key, draft: readStored(key)}))
         .filter(item => item.draft)

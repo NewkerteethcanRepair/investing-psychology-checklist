@@ -16,6 +16,17 @@
     </div>
     <div class="cloud-actions">
       <el-button
+        v-if="development"
+        tag="a"
+        :href="preview ? '/' : '/?demo=1'"
+        :target="preview ? '_self' : '_blank'"
+        rel="noopener"
+        plain
+        type="primary"
+      >
+        {{ preview ? '退出预览' : '示例预览' }}
+      </el-button>
+      <el-button
         id="guest-mode"
         native-type="button"
         class="hidden"
@@ -143,12 +154,14 @@ import { accountRequest, credentials } from '../composables/account.mjs';
 
 export default {
   data: () => ({
+    development: process.env.NODE_ENV === 'development',
+    preview: new URLSearchParams(location.search).get('demo') === '1',
     visible: false, email: '', password: '', confirm: '', busy: false, message: '', mode: 'login',
     titles: {login: '登录云端', register: '注册新账号', claim: '绑定旧账号'},
     hints: {
       login: '在此浏览器保持登录 30 天。共用设备使用后请退出。',
       register: '新账号的云端日志为空。邮箱仅作登录名，暂不支持找回密码。请保存好密码。',
-      claim: '仅限原 Access 用户首次绑定。填写原邮箱并设置新密码，验证后继续使用旧日志。请妥善保存密码。'
+      claim: '请用原 Access 邮箱验证。已注册请填写现有站内密码，未注册请设置密码。新账号已有云端数据时会停止绑定。'
     }
   }),
   computed: {

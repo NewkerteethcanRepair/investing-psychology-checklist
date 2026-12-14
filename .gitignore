@@ -3,7 +3,7 @@
 
 # Production build output
 /dist/
-/.wrangler/
+.wrangler/
 .dev.vars
 .dev.vars.*
 

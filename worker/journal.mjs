@@ -71,7 +71,8 @@ export async function commit(db, owner, change) {
   // 后面的删除和插入都用 guard 检查 next。若旧版本已过期，这些语句就不会修改任何日志。
   const guard = 'EXISTS (SELECT 1 FROM journal_versions WHERE owner = ? AND version = ?)';
   const batch = [
-    db.prepare("INSERT OR IGNORE INTO journal_versions VALUES (?, '')").bind(owner),
+    // 绑定期间可能有已通过会话校验的在途写入，禁止给已解绑的空账号创建日志。
+    db.prepare("INSERT OR IGNORE INTO journal_versions SELECT owner, '' FROM accounts WHERE owner=?").bind(owner),
     db.prepare('UPDATE journal_versions SET version = ? WHERE owner = ? AND version = ? RETURNING version')
       .bind(next, owner, version)
   ];

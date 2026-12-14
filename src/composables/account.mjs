@@ -17,7 +17,9 @@ export async function accountRequest(action, data = {}) {
     body: JSON.stringify(data), redirect: 'error', cache: 'no-store'
   });
   const result = await response.json().catch(() => null);
-  if (!response.ok || result?.ok !== true) throw new Error(result?.error || '登录服务不可用，请确认已部署网站后端。');
+  if (!response.ok || result?.ok !== true) throw new Error(result?.error || (process.env.NODE_ENV === 'development' ?
+    '未连接本地后端。请在项目根目录运行 npm run worker，然后重启 npm run serve。也可使用示例预览。' :
+    '登录服务不可用，请确认已部署网站后端。'));
 }
 
 // 只记住使用哪种模式。真正的登录凭证保存在 HttpOnly Cookie 中。

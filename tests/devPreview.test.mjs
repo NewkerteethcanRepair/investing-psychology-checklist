@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import {resolve} from 'node:path';
+import prepareProxy from '@vue/cli-service/lib/util/prepareProxy.js';
+import config from '../vue.config.js';
+import {previewJournal, previewStorage} from '../src/composables/previewJournal.mjs';
+import {journalDrafts} from '../src/composables/journalDrafts.mjs';
+import {profitSeries} from '../src/composables/profitSeries.mjs';
+import {currentNotional} from '../src/composables/addPosition.mjs';
+
+const [proxy] = prepareProxy(config.devServer.proxy, resolve('public'));
+const request = {url:'/api/auth/register',method:'POST',headers:{host:'localhost:8080',origin:'http://localhost:8080'}};
+for (const path of ['/api/auth/register','/api/auth/login','/api/journal']) assert.ok(proxy.context(path, request));
+assert.ok(!proxy.context('/index.html',request));
+assert.equal(proxy.bypass(request), undefined);
+assert.equal(proxy.bypass({...request,headers:{...request.headers,origin:'https://other.example'}}),false);
+const outgoing = new Headers(request.headers);
+proxy.onProxyReq({getHeader:key => outgoing.get(key), setHeader:(k,v) => outgoing.set(k,v)},request);
+assert.equal(outgoing.get('origin'), 'http://127.0.0.1:8787');
+assert.equal(proxy.target, outgoing.get('origin'));
+
+globalThis.fetch = () => assert.fail('preview must not call backend');
+const session = await previewJournal();
+const {trades} = await session.load();
+assert.equal(profitSeries(trades).get('USDT').length,12);
+assert.equal(currentNotional(trades.find(t => t.status === 'open'), trades),1000);
+await session.save({clear:true});
+assert.equal((await session.load()).trades.length,0);
+assert.equal((await (await previewJournal()).load()).trades.length,13);
+const drafts = journalDrafts(() => 'guest', undefined, previewStorage());
+assert.ok(drafts.write('entry',{values:{asset:'BTC'}}));
+assert.equal(drafts.list().length,1);
+assert.equal(journalDrafts(() => 'guest', undefined, previewStorage()).list().length,0);
+console.log('Local proxy and isolated preview passed.');

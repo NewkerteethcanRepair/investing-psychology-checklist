@@ -7,7 +7,9 @@ async function request(change) {
     cache: 'no-store'
   }).catch(() => { throw new Error('云端连接中断，请刷新页面并重新登录。'); });
   const data = await response.json().catch(() => {
-    throw new Error('无法连接 Worker 接口，请检查部署和 登录状态。');
+    throw new Error(process.env.NODE_ENV === 'development' ?
+      '未连接本地后端。请运行 npm run worker 并重启 npm run serve，或使用示例预览。' :
+      '无法连接 Worker 接口，请检查部署和登录状态。');
   });
   if (!response.ok) throw Object.assign(new Error(data.error || '云端操作失败。'), {status: response.status});
   return data;

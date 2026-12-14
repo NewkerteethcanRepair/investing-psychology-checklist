@@ -51,11 +51,20 @@
 
 ## 本地开发
 
-在包含 `package.json` 的项目目录执行以下命令。运行开发服务后打开 <http://127.0.0.1:8080/>。
+在项目根目录执行 `npm ci` 安装依赖。只看界面时，启动 `npm run serve` 后打开 [示例持仓](http://localhost:8080/?demo=1) 或 [OKX 盈亏走势图](http://localhost:8080/?demo=1#orders)。示例数据和草稿只在当前页面的内存中，刷新重置。
+
+测试注册、登录和读写时，在两个终端分别执行以下命令。
 
 ```bash
-npm ci
-npm run serve -- --host 127.0.0.1 --port 8080  # 可使用游客模式，无法登录或写入 D1
+# 终端一。新仓库没有 dist 时先执行一次 npm run build
+npm run worker
+# 终端二
+npm run serve
+```
+
+打开 <http://localhost:8080/>，Vue 热更新页面并将 `/api/` 转发给本机 8787 端口的 Worker。修改 vue.config.js 后需重启前端服务。开发环境使用本地 D1，首次使用需注册本地测试账号，和线上账号、游客日志互相独立。8787 的静态资源来自 dist，不随 Vue 源码实时更新。
+
+```bash
 ```
 
 ```bash
@@ -69,7 +78,7 @@ npm run build   # 生成 dist/ 静态网站
 
 1. 在 Workers 和 Pages 中打开已有的 `investing-psychology-checklist`。生产分支使用 `cloudflare`，根目录使用仓库根目录，构建命令为 `npm run build`，部署命令为 `npx wrangler deploy`。不要使用仅上传静态文件的命令。
 2. 首次升级有旧日志的站点时，先备份 D1，保持现有 Access 保护和邮箱白名单。检查 DB 指向原库。设置运行时变量 ALLOW_ACCESS_CLAIM=1、ACCESS_TEAM_DOMAIN（团队域名，不带协议）和 ACCESS_AUD（当前 Access 应用 → 其他设置 → AUD 标签）。绑定期间暂停普通注册。先发布新版 Worker 和前端。
-3. 在原 Access 保护的站点打开 /?cloud=0&claim=1，用原邮箱通过 Access 后点「登录 / 注册」→「绑定旧账号」，输入同一邮箱并设置新密码。绑定只采用验签后的原身份 ID，不更改日志。核对决策对账，并退出后用站内密码再次登录。若原身份找不到日志，保持保护并核对原账号，不要注册同名新账号。
+3. 在原 Access 保护的站点打开 /?cloud=0&claim=1，用原邮箱通过 Access 后点「登录 / 注册」→「绑定旧账号」，输入同一邮箱。已注册请两次输入现有站内密码，未注册请设置新密码。已注册账号必须从未写入云端日志，否则停止绑定，保留双方数据。绑定只采用验签后的原身份 ID，不更改日志。核对决策对账，并退出后用站内密码再次登录。若原身份找不到日志，保持保护并核对原账号，不要注册同名新账号。
 4. 确认成功后移除 ALLOW_ACCESS_CLAIM、ACCESS_TEAM_DOMAIN 和 ACCESS_AUD 并部署。仅在正式域名解除外层 Access 要求，默认域名和预览保持限制或关闭。新站无需开启绑定或配置 Access。站内登录和日志接口不依赖 Access。
 5. 无痕窗口确认首页可用、未登录 GET /api/journal 返回 401，注册新账号后云端为空。不同域名的登录和本机记录不共享。推送生产分支可能触发自动部署。
 

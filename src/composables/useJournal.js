@@ -45,8 +45,10 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       let writingJournal = false;
       // 切换模式时整页导航，避免把上一个账号的内存数据带入另一份日志。
       const requested = new URLSearchParams(location.search).get("cloud");
-      const cloud = requested === null ? cloudMode() : requested === "1";
-      const destination = cloud ? "云端" : "本机";
+      const preview = process.env.NODE_ENV === "development" && new URLSearchParams(location.search).get("demo") === "1";
+      const demo = process.env.NODE_ENV === "development" && preview ? require("./previewJournal.mjs") : null;
+      const cloud = !preview && (requested === null ? cloudMode() : requested === "1");
+      const destination = preview ? "示例预览" : !cloud ? "本机" : process.env.NODE_ENV === "development" ? "本地 D1" : "云端";
       let journal;
       let journalUser = null;
       function setStatus(message) {
@@ -68,9 +70,14 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
         if (!journalReady) decisionCheck.restore();
         journalReady = true;
         render();
-        $("#sync-title").textContent = cloud ? "云端同步" : "游客模式";
+        if (preview) {
+          $("#sync-title").textContent = "示例预览";
+          setStatus("虚拟数据，仅在本页生效。刷新后重置，不会修改游客或云端日志。");
+          return;
+        }
+        $("#sync-title").textContent = cloud ? destination + "同步" : "游客模式";
         setStatus(cloud
-          ? "已登录 " + journalUser.email + " · 记录保存到云端，草稿仅保存在本机。"
+          ? "已登录 " + journalUser.email + " · 记录保存到" + destination + "，草稿仅保存在本机。"
           : "记录仅保存在此浏览器。清除网站数据会丢失记录，登录后不会自动上传。");
         $("#cloud-login").classList.toggle("hidden", cloud);
         $("#cloud-user-controls").classList.toggle("hidden", !cloud);
@@ -89,8 +96,9 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       }
       async function openJournal() {
         try {
-          journal = cloud ? journalClient() : localJournal();
+          journal = preview ? await demo.previewJournal() : cloud ? journalClient() : localJournal();
           await loadJournal();
+          if (preview) setTab(location.hash === "#orders" ? "orders-view" : "history-view");
         } catch (error) {
           if (cloud && error.status === 401) {
             cloudMode(false);
@@ -159,7 +167,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       const drafts = journalDrafts(() => journalUser?.id, () => {
         clearTimeout(draftTimer);
         draftTimer = setTimeout(renderDrafts, 180);
-      });
+      }, demo?.previewStorage());
       function renderDrafts() {
         const entries = drafts.list();
         $("#draft-count").textContent = entries.length;
@@ -1571,7 +1579,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
             await runJournalWrite(async () => {
               if (journalUser.id !== account) throw new Error("账号已切换，请重新选择文件。");
               const backup = prepareCloudBaseImport(data, {trades, templates: ruleTemplates, orders: orderHistory});
-              const target = cloud ? "云端账号 " + journalUser.email : "此浏览器的游客日志（不会上传到云端）";
+              const target = preview ? "临时预览（刷新后清空）" : cloud ? destination + "账号 " + journalUser.email : "此浏览器的游客日志（不会上传到云端）";
               const summary = backup.trades.length + " 条记录、" + backup.templates.length + " 个模板、" +
                 (backup.orders?.orders.length || 0) + " 条委托";
               if (!(await confirmSave(null, "将腾讯云备份中的 " + summary + " 恢复到" + target + "？"))) return;

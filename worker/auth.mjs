@@ -89,27 +89,45 @@ export async function auth(request, env, action) {
       typeof data?.proof !== 'string' || !/^[a-f0-9]{64}$/.test(data.proof)) return fail('请检查邮箱和密码。', 400);
   if (await limited(db, request, email, action !== 'login')) return fail('尝试过多，请 15 分钟后再试。', 429);
   let owner;
-  if (action === 'login') {
-    const [result] = await batch(db, [db.prepare('SELECT * FROM accounts WHERE email=?').bind(email)]);
-    const row = result.results[0];
-    const candidate = await verifier(data.proof, row?.salt || random());
-    // 比较二次摘要，避免直接比较可控的验证值。
-    if (!row || await digest(candidate) !== await digest(row.verifier)) return fail('邮箱或密码不正确。', 401);
-    owner = row.owner;
-  } else {
-    owner = 'user:' + crypto.randomUUID();
-    // 旧日志只接受原 Access 账号签名中的 sub。不能按自填邮箱或请求中的 owner 认领。
-    if (action === 'claim') {
-      if (env.ALLOW_ACCESS_CLAIM !== '1' || !env.ACCESS_AUD ||
-          !/^[a-z0-9-]+\.cloudflareaccess\.com$/i.test(env.ACCESS_TEAM_DOMAIN || '')) {
-        return fail('旧账号绑定未开启，请联系站点管理员。', 403);
-      }
-      const legacy = await identity(request, env);
-      if (!legacy?.id || legacy.email.toLowerCase() !== email) return fail('请先用原 Access 邮箱验证，并核对绑定配置。', 403);
-      owner = legacy.id;
-      const [old] = await batch(db, [db.prepare('SELECT owner FROM journal_versions WHERE owner=?').bind(owner)]);
-      if (!old.results.length) return fail('这个身份没有旧日志，未执行绑定。', 409);
+  if (action === 'claim') {
+    if (env.ALLOW_ACCESS_CLAIM !== '1' || !env.ACCESS_AUD ||
+        !/^[a-z0-9-]+\.cloudflareaccess\.com$/i.test(env.ACCESS_TEAM_DOMAIN || '')) {
+      return fail('旧账号绑定未开启，请联系站点管理员。', 403);
     }
+    const legacy = await identity(request, env);
+    if (!legacy?.id || legacy.id.startsWith('user:') || legacy.email.toLowerCase() !== email) {
+      return fail('请先用原 Access 邮箱验证，并核对绑定配置。', 403);
+    }
+    owner = legacy.id;
+    const [old] = await batch(db, [db.prepare('SELECT owner FROM journal_versions WHERE owner=?').bind(owner)]);
+    if (!old.results.length) return fail('这个身份没有旧日志，未执行绑定。', 409);
+  }
+  let row;
+  if (action !== 'register') {
+    const [result] = await batch(db, [db.prepare('SELECT * FROM accounts WHERE email=?').bind(email)]);
+    row = result.results[0];
+  }
+  if (action === 'login' || row) {
+    const candidate = await verifier(data.proof, row?.salt || random());
+    if (!row || await digest(candidate) !== await digest(row.verifier)) return fail('邮箱或密码不正确。', 401);
+    if (action === 'login') {
+      owner = row.owner;
+    } else {
+      if (!row.owner.startsWith('user:')) return fail('账号已经绑定，请直接登录。', 409);
+      // 在同一事务里检查空账号、切换归属并撤销旧会话。两边日志均不改写。
+      const [linked] = await batch(db, [
+        db.prepare(`UPDATE OR IGNORE accounts SET owner=?
+          WHERE email=? AND owner=? AND verifier=?
+          AND NOT EXISTS (SELECT 1 FROM journal_versions WHERE owner=?)
+          AND NOT EXISTS (SELECT 1 FROM journal_parts WHERE owner=?)
+          RETURNING owner`).bind(owner, email, row.owner, row.verifier, row.owner, row.owner),
+        db.prepare('DELETE FROM sessions WHERE owner=? AND NOT EXISTS (SELECT 1 FROM accounts WHERE owner=?)')
+          .bind(row.owner, row.owner)
+      ]);
+      if (!linked.results.length) return fail('新账号已有云端数据或账号绑定冲突，未合并或覆盖记录。', 409);
+    }
+  } else {
+    owner ??= 'user:' + crypto.randomUUID();
     const salt = random();
     const [created] = await batch(db, [db.prepare(
       'INSERT OR IGNORE INTO accounts VALUES (?,?,?,?) RETURNING owner'

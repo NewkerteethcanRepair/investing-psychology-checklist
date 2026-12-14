@@ -60,7 +60,7 @@ async function api(auth, data, status = 200, source = origin, bindings = env) {
 import { prepareCloudBaseImport, backupSchema } from '../src/composables/cloudBaseBackup.mjs';
 import { credentials } from '../src/composables/account.mjs';
 import { identity } from '../worker/access.mjs';
-import { load } from '../worker/journal.mjs';
+import { commit, load } from '../worker/journal.mjs';
 const original = await credentials('Test@Example.org', 'long example pass');
 async function sign(action, data, status, headers = {}, bindings = {DB}) {
   const res = await worker.fetch(new Request(origin + '/api/auth/' + action, {
@@ -102,6 +102,33 @@ await sign('login', {...original, proof: 'a'.repeat(64)}, 401);
 const a = await sign('login', original, 200);
 assert.equal((await api(a)).user.id,'a');
 assert.equal((await api(a)).version,'old');
+// 已注册同邮箱时，原 Access 凭证与站内密码缺一不可。
+for (const sub of ['empty', 'occupied']) {
+  sql.exec('DELETE FROM auth_limits'); // 每个独立场景使用新的限流窗口。
+  const email = sub + '@example.org';
+  const account = await credentials(email, '123456');
+  const headers = {'Cf-Access-Jwt-Assertion': await token({email, sub})};
+  const before = await sign('register', account, 200);
+  const id = (await api(before)).user.id;
+  await sign('claim', account, 409, headers, claimEnv);
+  sql.prepare("INSERT INTO journal_versions VALUES (?, 'prior')").run(sub);
+  sql.prepare("INSERT INTO journal_parts VALUES (?, 'trade:prior', 0, ?)").run(sub, '{"id":"prior"}');
+  await sign('claim', account, 403, {}, claimEnv);
+  await sign('claim', {...account, proof:'b'.repeat(64)}, 401, headers, claimEnv);
+  assert.equal((await api(before)).user.id, id);
+  if (sub === 'occupied') {
+    await api(before, {account:id, version:'', trades:[{id:'new',asset:'BTC',date:'2026-01-01'}]});
+    await sign('claim', account, 409, headers, claimEnv);
+    assert.equal(parseJournal(await api(before)).trades[0].id, 'new');
+    assert.equal((await load(DB, sub)).parts[0].name, 'trade:prior');
+  } else {
+    const after = await sign('claim', account, 200, headers, claimEnv);
+    await api(before, undefined, 401);
+    assert.equal(await commit(DB, id, {version:'', templates:[]}), null);
+    assert.equal(parseJournal(await api(after)).trades[0].id, 'prior');
+    assert.equal((await api(await sign('login', account, 200))).user.id, sub);
+  }
+}
 sql.exec("DELETE FROM journal_parts; DELETE FROM journal_versions");
 await assert.rejects(credentials('another@example.org', '12345'), /6 至 128/);
 const second = await credentials('another@example.org', '012345');
