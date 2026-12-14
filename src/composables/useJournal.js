@@ -1,10 +1,10 @@
+import { backupSchema, prepareCloudBaseImport } from './cloudBaseBackup.mjs';
 import { cloudMode, accountRequest } from './account.mjs';
 import { mountQuickRecord, quickMotiveLabel } from "./quickRecord";
 import { journalDrafts, executionChoices } from "./journalDrafts.mjs";
-import { exitPlanFields, mountDecisionCheck, positionButtons, decisionReviewMarkup, legacyExitActions, newBackfillActions, outcomes, positionRecordEditorMarkup, positionRecordMarkup, processSummaryMarkup, reviewReconciliationMarkup } from "./decisionCheck";
+import { readPositionExit, exitPlanFields, mountDecisionCheck, positionButtons, decisionReviewMarkup, legacyExitActions, newBackfillActions, outcomes, positionRecordEditorMarkup, positionRecordMarkup, processSummaryMarkup, reviewReconciliationMarkup } from "./decisionCheck";
 import { biasFieldsMarkup, readBiasTags } from "./reviewBiases";
-import { canAttachPositionReview, changesPosition, groupPositionReviews, listParentTrades, parentTradeId, positionRecordDetails } from "./positionReviews.mjs";
-import { exitAdjustmentsMarkup } from "./exitAdjustments";
+import { currentExitPlan, canAttachPositionReview, changesPosition, groupPositionReviews, listParentTrades, parentTradeId, positionRecordDetails } from "./positionReviews.mjs";
 import { confirmCancel, confirmClearJournal, confirmDeletion, confirmSave } from "./journalDialogs";
 import { canRecordExit, readExpectedPnl, rememberInitialAmounts, tradeDirections } from "./reconciliationReturns.mjs";
 import { updateExitReview } from "./exitReview.mjs";
@@ -20,7 +20,7 @@ import { journalDates, recentDateRange } from "./journalDates";
 import { onMounted, watch } from "vue";
 import { initDecisionCards } from "./decisionCards.mjs";
 import { analyzeTrades, BASES, DISCIPLINES, basisOf, disciplineOf, tradeResult } from "./journalAnalysis.mjs";
-export default function useJournal(backfillEditor, adjustmentEditor, archiveEditor) {
+export default function useJournal(backfillEditor, adjustmentEditor, archiveEditor, accountPanel) {
   onMounted(() => {
       const $ = (s, root = document) => root.querySelector(s);
       const $$ = (s, root = document) => [...root.querySelectorAll(s)];
@@ -248,6 +248,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
         if (parentId && !parent) return;
         const next = structuredClone(trade);
         const check = next.psychology.decisionCheck;
+        check.positionExit = readPositionExit(form);
         check.thought = form.elements.reason.value.trim();
         check[positionRecordDetails(trade).state === "executed" ? "actualSize" : "changeSize"] = size;
         if (parent) {
@@ -255,19 +256,9 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
           next.asset = parent.asset;
         }
         next.updatedAt = stamp();
-        const card = form.closest(".position-record");
-        const selector = `.position-record[data-id="${CSS.escape(trade.id)}"]`;
         form.dataset.saving = "true";
         try {
-          await saveQuickTrade(next, trade, {}, parent ? render : () => {
-            const missingParent = !trades.some(t => t.id === parentTradeId(next));
-            for (const match of $$(selector)) {
-              const anchor = match.parentElement;
-              const owner = match.closest(".archived-review");
-              match.outerHTML = positionRecordMarkup(next, esc, missingParent, owner && owner.dataset.id !== archivedEditingId);
-              if (match === card) $(`${selector} [data-action="edit-position-record"]`, anchor)?.focus({preventScroll: true});
-            }
-          });
+          await saveQuickTrade(next, trade, {});
         } finally {
           delete form.dataset.saving;
         }
@@ -337,17 +328,13 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
           const next = structuredClone(current);
           next.psychology.exitAdjustments = adjustments;
           next.updatedAt = stamp();
-          const saved = await saveQuickTrade(next, current, {}, () => {
-            const panel = $(`#trade-list [data-id="${CSS.escape(next.id)}"] .exit-adjustments`);
-            if (panel) panel.outerHTML = exitAdjustmentsMarkup(next, esc);
-            renderAnalysis();
-          });
+          const saved = await saveQuickTrade(next, current, {});
           if (!saved) return "保存失败，请重试。";
           quickRecord.notifySaved(next.asset + " · 调整记录已保存");
           return "";
         }, {
           draft: drafts.read(key),
-          plan: trade.psychology.decisionCheck?.plan,
+          getPlan: items => currentExitPlan(trade, trades, items),
           write: value => account === journalUser?.id && drafts.write(key, value),
         });
       }
@@ -542,7 +529,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
         const relations = groupPositionReviews(trades);
         $("#review-reconciliation").innerHTML = from && to && from > to
           ? '<p class="notice">起始日期不能晚于结束日期。请调整筛选。</p>'
-          : reviewReconciliationMarkup(decisions, from, to, esc, archivedEditingId, t => positionReviewMarkup(t, relations));
+          : reviewReconciliationMarkup(decisions, from, to, esc, archivedEditingId, t => positionReviewMarkup(t, relations), relations.reviewsByParent);
         $("#decision-process-summary").innerHTML = processSummaryMarkup(decisions, from, to);
         if (from && to && from > to) {
           $("#analysis-scope").textContent = "起始日期不能晚于结束日期。请调整筛选。";
@@ -643,7 +630,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
           .map((t) => {
             const positionReviews = positionReviewMarkup(t, relations, includeReview);
             const missingParent = changesPosition(t.psychology?.decisionCheck?.action) && !relations.parents.has(parentTradeId(t));
-            if (t.psychology?.decisionCheck) return decisionReviewMarkup(t, esc, positionReviews, missingParent);
+            if (t.psychology?.decisionCheck) return decisionReviewMarkup(t, esc, positionReviews, missingParent, false, relations.reviewsByParent.get(t.id));
             if (t.psychology?.positionHistory) {
               const p = t.psychology.positionHistory;
               const moneyField = n => n == null ? "未提供" : amount(n, p.currency);
@@ -1574,6 +1561,20 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
             return;
           }
           const data = JSON.parse((await file.text()).replace(/^\uFEFF/, ""));
+          if (data?.schema === backupSchema) {
+            await runJournalWrite(async () => {
+              if (journalUser.id !== account) throw new Error("账号已切换，请重新选择文件。");
+              const backup = prepareCloudBaseImport(data, {trades, templates: ruleTemplates, orders: orderHistory});
+              const target = cloud ? "云端账号 " + journalUser.email : "此浏览器的游客日志（不会上传到云端）";
+              const summary = backup.trades.length + " 条记录、" + backup.templates.length + " 个模板、" +
+                (backup.orders?.orders.length || 0) + " 条委托";
+              if (!(await confirmSave(null, "将腾讯云备份中的 " + summary + " 恢复到" + target + "？"))) return;
+              await journal.save(backup);
+              await loadJournal();
+              alert("已恢复到" + target + "，重新读取到 " + trades.length + " 条记录。");
+            });
+            return;
+          }
           if (fromOrders || data?.schema === ORDER_HISTORY_KEY) validateOrderHistory(data);
           else if (!Array.isArray(data) && !Array.isArray(data?.trades)) throw new Error("备份格式不正确");
           if (!(await confirmSave(null, "确认导入文件到当前日志？"))) return;
@@ -1649,7 +1650,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
         }
       });
       $("#cloud-login").addEventListener("click", () => {
-        if (!writingJournal) $("#account-dialog").showModal();
+        if (!writingJournal) accountPanel.value.open();
       });
       $("#guest-mode").addEventListener("click", () => {
         if (writingJournal) return;

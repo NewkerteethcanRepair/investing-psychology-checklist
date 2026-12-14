@@ -105,6 +105,13 @@
                     placeholder="价格或条件"
                   />
                 </el-form-item>
+                <el-form-item :label="target === 'stop' ? '整仓 SL 预计亏损（选填）' : '整仓 TP 预计盈利（选填）'">
+                  <el-input
+                    v-model="item.changes[target].amount"
+                    maxlength="80"
+                    placeholder="留空沿用上次金额"
+                  />
+                </el-form-item>
               </div>
               <el-form-item
                 class="adjustment-note"
@@ -175,12 +182,13 @@ watch([items, status], () => {
 function draftItem(item = {}) {
   return {
     key: ++nextKey,
+    at: item.at,
     targets: [...targetsForAdjustment(item)],
     reason: item.reason || '',
     note: item.note || '',
     changes: Object.fromEntries(Object.keys(adjustmentTargets).map(target => [
       target,
-      {from: item.changes?.[target]?.from || '', to: item.changes?.[target]?.to || ''},
+      {from: item.changes?.[target]?.from || '', to: item.changes?.[target]?.to || '', amount: item.changes?.[target]?.amount || ''},
     ])),
   };
 }
@@ -203,10 +211,10 @@ function open(original, onSave, options) {
 }
 
 function addItem() {
-  const item = draftItem();
+  const item = draftItem({at: new Date().toISOString()});
+  const plan = context.getPlan(items.value);
   for (const target of Object.keys(adjustmentTargets)) {
-    const latest = [...items.value].reverse().find(entry => entry.targets.includes(target));
-    item.changes[target].from = latest ? latest.changes[target].to : (context.plan?.[target] || '').slice(0, 80);
+    item.changes[target].from = String(plan[target] ?? '').slice(0, 80);
   }
   items.value.push(item);
 }
@@ -242,12 +250,13 @@ async function submit() {
   try {
     if (status.value === 'none' && items.value.length &&
       !(await confirmDeletion('保存为「未调整」会清除这笔决策已有的调整记录。', '清除调整记录'))) return;
-    const entries = status.value === 'changed' ? items.value.map(({targets, reason, note, changes}) => ({
+    const entries = status.value === 'changed' ? items.value.map(({at, targets, reason, note, changes}) => ({
+      at: at || null,
       targets: [...targets],
       reason,
       note: note.trim(),
       changes: Object.fromEntries(targets.map(target => [
-        target, {from: changes[target].from.trim(), to: changes[target].to.trim()},
+        target, {from: changes[target].from.trim(), to: changes[target].to.trim(), amount: changes[target].amount.trim()},
       ])),
     })) : [];
     error.value = await save({status: status.value, items: entries});

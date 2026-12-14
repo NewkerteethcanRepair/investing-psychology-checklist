@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { canAttachPositionReview, changesPosition, groupPositionReviews, listParentTrades, positionRecordDetails } from '../src/composables/positionReviews.mjs';
+import { currentExitPlan, canAttachPositionReview, changesPosition, groupPositionReviews, listParentTrades, positionRecordDetails } from '../src/composables/positionReviews.mjs';
 
 const trade = (id, action = 'entry', parentTradeId = undefined, status = 'open') => ({
   id, status, asset: 'BTC',
@@ -30,3 +30,21 @@ assert.deepEqual(positionRecordDetails({
   psychology: {decisionCheck: {action: 'reduce'}, processReview: {outcome: 'executed', actualChangeSize: '10%'}},
 }), {state: 'executed', size: '10%'});
 console.log('Position reviews: same-symbol parent selection, partial reductions and missing parents passed.');
+
+const initial = {stop: '90', riskAtStop: '10', takeProfit: '120', profitAtTake: '20'};
+first.psychology.decisionCheck.plan = {...initial};
+Object.assign(add.psychology.decisionCheck, {
+  executedAt: '2026-12-10T01:00:00Z', positionExit: {riskAtStop: '15', profitAtTake: '30'},
+});
+half.psychology.decisionCheck.positionExit = {stop: '95', riskAtStop: '5'};
+assert.deepEqual(currentExitPlan(first, records), {...initial, riskAtStop: '15', profitAtTake: '30'});
+half.psychology.decisionCheck.executedAt = '2026-12-10T03:00:00Z';
+first.psychology.exitAdjustments = {status: 'changed', items: [
+  {at: '2026-12-10T02:00:00Z', targets: ['stop', 'takeProfit'], changes: {
+    stop: {to: '91', amount: '12'}, takeProfit: {to: '125', amount: '35'},
+  }},
+]};
+assert.deepEqual(currentExitPlan(first, [half, add]), {stop: '95', riskAtStop: '5', takeProfit: '125', profitAtTake: '35'});
+assert.equal(currentExitPlan(first, [add]).riskAtStop, '12');
+assert.deepEqual(first.psychology.decisionCheck.plan, initial);
+assert.deepEqual(currentExitPlan(second, records), {});

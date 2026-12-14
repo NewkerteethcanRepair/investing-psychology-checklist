@@ -57,6 +57,7 @@ async function api(auth, data, status = 200, source = origin, bindings = env) {
   assert.equal(res.status, status, result.error || 'Unexpected status');
   return result;
 }
+import { prepareCloudBaseImport, backupSchema } from '../src/composables/cloudBaseBackup.mjs';
 import { credentials } from '../src/composables/account.mjs';
 import { identity } from '../worker/access.mjs';
 import { load } from '../worker/journal.mjs';
@@ -102,9 +103,12 @@ const a = await sign('login', original, 200);
 assert.equal((await api(a)).user.id,'a');
 assert.equal((await api(a)).version,'old');
 sql.exec("DELETE FROM journal_parts; DELETE FROM journal_versions");
-const second = await credentials('another@example.org', 'second example pass');
+await assert.rejects(credentials('another@example.org', '12345'), /6 至 128/);
+const second = await credentials('another@example.org', '012345');
 const b = await sign('register', {...second,owner:'a'}, 200);
 const other = (await api(b)).user.id;
+const numericLogin = await sign('login', await credentials('another@example.org', '012345'), 200);
+assert.equal((await api(numericLogin)).user.id, other);
 assert.match(other,/^user:/);
 await sign('register', second, 409);
 assert.equal((await api(a)).version, '');
@@ -150,9 +154,24 @@ await assert.rejects(phone.save({clear:true}), /刷新/);
 assert.deepEqual((await phone.load()).trades, [edit]);
 await phone.save({remove:['x']});
 assert.deepEqual((await desktop.load()).trades, []);
+const empty = await desktop.load();
+const backup = {
+  schema: backupSchema, templates: [{id: 'sample'}],
+  orders: {schema:'okx-order-history-v1', orders: [], unmatchedFills: []},
+  trades: Array.from({length: 63}, (_, i) => ({...trade, id: 'legacy-' + i, psychology: {decisionCheck:{action:'entry'}}})),
+};
+assert.throws(() => prepareCloudBaseImport({...backup, trades:[trade, trade]}, empty));
+await desktop.save(prepareCloudBaseImport(backup, empty));
+const restored = await phone.load();
+assert.equal(restored.trades.length, 63);
+assert.deepEqual(restored.templates, backup.templates);
+assert.deepEqual(restored.orders, backup.orders);
+assert.deepEqual(restored.trades[0].actions, trade.actions);
+assert.throws(() => prepareCloudBaseImport(backup, restored), /未导入/);
 sql.exec('UPDATE sessions SET expires=0');
 await api(b, undefined, 401);
-for(let i=0;i<13;i++) await sign('login', second, 200);
+// 该邮箱前面有两次注册请求和一次数字密码登录。
+for(let i=0;i<12;i++) await sign('login', second, 200);
 await sign('login', second, 429);
 sql.close();
 console.log('Worker: accounts, sessions, Access migration, origin, isolation, conflicts, CRUD, chunked OKX and clear passed.');

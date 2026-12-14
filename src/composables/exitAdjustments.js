@@ -35,9 +35,9 @@ export function exitAdjustmentHistory(record, esc) {
   if (!items.length) return '';
   const rows = items.map(item => {
     const changes = targetsForAdjustment(item).map(target => {
-      const {from, to} = item.changes?.[target] || {};
+      const {from, to, amount} = item.changes?.[target] || {};
       const levels = from || to ? ` ${from || '—'} → ${to || '—'}` : '';
-      return `${adjustmentTargets[target] || ''}${levels}`;
+      return `${adjustmentTargets[target] || ''}${levels}${amount ? '（预计' + (target === 'stop' ? '亏损' : '盈利') + ' ' + amount + '）' : ''}`;
     }).join('、');
     return `<li><strong>${esc(changes)}</strong> · ${esc(adjustmentReasons[item.reason])}${item.note ? `<div>${esc(item.note)}</div>` : ''}</li>`;
   }).join('');

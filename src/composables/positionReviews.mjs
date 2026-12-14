@@ -41,3 +41,31 @@ export function groupPositionReviews(trades) {
   }
   return { parents, reviewsByParent };
 }
+
+// Keep live estimates separate from the entry budget used for R and reconciliation.
+export function currentExitPlan(trade, records = [], adjustments = trade.psychology.exitAdjustments?.items || []) {
+  const plan = {...trade.psychology.decisionCheck?.plan};
+  const events = [];
+  for (const item of adjustments) {
+    const patch = {};
+    for (const target of item.targets || [item.target]) {
+      if (!['stop', 'takeProfit'].includes(target)) continue;
+      const change = item.changes?.[target];
+      if (change?.to) patch[target] = change.to;
+      if (change?.amount) patch[target === 'stop' ? 'riskAtStop' : 'profitAtTake'] = change.amount;
+    }
+    events.push({at: Date.parse(item.at) || 0, patch});
+  }
+  for (const record of records) {
+    const check = record.psychology?.decisionCheck;
+    if (!check?.positionExit || check.parentTradeId !== trade.id || !changesPosition(check.action) ||
+        positionRecordDetails(record).state !== 'executed') continue;
+    events.push({at: Date.parse(check.executedAt || record.createdAt) || 0, patch: check.positionExit});
+  }
+  for (const {patch} of events.sort((a, b) => a.at - b.at)) {
+    for (const key of ['stop', 'takeProfit', 'riskAtStop', 'profitAtTake']) {
+      if (patch[key]) plan[key] = patch[key];
+    }
+  }
+  return plan;
+}

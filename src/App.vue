@@ -78,7 +78,7 @@
       open
     >
       <summary>本机与云端</summary>
-      <CloudSyncPanel />
+      <CloudSyncPanel ref="accountPanel" />
     </details>
     <nav
       class="tabs"
@@ -257,6 +257,7 @@ export default {
   name: "App",
   components: { DecisionBackfill, DecisionArchive, ExitAdjustments, TradeEntryForm, CloudSyncPanel, ExecutionHistory, TradeHistory, PsychologyAnalysis },
   setup() {
+    const accountPanel = ref(null);
     const backfillEditor = ref(null);
     const archiveEditor = ref(null);
     const adjustmentEditor = ref(null);
@@ -273,8 +274,8 @@ export default {
       }
     }
 
-    useJournal(backfillEditor, adjustmentEditor, archiveEditor);
-    return { backfillEditor, adjustmentEditor, archiveEditor, headerLanguage, headerCopy, headerMessages, setHeaderLanguage };
+    useJournal(backfillEditor, adjustmentEditor, archiveEditor, accountPanel);
+    return { accountPanel, backfillEditor, adjustmentEditor, archiveEditor, headerLanguage, headerCopy, headerMessages, setHeaderLanguage };
   },
 };
 </script>

@@ -1,5 +1,6 @@
 // 浏览器先派生登录凭证。它等同密码，只通过 HTTPS 提交，不写入浏览器存储。
 export async function credentials(email, password) {
+  if (password.length < 6 || password.length > 128) throw new Error('密码长度应为 6 至 128 位。');
   email = email.trim().toLowerCase();
   const encode = s => new TextEncoder().encode(s);
   const key = await crypto.subtle.importKey('raw', encode(password), 'PBKDF2', false, ['deriveBits']);

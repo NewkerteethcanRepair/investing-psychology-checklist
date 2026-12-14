@@ -15,112 +15,126 @@
       </p>
     </div>
     <div class="cloud-actions">
-      <button
+      <el-button
         id="guest-mode"
-        type="button"
-        class="secondary hidden"
+        native-type="button"
+        class="hidden"
       >
         切换到游客
-      </button>
-      <button
+      </el-button>
+      <el-button
         id="cloud-login"
-        class="secondary hidden"
-        type="button"
+        class="hidden"
+        native-type="button"
       >
         登录 / 注册
-      </button>
+      </el-button>
       <div
         id="cloud-user-controls"
         class="cloud-actions hidden"
       >
-        <button
+        <el-button
           id="cloud-logout"
-          class="secondary"
-          type="button"
+          native-type="button"
         >
           退出登录
-        </button>
+        </el-button>
       </div>
     </div>
-    <dialog
-      id="account-dialog"
-      ref="dialog"
-      aria-labelledby="account-title"
-      @close="reset"
-      @cancel="busy && $event.preventDefault()"
+    <el-dialog
+      v-model="visible"
+      :title="titles[mode]"
+      width="min(420px, 92vw)"
+      append-to-body
+      destroy-on-close
+      :show-close="!busy"
+      :close-on-press-escape="!busy"
+      :close-on-click-modal="false"
+      @closed="reset"
+      @opened="$refs.emailInput?.focus()"
     >
-      <form
+      <el-form
+        :key="mode"
+        label-position="top"
+        :disabled="busy"
         @submit.prevent="submit"
         @keydown.stop
       >
-        <h2 id="account-title">
-          {{ titles[mode] }}
-        </h2>
-        <p>{{ hints[mode] }}</p>
-        <label>邮箱
-          <input
-            v-model.trim="email"
+        <p class="account-hint">
+          {{ hints[mode] }}
+        </p>
+        <el-form-item label="邮箱">
+          <el-input
+            ref="emailInput"
+            v-model="email"
             type="email"
             autocomplete="username"
             required
             maxlength="254"
-            autofocus
-          >
-        </label>
-        <label>密码
-          <input
+            placeholder="请输入邮箱"
+          />
+        </el-form-item>
+        <el-form-item label="密码">
+          <el-input
             v-model="password"
             type="password"
+            show-password
             :autocomplete="mode === 'login' ? 'current-password' : 'new-password'"
             required
-            minlength="12"
+            minlength="6"
             maxlength="128"
-            placeholder="至少 12 个字符"
-          >
-        </label>
-        <label v-if="mode !== 'login'">确认密码
-          <input
+            placeholder="至少 6 位，可使用纯数字"
+          />
+        </el-form-item>
+        <el-form-item
+          v-if="mode !== 'login'"
+          label="确认密码"
+        >
+          <el-input
             v-model="confirm"
             type="password"
+            show-password
             autocomplete="new-password"
             required
+            minlength="6"
             maxlength="128"
-          >
-        </label>
-        <p
+            placeholder="再次输入密码"
+          />
+        </el-form-item>
+        <el-alert
           v-if="message"
-          role="alert"
+          :title="message"
+          type="error"
+          show-icon
+          :closable="false"
+        />
+        <el-button
+          class="account-submit"
+          type="primary"
+          native-type="submit"
+          :loading="busy"
         >
-          {{ message }}
-        </p>
-        <button
-          type="submit"
-          :disabled="busy"
-        >
-          {{ busy ? '请稍候…' : titles[mode] }}
-        </button>
+          {{ titles[mode] }}
+        </el-button>
         <div class="account-links">
-          <button
+          <el-button
             v-for="option in alternatives"
             :key="option"
-            type="button"
-            class="secondary"
-            :disabled="busy"
+            link
+            type="primary"
             @click="change(option)"
           >
             {{ titles[option] }}
-          </button>
-          <button
-            type="button"
-            class="secondary"
-            :disabled="busy"
-            @click="$refs.dialog.close()"
+          </el-button>
+          <el-button
+            text
+            @click="visible = false"
           >
             取消
-          </button>
+          </el-button>
         </div>
-      </form>
-    </dialog>
+      </el-form>
+    </el-dialog>
   </section>
 </template>
 
@@ -129,7 +143,7 @@ import { accountRequest, credentials } from '../composables/account.mjs';
 
 export default {
   data: () => ({
-    email: '', password: '', confirm: '', busy: false, message: '', mode: 'login',
+    visible: false, email: '', password: '', confirm: '', busy: false, message: '', mode: 'login',
     titles: {login: '登录云端', register: '注册新账号', claim: '绑定旧账号'},
     hints: {
       login: '在此浏览器保持登录 30 天。共用设备使用后请退出。',
@@ -144,6 +158,7 @@ export default {
     }
   },
   methods: {
+    open() { this.visible = true; },
     change(mode) {
       this.mode = mode;
       this.password = this.confirm = this.message = '';
@@ -174,19 +189,8 @@ export default {
 </script>
 
 <style scoped>
-#account-dialog {
-  width: min(420px, 92vw);
-  padding: 26px;
-  border: 0;
-  border-radius: 18px;
-  color: #1c3540;
-  background: #fff;
-  box-shadow: 0 18px 70px #10283138;
-}
-#account-dialog::backdrop { background: #0e253480; }
-#account-dialog form, #account-dialog label { display: grid; gap: 8px; }
-#account-dialog form { gap: 16px; }
-#account-dialog p { margin: 0; font-size: 14px; line-height: 1.6; color: #536572; }
-#account-dialog [role="alert"] { color: #a1302a; }
-.account-links { display: flex; gap: 8px; flex-wrap: wrap; }
+.account-hint { margin: 0 0 18px; line-height: 1.6; color: var(--el-text-color-regular); }
+.account-submit { width: 100%; margin-top: 8px; }
+.account-links { display: flex; justify-content: space-between; margin-top: 12px; }
+.cloud-actions .el-button { margin-left: 0; }
 </style>
