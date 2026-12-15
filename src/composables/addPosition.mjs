@@ -10,7 +10,8 @@ function parseSize(size) {
 }
 
 // Only combine amounts explicitly entered as margin. Legacy free text may be coins or contracts.
-export function currentNotional(parent, records) {
+export function currentExposure(parent, records) {
+  let invested = number(parent.psychology.decisionCheck?.investment);
   const entry = parent.psychology.decisionCheck;
   let total = number(entry?.investment * (entry?.leverage ?? 1));
   const events = records.filter(t => parentTradeId(t) === parent.id && positionRecordDetails(t).state === 'executed');
@@ -18,13 +19,26 @@ export function currentNotional(parent, records) {
   for (const record of events.sort((a,b) => time(a) - time(b))) {
     const check = record.psychology.decisionCheck;
     const {margin, fraction} = parseSize(positionRecordDetails(record).size);
-    if (check.action === 'add' && check.beforeNotional > 0) total = check.beforeNotional;
-    if (!total) return null;
-    if (fraction) total *= 1 + (check.action === 'add' ? fraction : -fraction);
-    else if (check.action === 'add' && check.marginInput && margin) total += margin * check.leverage;
-    else return null;
+    if (check.action === 'add') {
+      if (check.beforeNotional > 0 && check.beforeNotional !== total) {
+        total = number(+check.beforeNotional);
+        invested = null;
+      }
+      const added = fraction ? number(total * fraction) : check.marginInput && number(margin * check.leverage);
+      total = total && added ? number(total + added) : null;
+      invested = invested && added && check.leverage >= 1 ? number(invested + added / check.leverage) : null;
+    } else if (fraction && fraction < 1) {
+      total = number(total * (1 - fraction));
+      invested = number(invested * (1 - fraction));
+    } else {
+      invested = total = null;
+    }
   }
-  return number(total);
+  return {notional: total, margin: invested};
+}
+
+export function currentNotional(parent, records) {
+  return currentExposure(parent, records).notional;
 }
 
 export function previewAdd({size, leverage, before, plan, edits}) {

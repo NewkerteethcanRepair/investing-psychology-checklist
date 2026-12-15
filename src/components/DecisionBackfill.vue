@@ -19,6 +19,12 @@
       novalidate
       @submit.prevent="submit"
     >
+      <p
+        v-if="sourceNote"
+        class="privacy"
+      >
+        {{ sourceNote }}
+      </p>
       <div class="backfill-fields">
         <el-form-item
           label="发生日期"
@@ -27,6 +33,7 @@
           <el-date-picker
             id="backfill-date"
             v-model="draft.date"
+            :disabled="!!sourceNote"
             type="date"
             value-format="YYYY-MM-DD"
             :editable="false"
@@ -41,6 +48,7 @@
           <el-input
             id="backfill-asset"
             v-model="draft.asset"
+            :disabled="!!sourceNote"
             maxlength="80"
             placeholder="例如 BTC"
           />
@@ -63,6 +71,7 @@
             <el-option
               v-for="(label, value) in newBackfillActions"
               :key="value"
+              :disabled="!!sourceNote && !['entry', 'reentry'].includes(value)"
               :label="label"
               :value="value"
             />
@@ -80,6 +89,7 @@
             <el-option
               v-for="(label, value) in outcomes"
               :key="value"
+              :disabled="!!sourceNote && value === 'noTrade'"
               :label="label"
               :value="value"
             />
@@ -90,6 +100,7 @@
         >
           <el-select
             v-model="draft.direction"
+            :disabled="!!sourceNote"
             clearable
             placeholder="选择方向"
           >
@@ -112,6 +123,12 @@
           />
         </el-form-item>
       </div>
+      <p
+        v-if="sourceNote"
+        class="privacy"
+      >
+        {{ sourceNote }}
+      </p>
       <div class="backfill-fields">
         <el-form-item
           v-for="([label, placeholder], key) in exitPlanFields"
@@ -214,7 +231,7 @@
           native-type="submit"
           :loading="saving"
         >
-          {{ editing ? '保存修改' : '保存补录' }}
+          {{ sourceNote ? '保存补录并关联' : editing ? '保存修改' : '保存补录' }}
         </el-button>
       </div>
     </el-form>
@@ -252,16 +269,20 @@ function isFuture(date) {
   return localDay(date) > localDay(new Date());
 }
 
-function open(trade, onSave) {
+const sourceNote = ref('');
+function open(trade, onSave, source = null) {
+  const position = source?.psychology.positionHistory;
+  sourceNote.value = position ? '将关联 OKX 开仓 ' + new Date(position.openedAt).toLocaleString('zh-CN') +
+    '，带入净盈亏 ' + position.net + ' ' + position.currency + '。保存后请在决策复盘中归档。' : '';
   const check = trade?.psychology.decisionCheck;
   const review = trade?.psychology.processReview;
   const expectedPnl = readExpectedPnl(review);
   initialBiasTags.value = readBiasTags(review?.biasTags);
   Object.assign(draft, {
-    date: trade?.date || localDay(new Date()),
-    asset: trade?.asset || '',
-    action: check?.action || '',
-    direction: trade?.direction || '',
+    date: position ? localDay(new Date(position.openedAt)) : trade?.date || localDay(new Date()),
+    asset: source?.asset || trade?.asset || '',
+    action: position ? 'entry' : check?.action || '',
+    direction: source?.direction || trade?.direction || '',
     leverage: check?.leverage ?? undefined,
     outcome: review?.outcome || '',
     ...Object.fromEntries(Object.keys(exitPlanFields).map(key => [key, check?.plan?.[key] ?? ''])),

@@ -13,7 +13,10 @@
     >
       <p>{{ asset }} · {{ editing ? '保存后继续归档。' : '归档后可在「决策对账」查看。' }}</p>
       <template v-if="showExit">
-        <label v-if="amountsOnly" class="field expected-pnl-field pnl-loss">
+        <label
+          v-if="amountsOnly"
+          class="field expected-pnl-field pnl-loss"
+        >
           <span>SL 预计亏损（USD）</span>
           <input
             v-model.number="riskAtStop"
@@ -23,7 +26,10 @@
           >
           <small>用于对账和计算 1R。留空或填 0 不计算止损比例，原计划和止损位保留。</small>
         </label>
-        <label v-else class="field">
+        <label
+          v-else
+          class="field"
+        >
           <span>实际退出方式（选填）</span>
           <select
             v-model="method"
@@ -63,7 +69,10 @@
           >
           <small aria-live="polite">{{ splitText(method, firstPercent) || ('剩余仓位按' + split[1] + '计算，比例不清楚可留空。') }}</small>
         </label>
-        <label v-if="!amountsOnly" class="field">
+        <label
+          v-if="!amountsOnly"
+          class="field"
+        >
           <span>主要退出原因（选填）</span>
           <select v-model="motive">
             <option value="">未记录</option>
@@ -76,17 +85,41 @@
             </option>
           </select>
         </label>
+        <div class="field">
+          <span>从 OKX 仓位历史带入（选填）</span>
+          <el-select
+            v-if="options.length || positionId"
+            :model-value="positionId"
+            clearable
+            placeholder="核对开仓时间后选择"
+            @change="choose"
+          >
+            <el-option
+              v-for="item in options"
+              :key="item.id"
+              :value="item.id"
+              :label="item.label"
+            />
+          </el-select>
+          <small v-if="positionId && !validLink">原关联仓位已变化或不可用，保留原金额，请核对或解除关联。</small>
+          <small v-else-if="options.length">同标的、同方向，相差不超过 24 小时。仅有日期时匹配同日。USD 与 USDT 按等值带入。</small>
+          <small v-else>暂无匹配。请核对方向、时间，并导入包含已平仓净盈亏的 Position History CSV。</small>
+        </div>
         <label class="field">
           <span>最终实际净盈亏（USD，选填）</span>
           <input
             v-model.number="actualPnl"
+            :readonly="Boolean(positionId)"
             type="number"
             step="any"
             placeholder="含交易费用，亏损填负数"
           >
           <small v-if="amountsOnly">亏损填负数，盈利填正数，持平填 0。</small>
         </label>
-        <details v-if="!amountsOnly" :open="Boolean(initialNote) || method === 'other' || motive === 'other'">
+        <details
+          v-if="!amountsOnly"
+          :open="Boolean(initialNote) || method === 'other' || motive === 'other'"
+        >
           <summary>退出备注（选填）</summary>
           <label class="field">
             <input
@@ -146,6 +179,16 @@ const motive = ref('');
 const note = ref('');
 const previousMethod = ref('');
 const actualPnl = ref('');
+const options = ref([]);
+const positionId = ref('');
+const validLink = computed(() => options.value.some(item => item.id === positionId.value && item.net === actualPnl.value));
+let initialId;
+let manualAmount;
+function choose(id) {
+  if (!positionId.value) manualAmount = actualPnl.value;
+  positionId.value = id || '';
+  actualPnl.value = options.value.find(item => item.id === id)?.net ?? manualAmount;
+}
 const error = ref('');
 let initialMethod;
 let initialPercent;
@@ -155,7 +198,7 @@ let initialPnl;
 let initialRisk;
 let save;
 
-function open(trade, onSave, { correctAmounts = false } = {}) {
+function open(trade, onSave, { correctAmounts = false, matches = [] } = {}) {
   const { exitReview, processReview } = trade.psychology;
   asset.value = trade.asset;
   showExit.value = canRecordExit(trade);
@@ -168,7 +211,11 @@ function open(trade, onSave, { correctAmounts = false } = {}) {
   motive.value = initialMotive = exitReview?.motive || '';
   note.value = initialNote = exitReview?.note || '';
   previousMethod.value = legacyExitMethod(trade);
-  actualPnl.value = initialPnl = processReview.actualPnl ?? '';
+  positionId.value = initialId = processReview.positionId || '';
+  options.value = matches.map(item => ({...item, label: [
+    new Date(item.opened).toLocaleString('zh-CN',{hour12:false}), item.net, item.currency, item.asset, item.direction,
+  ].join(' ')}));
+  manualAmount = actualPnl.value = initialPnl = processReview.actualPnl ?? '';
   error.value = '';
   save = onSave;
   visible.value = true;
@@ -188,12 +235,13 @@ function exitChanged() {
 }
 
 function hasChanges() {
-  return riskChanged() || actualPnl.value !== initialPnl || exitChanged();
+  return positionId.value !== initialId || riskChanged() || actualPnl.value !== initialPnl || exitChanged();
 }
 
 function correctionMessage() {
   const usd = value => Number.isFinite(value) ? `${value} USD` : '未填';
   const changes = [];
+  if (positionId.value !== initialId) changes.push(positionId.value ? '更新 OKX 关联' : '解除 OKX 关联');
   if (riskChanged()) changes.push(`SL 预计亏损 ${usd(initialRisk)} → ${usd(riskAmount())}`);
   if (actualPnl.value !== initialPnl) changes.push(`最终净盈亏 ${usd(initialPnl)} → ${usd(actualPnl.value)}`);
   if (exitChanged()) changes.push('退出记录有改动');
@@ -221,6 +269,7 @@ async function submit() {
       note: note.value,
       actualPnl: actualPnl.value,
     };
+    fields.positionId = positionId.value || undefined;
     error.value = await save(showExit.value ? fields : {});
     if (!error.value) visible.value = false;
   } finally {

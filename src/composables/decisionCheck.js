@@ -9,7 +9,7 @@ import AddPositionPlan from '../components/AddPositionPlan.vue';
 import { currentNotional, previewAdd } from './addPosition.mjs';
 import { buildEntryDecision } from './entryDecision.mjs';
 
-export function mountDecisionCheck(host, {preferences, getTrades, tradeLabel, esc, id, today, stamp, save, saveBatch, drafts, dialog, reopen}) {
+export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tradeLabel, esc, id, today, stamp, save, saveBatch, drafts, dialog, reopen}) {
   host.innerHTML = decisionFormMarkup();
   const form = host.querySelector('form');
   const {asset, action, direction, leverage, investment, thought, judgment, savePlan, saveDecision, parentTradeId: parentField, changeSize, positionReason, planOnly} = form.elements;
@@ -229,7 +229,7 @@ export function mountDecisionCheck(host, {preferences, getTrades, tradeLabel, es
     const adding = action.value === 'add';
     reduceHost.hidden = adding;
     addHost.hidden = !adding;
-    render(adding ? h(AddPositionPlan, {state: add, onUpdate: updateAdd}) : null, addHost);
+    render(adding ? h(AddPositionPlan, {portfolio, editing: editingPosition?.state === 'executed', state: add, onUpdate: updateAdd}) : null, addHost);
     parentArea.hidden = !hasParent;
     parentField.required = hasParent;
     for (const input of parentArea.querySelectorAll('[name^="position_"]')) input.disabled = !hasParent || adding;

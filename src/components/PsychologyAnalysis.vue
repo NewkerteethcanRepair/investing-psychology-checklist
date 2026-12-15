@@ -19,6 +19,7 @@
           label="决策日期"
         />
       </div>
+      <PlanDeviation :audit="audit" />
       <div id="review-reconciliation" />
       <details class="quick-detail">
         <summary>心理统计与模拟对照</summary>
@@ -105,6 +106,8 @@
 </template>
 
 <script setup>
+import PlanDeviation from './PlanDeviation.vue';
+defineProps({audit: {type: Object, required: true}});
 import TradeDateFilter from "./TradeDateFilter.vue";
 import { journalDates } from "../composables/journalDates";
 </script>

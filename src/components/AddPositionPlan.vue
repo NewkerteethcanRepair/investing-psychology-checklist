@@ -52,6 +52,12 @@
         <small>原值 {{ state.plan[key] || '—' }}{{ result.estimates.includes(key) ? ' · 自动估算' : '' }}</small>
       </label>
     </div>
+    <PortfolioRisk
+      v-if="state.parent && !editing"
+      :portfolio="portfolio"
+      :add="state"
+      :preview="result"
+    />
     <p class="explain">
       百分比按原仓位计算。假设均价和点位不变，按仓位比例估算，不含费用。均价变化时请手填整仓盈亏。修改点位后，对应金额留空将标为待重新计算。
     </p>
@@ -71,11 +77,12 @@
 </template>
 
 <script setup>
+import PortfolioRisk from './PortfolioRisk.vue';
 import { computed } from 'vue';
 import { ElInput, ElButton, ElAlert } from 'element-plus';
 import { previewAdd } from '../composables/addPosition.mjs';
 
-const props = defineProps({state: {type: Object, required: true}});
+const props = defineProps({portfolio: {type: Object, required: true}, editing: Boolean, state: {type: Object, required: true}});
 const emit = defineEmits(['update']);
 const labels = {stop: '最终止损位 SL', riskAtStop: 'SL 预计亏损', takeProfit: '最终止盈位 TP', profitAtTake: 'TP 预计盈利'};
 const result = computed(() => previewAdd(props.state));

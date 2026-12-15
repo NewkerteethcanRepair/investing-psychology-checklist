@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import {holdingRows, summarize} from '../src/composables/portfolio.mjs';
+import {previewAdd} from '../src/composables/addPosition.mjs';
+import {positionMatches, applyMatch} from '../src/composables/positionMatches.mjs';
+
+const entry = (id,investment,leverage,riskAtStop) => ({
+  id,asset:id,direction:'做多',status:'open',createdAt:'2026-11-20T00:00:00Z',
+  psychology:{decisionCheck:{action:'entry',investment,leverage,plan:{stop:'58000',riskAtStop}}}
+});
+const btc = entry('BTC',400,5,'80 USDT');
+const trades = [btc,entry('SNDK',300,3,45),entry('XAU',350,5,60)];
+const rows = holdingRows([...trades,...['planned','closed','skipped','cancelled'].map(status => ({...btc,id:status,status})),
+  {...btc,id:'import',psychology:{recordType:'execution'}},
+  {...btc,id:'archive',psychology:{processReview:{archivedAt:'yesterday'}}},
+  {...btc,id:'none',psychology:{processReview:{outcome:'noTrade'}}}]);
+assert.equal(rows.length,3);
+const account = {rows, equity:'3500',floating:'0',limit:'6'};
+assert.deepEqual(summarize(account),{risk:185,margin:1050,notional:4650,remaining:185,inconsistent:false,pct:185/3500*100,after:3315,exceeded:false});
+assert.equal(summarize({...account,floating:'-90'}).after,3405);
+assert.equal(summarize({...account,floating:'10'}).remaining,195);
+assert.equal(summarize({...account,floating:''}).pct,null);
+assert.equal(summarize({...account,floating:'-200'}).after,null);
+const add = {parent:'BTC',size:'200',before:2000,leverage:5,plan:btc.psychology.decisionCheck.plan,edits:{riskAtStop:'150'}};
+const after = summarize(account,add,previewAdd(add));
+assert.equal(after.margin,1250);
+assert.equal(after.notional,5650);
+assert.equal(after.after,3245);
+assert.equal(after.exceeded,true);
+add.edits = {stop:'57000'};
+assert.equal(summarize(account,add,previewAdd(add)).risk,null);
+assert.equal(holdingRows([{...btc,psychology:{}}])[0].warning,'未填止损');
+const child = {id:'add',psychology:{decisionCheck:{action:'add',parentTradeId:'BTC',marginInput:true,actualSize:'25%',leverage:2,positionExit:{riskAtStop:'100'}}}};
+assert.equal(holdingRows([btc,child])[0].margin,400);
+child.psychology.decisionCheck.executedAt = btc.createdAt;
+const resized = holdingRows([btc,child])[0];
+assert.equal(resized.margin,650);
+assert.equal(resized.notional,2500);
+assert.equal(resized.risk,100);
+const review = {outcome:'executed',actualPnl:-22};
+btc.psychology.processReview = review;
+const position = (id,h,overrides={}) => ({id,asset:'BTC-USDT-SWAP',direction:'做多',psychology:{positionHistory:{
+  closed:true,currency:'USDT',net:-22,openedAt:new Date(Date.parse(btc.createdAt)+h*3600000).toISOString(),...overrides}}});
+const history = [position('far',5),position('near',-1),position('late',25),position('open',0,{closed:false}),
+  position('unit',0,{currency:'BTC'}),position('missing',0,{net:null}),{...position('short',0),direction:'做空'},
+  {...position('wrong',0),asset:'WBTC'},position('used',0),{id:'other',psychology:{processReview:{positionId:'used'}}}];
+assert.deepEqual(positionMatches(btc,history).map(t=>t.id),['near','far']);
+assert.ok(applyMatch(btc,history,review,'used'));
+assert.ok(applyMatch(btc,history,{...review,actualPnl:0},'near'));
+assert.equal(applyMatch(btc,history,review,'near'),'');
+assert.equal(review.positionId,'near');
+applyMatch(btc,history,review,undefined);
+assert.equal(review.positionId,undefined);
+
+const historical = {...btc,date:'2026-09-01',psychology:{...btc.psychology,stage:'after'}};
+assert.deepEqual(positionMatches(historical,[...history,{...position('same',-1920),date:historical.date}]).map(t=>t.id),['same']);

@@ -3,6 +3,7 @@
     id="history-view"
     class="view"
   >
+    <PortfolioRisk :portfolio="portfolio" />
     <div class="history-head">
       <div class="backfill-toolbar">
         <h2>决策复盘</h2>
@@ -37,6 +38,11 @@
     />
   </section>
 </template>
+
+<script setup>
+import PortfolioRisk from './PortfolioRisk.vue';
+defineProps({portfolio: {type: Object, required: true}});
+</script>
 
 <style scoped>
 .backfill-toolbar {

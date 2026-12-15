@@ -1,5 +1,6 @@
 import {readMindset, recentTags} from './mindset.mjs';
-import { shallowRef, onMounted, reactive } from 'vue';
+import { holdingRows } from './portfolio.mjs';
+import { shallowRef, shallowReactive, onMounted, reactive } from 'vue';
 import { cloudMode, accountRequest } from './account.mjs';
 import { $, esc, id, stamp, isExecutionRecord, today, tradeLabel, $$ } from './journalFormat';
 import { validateOrderHistory, orderHistoryFromTrades } from './orderHistory.mjs';
@@ -21,7 +22,9 @@ import { mountJournalTransfer } from './journalTransfer';
 import { journalDates } from './journalDates';
 
 export default function useJournal(backfillEditor, adjustmentEditor, archiveEditor, accountPanel) {
+  const portfolio = shallowReactive({rows: [], equity: '', floating: '', limit: '', ready: false});
   const executionRecords = shallowRef([]);
+  const audit = shallowReactive({decisions: []});
   onMounted(() => {
     // Keep a single session per mount. Reloads replace arrays, so handlers read through state.
     const state = {
@@ -230,7 +233,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
         } catch { preferences.failed = true; }
       },
     });
-    const options = {preferences, getTrades: () => state.trades, tradeLabel, esc, id, today, stamp, save: saveQuickTrade, saveBatch, drafts};
+    const options = {portfolio, preferences, getTrades: () => state.trades, tradeLabel, esc, id, today, stamp, save: saveQuickTrade, saveBatch, drafts};
     const decisionCheck = mountDecisionCheck($("#decision-check"), {...options, reopen: trade => cardEditor.open(trade, "reentry")});
     const dialog = $("#decision-dialog");
     const cardEditor = mountDecisionCheck($(".quick-entry", dialog), {...options, dialog, saveBatch: async entries => {
@@ -249,6 +252,9 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       $("#" + buttonId).addEventListener("click", cardEditor.openBackfill);
     }
     function render() {
+      audit.decisions = state.trades.filter(t => !isExecutionRecord(t));
+      portfolio.rows = holdingRows(audit.decisions);
+      portfolio.ready = state.journalReady;
       preferences.recent = recentTags(state.trades);
       renderDrafts();
       quickRecord.refreshAssets();
@@ -280,6 +286,23 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       state, saveQuickTrade, render, quickRecord, drafts,
       backfillEditor, archiveEditor, adjustmentEditor,
     });
+    audit.backfill = record => {
+      if (state.trades.includes(record)) editors.openBackfill(null, record);
+    };
+    audit.inspect = trade => {
+      if (!state.trades.includes(trade)) return;
+      if (trade.psychology.processReview?.archivedAt) {
+        editors.openArchive(trade, {correctAmounts:true});
+        return;
+      }
+      setTab('history-view');
+      $('#search').value = '';
+      $('#review-filter').checked = false;
+      views.renderHistory();
+      const card = $('#trade-list [data-id="' + CSS.escape(trade.id) + '"]');
+      card?.scrollIntoView({block:'center'});
+      card?.animate([{outline:'3px solid #148678'}, {outline:'3px solid transparent'}], 2200);
+    };
     const tradeEditor = mountTradeEditor({
       state, decisionCards, quickRecord, runJournalWrite, render, confirmTradeDeletion,
     });
@@ -319,5 +342,5 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
     render();
     openJournal();
   });
-  return executionRecords;
+  return {executionRecords, portfolio, audit};
 }

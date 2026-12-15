@@ -1,3 +1,4 @@
+import {positionMatches, applyMatch} from './positionMatches.mjs';
 import { changesPosition, positionRecordDetails, currentExitPlan } from './positionReviews.mjs';
 import { readPositionExit, newBackfillActions, legacyExitActions, outcomes, exitPlanFields } from './decisionFields.mjs';
 import { stamp, today, $, id } from './journalFormat';
@@ -46,7 +47,7 @@ export function mountDecisionEditors({
       delete form.dataset.saving;
     }
   }
-  function openBackfill(trade) {
+  function openBackfill(trade, source = null) {
     if (changesPosition(trade?.psychology.decisionCheck?.action)) return;
     if (trade?.psychology.processReview?.archivedAt && trade.id !== state.archivedEditingId) return;
     const account = state.journalUser?.id;
@@ -56,12 +57,20 @@ export function mountDecisionEditors({
       if (trade && !current) return "找不到这条补录记录。";
       if (!fields.date || fields.date > today()) return "请选择今天或更早的日期。";
       const existingAction = current?.psychology.decisionCheck?.action;
+      if (current?.psychology.processReview?.positionId && (fields.outcome === "noTrade" || fields.action !== existingAction ||
+          fields.asset.trim() !== current.asset || fields.direction !== current.direction || fields.date !== current.date)) {
+        return "这笔复盘已关联 OKX 仓位。请先在更正盈亏中清除关联并核对金额，再修改交易信息。";
+      }
       if (!Object.hasOwn(newBackfillActions, fields.action) &&
         !(fields.action === existingAction && Object.hasOwn(legacyExitActions, existingAction))) {
         return "请选择补录操作。";
       }
-      return await saveDecisionReview(fields, current, true) ? "" : "保存失败，请重试。";
-    });
+      if (source) {
+        if (!state.trades.includes(source) || state.trades.some(t => t.psychology?.processReview?.positionId === source.id)) return "仓位已更新或已关联，请返回重新检查。";
+        if (!['entry','reentry'].includes(fields.action) || fields.outcome === 'noTrade') return "请选择开仓或重新开仓，并填写实际执行情况。";
+      }
+      return await saveDecisionReview(fields, current, true, source) ? "" : "保存失败，请重试。";
+    }, source);
   }
   function openArchive(trade, { correctAmounts = false } = {}) {
     const review = trade.psychology.processReview;
@@ -84,6 +93,10 @@ export function mountDecisionEditors({
           next.psychology.exitReview = updateExitReview(trade.psychology.exitReview, fields);
         }
         archivedReview.actualPnl = optionalNumber(fields.actualPnl);
+        if (fields.positionId !== review.positionId || archivedReview.actualPnl !== review.actualPnl) {
+          const error = applyMatch(trade, state.trades, archivedReview, fields.positionId);
+          if (error) return error;
+        }
       }
       if (!correctAmounts && (next.status === "open" || next.psychology.decisionCheck?.executedAt) && canRecordExit(trade)) next.status = "closed";
       archivedReview.archivedAt ||= at;
@@ -98,7 +111,7 @@ export function mountDecisionEditors({
       }))) return "保存失败，请重试。";
       quickRecord.notifySaved(next.asset + (review.archivedAt ? " · 更正已保存" : " · 复盘已归档"));
       return "";
-    }, { correctAmounts });
+    }, { correctAmounts, matches: positionMatches(trade, state.trades) });
   }
   function openAdjustments(trade) {
     if (trade.psychology.processReview?.archivedAt && trade.id !== state.archivedEditingId) return;
@@ -126,7 +139,7 @@ export function mountDecisionEditors({
     const number = Number(value);
     return Number.isFinite(number) ? number : undefined;
   }
-  async function saveDecisionReview(fields, previous, isBackfill = false) {
+  async function saveDecisionReview(fields, previous, isBackfill = false, source = null) {
     const {lesson, date, asset, action, biasTags} = fields;
     const keepLegacy = !isBackfill && fields.execution === previous?.psychology.processReview?.outcome;
     const outcome = isBackfill ? fields.outcome : keepLegacy ? fields.execution : executionChoices[fields.execution]?.[1];
@@ -166,6 +179,11 @@ export function mountDecisionEditors({
     if (isBackfill) {
       const expectedPnl = optionalNumber(fields.expectedPnl);
       const nextReview = next.psychology.processReview;
+      if (source) {
+        next.psychology.decisionCheck.executedAt = source.psychology.positionHistory.openedAt;
+        nextReview.actualPnl = source.psychology.positionHistory.net;
+        if (applyMatch(next, state.trades, nextReview, source.id)) return false;
+      }
       if (expectedPnl !== undefined) {
         nextReview.expectedResult = expectedPnl > 0 ? "win" : expectedPnl < 0 ? "loss" : "flat";
         nextReview.expectedAmount = Math.abs(expectedPnl);

@@ -140,6 +140,7 @@ export function decisionReviewMarkup(trade, esc, positionReviews = '', missingPa
   const exitNotes = showExit ? `${exitRecord.note ? `<p class="backfill-note"><strong>退出备注</strong><br>${esc(exitRecord.note)}</p>` : ''}
     ${previousDetails || (exitMethod && previousMethod) ? `<details><summary>查看旧退出明细</summary><p>${esc([exitMethod ? previousMethod : '', previousDetails].filter(Boolean).join(' · '))}</p></details>` : ''}` : '';
   const summary = `<dl class="backfill-summary">
+    ${showExit && review.positionId ? '<div><dt>盈亏来源</dt><dd>OKX 仓位历史 · 归档快照</dd></div>' : ''}
     <div><dt>发生日期</dt><dd>${esc(trade.date)}</dd></div>
     <div><dt>执行情况</dt><dd>${esc(executionChoices[review.execution]?.[0] || outcomes[review.outcome] || '未填写')}</dd></div>
     ${showExit ? `<div><dt>实际退出方式</dt><dd>${esc(exitMethod || previousMethod || '未记录')}</dd></div>

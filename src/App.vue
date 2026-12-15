@@ -151,8 +151,8 @@
       </header>
       <section class="quick-entry" />
     </dialog>
-    <TradeHistory />
-    <PsychologyAnalysis />
+    <TradeHistory :portfolio="portfolio" />
+    <PsychologyAnalysis :audit="audit" />
     <DecisionBackfill ref="backfillEditor" />
     <DecisionArchive ref="archiveEditor" />
     <ExitAdjustments ref="adjustmentEditor" />
@@ -160,7 +160,10 @@
       id="orders-view"
       class="view"
     >
-      <ExecutionHistory :records="executionRecords" />
+      <ExecutionHistory
+        :records="executionRecords"
+        :audit="audit"
+      />
     </section>
     <div hidden>
       <div id="quick-record" />
@@ -277,8 +280,8 @@ export default {
       }
     }
 
-    const executionRecords = useJournal(backfillEditor, adjustmentEditor, archiveEditor, accountPanel);
-    return { executionRecords, accountPanel, backfillEditor, adjustmentEditor, archiveEditor, headerLanguage, headerCopy, headerMessages, setHeaderLanguage };
+    const { executionRecords, portfolio, audit } = useJournal(backfillEditor, adjustmentEditor, archiveEditor, accountPanel);
+    return { audit, portfolio, executionRecords, accountPanel, backfillEditor, adjustmentEditor, archiveEditor, headerLanguage, headerCopy, headerMessages, setHeaderLanguage };
   },
 };
 </script>
