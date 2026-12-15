@@ -24,6 +24,20 @@
       id="order-import-status"
       role="status"
     />
+    <div
+      id="repair-orders"
+      class="notice"
+      hidden
+    >
+      <span id="repair-note" />
+      <el-button
+        id="repair-save"
+        type="primary"
+        link
+      >
+        保存修正
+      </el-button>
+    </div>
     <div class="analysis-filters">
       <TradeDateFilter
         v-model:from="journalDates.executionFrom"

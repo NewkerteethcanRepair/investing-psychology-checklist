@@ -59,16 +59,71 @@ export function buildOrderExecutions(data) {
     };
   });
 }
+// The first order (and therefore the session id) can change on backfill.
+// Match the underlying orders before replacing any derived records.
+export function overlappingExecutions(records) {
+  const seen = new Set();
+  for (const t of records) {
+    for (const order of t.psychology?.orderExecution?.orders || []) {
+      const id = order['Order ID'];
+      if (seen.has(id)) return true;
+      seen.add(id);
+    }
+  }
+  return false;
+}
+
+export function reconcileExecutions(existing, incoming) {
+  const byOrder = new Map();
+  const byId = new Map();
+  for (const t of incoming) {
+    byId.set(t.id, t);
+    for (const order of t.psychology.orderExecution.orders) byOrder.set(order['Order ID'], t);
+  }
+  const sources = new Map(), redirects = new Map();
+  for (const old of existing) {
+    const orders = old.psychology?.orderExecution?.orders;
+    if (!orders && byId.has(old.id)) throw new Error('执行编号与已有日志冲突，未写入。');
+    if (!orders) continue;
+    const matches = orders.map(o => byOrder.get(o['Order ID']));
+    if (!matches.some(Boolean) && !byId.has(old.id)) continue;
+    if (matches.some(t => !t)) throw new Error('新明细只包含部分原委托，请合并完整历史后再导入。');
+    const target = byId.get(old.id) || matches[0];
+    if (!sources.has(target.id)) sources.set(target.id, []);
+    sources.get(target.id).push(old);
+    if (old.id !== target.id) redirects.set(old.id, target.id);
+  }
+  const replacements = incoming.map(t => {
+    const from = sources.get(t.id) || [];
+    if (!from.length) return t;
+    const primary = from.find(o => o.id === t.id) || from[0];
+    const psychology = {...primary.psychology, ...t.psychology};
+    if (!t.psychology.result) delete psychology.result;
+    const notes = new Set();
+    for (const old of [primary, ...from]) {
+      if (old.review) notes.add(old.review);
+      for (const key of ['decisionBasis', 'quickDiscipline']) {
+        if (!psychology[key] || psychology[key] === 'unknown') psychology[key] = old.psychology[key];
+      }
+    }
+    if (psychology.result) {
+      const discipline = from.map(o => o.psychology.result?.discipline).find(d => d && d !== 'unknown');
+      psychology.result = {...psychology.result, discipline: psychology.quickDiscipline || discipline || 'unknown'};
+    }
+    return {...t, review: [...notes].join(' / '), psychology};
+  });
+  const kept = existing.filter(t => !byId.has(t.id) && !redirects.has(t.id)).map(t => {
+    const check = t.psychology?.decisionCheck;
+    const parentTradeId = redirects.get(check?.parentTradeId);
+    return parentTradeId ? {...t, psychology: {...t.psychology, decisionCheck: {...check, parentTradeId}}} : t;
+  });
+  const records = [...kept, ...replacements];
+  if (overlappingExecutions(records)) throw new Error('原始委托不足以重建交易，请先补齐明细。');
+  const previous = new Map(existing.map(t => [t.id, t]));
+  const trades = records.filter(t => previous.get(t.id) !== t);
+  return {records, trades, remove: [...redirects.keys()]};
+}
+
 export function mergeOrderExecutions(existing, incoming) {
-  const previous = new Map(existing.map(t => [t.id,t]));
-  const replacements = new Map(incoming.map(t => {
-    const old = previous.get(t.id);
-    if (!old) return [t.id,t];
-    return [t.id, { ...t, review: old.review || '', psychology: { ...t.psychology,
-      decisionBasis: old.psychology?.decisionBasis,
-      ...(t.psychology.result ? { result: { ...t.psychology.result, discipline: old.psychology?.quickDiscipline || old.psychology?.result?.discipline || 'unknown' } } : {}),
-      quickDiscipline: old.psychology?.quickDiscipline,
-    } }];
-  }));
-  return [...existing.filter(t => !replacements.has(t.id)), ...replacements.values()];
+  return reconcileExecutions(existing, incoming).records;
 }

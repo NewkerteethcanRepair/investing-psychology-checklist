@@ -8,9 +8,9 @@ function confirmOperation(message, title, label) {
   }).then(() => true, () => false);
 }
 
-export function confirmSave(form = null, message = '确认保存这次修改到当前日志？') {
+export function confirmSave(form = null, message = '确认保存这次修改到当前日志？', title = '确认保存', label = '确认保存') {
   if (form?.closest('dialog[open]')) return Promise.resolve(window.confirm(message));
-  return confirmOperation(message, '确认保存', '确认保存');
+  return confirmOperation(message, title, label);
 }
 
 export function confirmCancel(dialog = null) {

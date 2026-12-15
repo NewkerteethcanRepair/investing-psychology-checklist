@@ -43,7 +43,7 @@ export function groupPositionReviews(trades) {
 }
 
 // Keep live estimates separate from the entry budget used for R and reconciliation.
-export function currentExitPlan(trade, records = [], adjustments = trade.psychology.exitAdjustments?.items || []) {
+export function currentExitPlan(trade, records = [], adjustments = trade.psychology.exitAdjustments?.items || [], estimates = new Set()) {
   const plan = {...trade.psychology.decisionCheck?.plan};
   const events = [];
   for (const item of adjustments) {
@@ -58,13 +58,20 @@ export function currentExitPlan(trade, records = [], adjustments = trade.psychol
   }
   for (const record of records) {
     const check = record.psychology?.decisionCheck;
-    if (!check?.positionExit || check.parentTradeId !== trade.id || !changesPosition(check.action) ||
+    if (!check || check.parentTradeId !== trade.id || !changesPosition(check.action) ||
         positionRecordDetails(record).state !== 'executed') continue;
-    events.push({at: Date.parse(check.executedAt || record.createdAt) || 0, patch: check.positionExit});
+    events.push({at: Date.parse(check.executedAt || record.createdAt) || 0, patch: check.positionExit || {}, resized: true, auto: check.autoEstimates});
   }
-  for (const {patch} of events.sort((a, b) => a.at - b.at)) {
-    for (const key of ['stop', 'takeProfit', 'riskAtStop', 'profitAtTake']) {
-      if (patch[key]) plan[key] = patch[key];
+  for (const {patch, resized, auto} of events.sort((a, b) => a.at - b.at)) {
+    for (const [level, amount] of [['stop', 'riskAtStop'], ['takeProfit', 'profitAtTake']]) {
+      const moved = patch[level] && patch[level] !== plan[level];
+      if (patch[level]) plan[level] = patch[level];
+      if (patch[amount] || moved || resized) {
+        // null distinguishes invalidated amounts from fields never filled in.
+        plan[amount] = patch[amount] || null;
+        if (patch[amount] && auto?.includes(amount)) estimates.add(amount);
+        else estimates.delete(amount);
+      }
     }
   }
   return plan;

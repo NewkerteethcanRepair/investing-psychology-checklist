@@ -109,7 +109,7 @@
                   <el-input
                     v-model="item.changes[target].amount"
                     maxlength="80"
-                    placeholder="留空沿用上次金额"
+                    placeholder="改点位后留空需重算"
                   />
                 </el-form-item>
               </div>

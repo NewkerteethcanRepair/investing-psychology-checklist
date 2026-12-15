@@ -44,7 +44,7 @@ first.psychology.exitAdjustments = {status: 'changed', items: [
     stop: {to: '91', amount: '12'}, takeProfit: {to: '125', amount: '35'},
   }},
 ]};
-assert.deepEqual(currentExitPlan(first, [half, add]), {stop: '95', riskAtStop: '5', takeProfit: '125', profitAtTake: '35'});
+assert.deepEqual(currentExitPlan(first, [half, add]), {stop: '95', riskAtStop: '5', takeProfit: '125', profitAtTake: null});
 assert.equal(currentExitPlan(first, [add]).riskAtStop, '12');
 assert.deepEqual(first.psychology.decisionCheck.plan, initial);
 assert.deepEqual(currentExitPlan(second, records), {});
@@ -67,3 +67,19 @@ assert.equal(currentNotional(opening, [extra]), 1000);
 extra.psychology.decisionCheck.executedAt = '2026-12-11T17:15:00Z';
 assert.equal(currentNotional(opening, [extra]), 1300);
 assert.equal(opening.psychology.decisionCheck.leverage, 5);
+
+const resized = trade('resize','add',first.id);
+const moved = previewAdd({...base, edits:{stop:'85'}});
+Object.assign(resized.psychology.decisionCheck, {executedAt:'2026-12-10T04:00:00Z', positionExit:moved.patch, autoEstimates:moved.estimates});
+const estimates = new Set();
+const plan = currentExitPlan(first,[resized],[],estimates);
+assert.equal(plan.stop,'85');
+assert.equal(plan.riskAtStop,null);
+assert.equal(plan.profitAtTake,'26 USD');
+assert.deepEqual([...estimates],['profitAtTake']);
+assert.equal(currentExitPlan(first,[],[{target:'stop', changes:{stop:{to:'70'}}}]).riskAtStop,null);
+assert.equal(currentExitPlan(first,[],[{target:'stop', changes:{stop:{to:'70'}}}]).profitAtTake,'20');
+resized.psychology.decisionCheck.positionExit = {};
+assert.equal(currentExitPlan(first,[resized],[]).profitAtTake,null);
+assert.equal(currentExitPlan(first,[resized],[]).riskAtStop,null);
+assert.deepEqual(first.psychology.decisionCheck.plan,initial);

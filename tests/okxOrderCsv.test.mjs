@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readOkxTable } from '../src/composables/okxCsv.mjs';
-import { parseOrderTable, mergeOrderCsv } from '../src/composables/okxOrderCsv.mjs';
+import { parseOrderTable, mergeOrderCsv, mergeOrderHistory } from '../src/composables/okxOrderCsv.mjs';
 import { validateOrderHistory } from '../src/composables/orderHistory.mjs';
 
 const parse = raw => parseOrderTable(readOkxTable(raw));
@@ -29,4 +29,9 @@ assert.equal(mergeOrderCsv(mergeOrderCsv(null, partial).data, order).updated, 1)
 assert.equal(mergeOrderCsv(matched.data, partial).updated, 0);
 assert.throws(() => parse('Time,Symbol\n12:00,BTC'), /Order ID/);
 assert.throws(() => parse('Order ID,Symbol,Side,Order Time\n1,BTC,Buy'), /列数/);
+const earlier = {...matched.data, orders:[{...matched.data.orders[0], 'Order ID':'earlier', fills:[]}]};
+const joined = mergeOrderHistory(earlier, matched.data);
+assert.equal(joined.orders.length,2);
+assert.deepEqual(joined.orders[1].fills,fill.records);
+assert.deepEqual(mergeOrderHistory(joined,matched.data),joined);
 console.log('Order CSV: overlapping orders, fill matching in either order, IDs and invalid rows passed.');

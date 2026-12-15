@@ -73,3 +73,25 @@ for (const dimension of ["basis", "emotion", "urge", "discipline", "basis-discip
   assert.ok(Math.abs(byDimension.groups.reduce((sum, g) => sum + g.share, 0) - 1) < 1e-12);
 }
 console.log("Psychology analysis: all checks passed.");
+
+import {psychologySamples, entryMoods} from '../src/composables/journalAnalysis.mjs';
+const check = (mood, action, outcome, actualPnl, stage='before') => ({
+  id:mood, date:'2026-11-15', status:'planned', actions:[{type:'exit',pnl:999}],
+  psychology:{stage, decisionCheck:{action,entryMood:mood}, processReview:{outcome,actualPnl,archivedAt:'2026-11-16'}}
+});
+const self = Object.keys(entryMoods).map(m => check(m,'entry','deviated',-32));
+const included = psychologySamples([...self, check('normal','reentry','followed',0,'after'),
+  check('bottom','entry','executed',null),check('fomo','entry','noTrade',123),
+  check('fomo','add','followed',123),check('fomo','stop','followed',123),
+  check('fomo','entry',undefined,99),samples[0]]);
+const summary = analyzeTrades(included);
+assert.equal(summary.count,9);
+assert.equal(summary.settled,8);
+assert.equal(summary.currencies.USD.net,-192);
+assert.equal(summary.currencies.USDT.net,100);
+assert.equal(summary.flats,1);
+assert.equal(summary.discipline.find(g=>g.key==='deviated').count,6);
+assert.equal(analyzeTrades(included,{stage:'before',currency:'USD'}).settled,6);
+assert.equal(analyzeTrades(included,{dimension:'emotion'}).groups.find(g=>g.key==='想抄底').settled,1);
+assert.equal(self[0].status,'planned');
+assert.equal(self[0].psychology.result,undefined);

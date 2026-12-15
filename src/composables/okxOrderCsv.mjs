@@ -72,3 +72,13 @@ export function mergeOrderCsv(previous, { isFill, records }) {
   const period = dates.length ? [dates[0], dates.at(-1)].join(' 至 ') : '';
   return { added, updated, data: { ...previous, schema: ORDER_HISTORY_KEY, period, orders: combined, unmatchedFills } };
 }
+
+// A JSON import may cover only a subset of the account's existing history.
+export function mergeOrderHistory(previous, incoming) {
+  if (!previous) return incoming;
+  const orders = mergeOrderCsv(previous, {records: incoming.orders}).data;
+  const fills = incoming.orders.flatMap(order => order.fills.map(fill => ({
+    Symbol: order.Symbol, 'Order ID': order['Order ID'], ...fill,
+  })));
+  return mergeOrderCsv(orders, {isFill: true, records: [...fills, ...incoming.unmatchedFills]}).data;
+}

@@ -35,7 +35,18 @@
 
 在决策卡片的「止盈止损调整」里，可以按发生顺序记下原位、新位、原因和备注。止损和止盈分别计数，同一次两边都移动时各计一次。归档记录默认只读，录入错误可从「更多操作」进入更正。
 
+## 心理统计与仓位调整
+
+「决策对账 → 心理统计与模拟对照」同时统计已执行的开仓自检、重新开仓和旧版详细交易。默认只看事前记录，补录可切换「全部时机」。自检使用归档实际净盈亏（USD），未填金额不算持平。加减仓和止盈止损调整不另算一笔。
+
+仓位变化后，未提供新金额且不能估算的 SL / TP 显示「待重新计算」。单独调整点位只使对应金额失效。自动金额按仓位比例估算，均价变化时应手填整仓金额。原始风险预算保留用于 R 和复盘。
+
 ## 导入与云端保存
+
+- 顶部「导出完整备份」下载当前已加载的日志快照，包括复盘、流水、模板、OKX 仓位与委托成交、当前身份的本机草稿。文件为明文 JSON，请妥善保管。其他设备的草稿、登录凭据和账号信息不在备份中。
+- 通过「导入 OKX / 日志备份」恢复。新格式按编号补入缺失项，不覆盖同编号记录。已有不同委托历史时停止恢复。草稿只写入当前浏览器。云端恢复受下文单次请求大小限制。
+- 历史委托分批导入造成交易重叠时，「OKX 统计」先预览去重结果，可点「保存修正」写回。再次导入委托明细也会重建并保存。仅修正委托衍生交易，不删除原始委托或仓位 CSV 记录。
+
 
 | 文件 | 导入入口 | 用途 |
 | --- | --- | --- |
@@ -93,7 +104,12 @@ npm run build   # 生成 dist/ 静态网站
 | 路径 | 内容 |
 | --- | --- |
 | `src/App.vue`、`src/components/` | 页面导航、记录表单与列表 |
-| `src/composables/decisionCheck.js` | 看单自检、计划检查、决策复盘与对账 |
+| `src/composables/decisionCheck.js`、`decisionFormMarkup.mjs`、`decisionFields.mjs` | 自检表单交互、表单结构、共享字段 |
+| `src/composables/entryDecision.mjs` | 开仓与重新开仓记录生成、计划版本和初始风险 |
+| `src/composables/decisionEditors.js`、`decisionReview.js`、`decisionPnl.mjs` | 复盘编辑与归档、复盘卡片展示、盈亏对比 |
+| `src/composables/tradeList.js`、`tradeEditor.js`、`tradeEvents.js` | 交易列表、详细交易表单、交易操作事件 |
+| `src/composables/journalViews.js`、`journalFormat.js` | 列表筛选与统计视图、格式化和共用辅助函数 |
+| `src/composables/journalTransfer.js`、`journalBackup.mjs` | 导入导出和清空交互、备份格式与恢复校验 |
 | `src/composables/useJournal.js`、`cloudJournal.mjs`、`localJournal.mjs` | 日志管理、同源 API 与游客本机存储 |
 | `worker/index.mjs`、`auth.mjs`、`access.mjs`、`journal.mjs` | API、Access 验签和 D1 事务 |
 | `src/composables/okxPositions.mjs`、`okxOrderCsv.mjs`、`orderExecutions.mjs` | OKX 导入、合并和执行记录整理 |

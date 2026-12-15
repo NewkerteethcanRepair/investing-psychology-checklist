@@ -53,7 +53,7 @@
       </label>
     </div>
     <p class="explain">
-      百分比按原仓位计算。假设均价和点位不变，按仓位比例估算，不含费用。均价或点位变化时请手填对应盈亏，留空沿用原值。
+      百分比按原仓位计算。假设均价和点位不变，按仓位比例估算，不含费用。均价变化时请手填整仓盈亏。修改点位后，对应金额留空将标为待重新计算。
     </p>
     <el-alert
       v-if="state.size && !result.ratio"
@@ -80,7 +80,14 @@ const emit = defineEmits(['update']);
 const labels = {stop: '最终止损位 SL', riskAtStop: 'SL 预计亏损', takeProfit: '最终止盈位 TP', profitAtTake: 'TP 预计盈利'};
 const result = computed(() => previewAdd(props.state));
 const format = value => value == null ? '—' : value.toLocaleString('zh-CN', {maximumFractionDigits: 6});
-function set(key, value) { emit('update', key, value); }
+function set(key, value) {
+  if (key === 'edits') {
+    for (const [level, amount] of [['stop', 'riskAtStop'], ['takeProfit', 'profitAtTake']]) {
+      if (value[level] !== props.state.edits[level]) delete value[amount];
+    }
+  }
+  emit('update', key, value);
+}
 </script>
 
 <style scoped>

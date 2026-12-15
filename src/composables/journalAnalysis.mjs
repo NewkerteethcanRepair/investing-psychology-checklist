@@ -1,9 +1,44 @@
+import { hasExecuted } from "./reconciliationReturns.mjs";
+
+export const entryMoods = {normal: "正常信号", fomo: "怕错过", bottom: "想抄底", revenge: "想回本", unsure: "拿不准", impulse: "临时起意"};
+
+// Project self-checks into the legacy analysis model without modifying saved journals.
+// A planned record may have an execution review even if no open/close status was saved.
+export function psychologySamples(decisions) {
+  const samples = [];
+  for (const trade of decisions) {
+    const p = trade.psychology || {};
+    if (p.recordType === "execution" || p.orderExecution || p.positionHistory) continue;
+    const check = p.decisionCheck;
+    if (!check) {
+      samples.push(trade);
+      continue;
+    }
+    const review = p.processReview || {};
+    if (check.parentTradeId || (check.action && !["entry", "reentry"].includes(check.action)) ||
+        ["skipped", "cancelled"].includes(trade.status) || review.outcome === "noTrade") continue;
+    if (!check.executedAt && !hasExecuted(review.outcome) && !["open", "closed"].includes(trade.status)) continue;
+    const mood = Object.hasOwn(entryMoods, check.entryMood) ? check.entryMood : null;
+    const discipline = {followed: "followed", deviated: "deviated", executed: "unplanned"}[review.outcome] || "unknown";
+    const closed = Boolean(review.archivedAt) || trade.status === "closed";
+    const netPnl = closed && Number.isFinite(review.actualPnl) ? review.actualPnl : null;
+    samples.push({...trade, status: closed ? "closed" : "open", actions: [], psychology: {
+      ...p, decisionBasis: mood || p.decisionBasis || "unknown",
+      emotion: mood ? entryMoods[mood] : p.emotion,
+      result: {netPnl, currency: "USD", discipline},
+    }});
+  }
+  return samples;
+}
+
 export const BASES = {
+  normal: entryMoods.normal, bottom: entryMoods.bottom, unsure: entryMoods.unsure,
   rules: "规则信号", feeling: "纯靠感觉", impulse: "临时冲动",
   fomo: "害怕错过", revenge: "想追回亏损", mixed: "多种动机", other: "其他", unknown: "未记录动机",
 };
 export const DISCIPLINES = {
   followed: "完全按规则", partial: "部分偏离", broken: "明显违规",
+  deviated: "执行有偏离", unplanned: "已执行 · 无计划可对照",
   "no-rules": "没有明确规则", unknown: "尚未核对规则",
 };
 export const EMOTIONS = ["平静", "兴奋 / 急迫", "焦虑 / 害怕错过", "害怕亏损", "懊恼 / 想追回", "过度自信", "疲惫 / 分心"];

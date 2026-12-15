@@ -56,13 +56,16 @@
         </p>
       </div>
       <div class="top-actions backup-row">
-        <button
-          id="import-btn"
-          class="secondary"
-          type="button"
-        >
+        <el-button id="import-btn">
           导入 OKX / 日志备份
-        </button>
+        </el-button>
+        <el-button
+          id="export-journal"
+          type="primary"
+          plain
+        >
+          导出完整备份
+        </el-button>
         <input
           id="import-file"
           class="file-input"

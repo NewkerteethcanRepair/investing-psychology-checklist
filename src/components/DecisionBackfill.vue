@@ -224,7 +224,7 @@
 <script setup>
 import { commonBiasKeys, supplementalBiasKeys, reviewBiases, readBiasTags } from '../composables/reviewBiases';
 import { computed, nextTick, reactive, ref } from 'vue';
-import { estimateFieldClass, exitPlanFields, legacyExitActions, newBackfillActions, outcomes, pnlDirections } from '../composables/decisionCheck';
+import { estimateFieldClass, exitPlanFields, legacyExitActions, newBackfillActions, outcomes, pnlDirections } from '../composables/decisionFields.mjs';
 import { localDay } from '../composables/journalDates';
 import { readExpectedPnl, tradeDirections } from '../composables/reconciliationReturns.mjs';
 

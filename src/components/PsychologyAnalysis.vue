@@ -21,7 +21,7 @@
       </div>
       <div id="review-reconciliation" />
       <details class="quick-detail">
-        <summary>详细统计与模拟对照</summary>
+        <summary>心理统计与模拟对照</summary>
         <div
           id="decision-process-summary"
           class="table-scroll"
@@ -64,7 +64,7 @@
           <h3>按什么比较？</h3><label class="field"><select
             id="analysis-dimension"
             aria-label="分析维度"
-          ><option value="basis">主要下单动机</option><option value="emotion">当时的情绪</option><option value="urge">冲动强度</option><option value="discipline">最终规则执行</option><option value="basis-discipline">动机 × 规则执行</option></select></label>
+          ><option value="basis">下单动机与自检状态</option><option value="emotion">当时的情绪 / 自检状态</option><option value="urge">冲动强度</option><option value="discipline">最终规则执行</option><option value="basis-discipline">动机 × 规则执行</option></select></label>
         </div>
         <div
           id="analysis-table"
@@ -81,7 +81,7 @@
           class="table-scroll"
         />
         <div class="notice">
-          统计口径：一笔交易只计一次；仅“已结束且已填写盈亏”的交易参与结果分析，0 计为持平。未执行计划、已取消记录不计入样本。交易占比的分母为当前筛选内所有已执行交易；亏损占比按每笔最终净亏损的绝对值计算。不同币种分别统计。这里显示的是相关性，不能直接证明心理导致盈亏；小样本、仓位和行情差异都会影响结果。
+          自检按开仓时选择的心理状态分组，使用复盘填写的实际净盈亏（USD）。加减仓和止盈止损调整不单独计数。默认只看下单前记录，可切换到全部时机。仅“已结束且已填写盈亏”的交易参与结果分析，0 计为持平。未执行计划、已取消记录不计入样本。交易占比的分母为当前筛选内所有已执行交易；亏损占比按每笔最终净亏损的绝对值计算。不同币种分别统计。这里显示的是相关性，不能直接证明心理导致盈亏；小样本、仓位和行情差异都会影响结果。
         </div>
       </details>
     </div>
