@@ -12,12 +12,23 @@ export function profitSeries(records) {
     const time = Date.parse(String(raw).replace(' ', 'T'));
     if (!Number.isFinite(time)) continue;
     if (!groups.has(currency)) groups.set(currency, []);
-    groups.get(currency).push({time, pnl, asset:trade.asset, id:trade.id});
+    const start = positionHistory?.openedAt || orderExecution?.orders?.[0]?.['Order Time'];
+    const opened = Date.parse(String(start).replace(' ', 'T'));
+    groups.get(currency).push({
+      time, pnl, asset:trade.asset, id:trade.id, direction:trade.direction,
+      duration: opened <= time ? time - opened : null,
+      fees: positionHistory?.fee ?? orderExecution?.fees,
+      funding: positionHistory?.funding,
+    });
   }
   for (const points of groups.values()) {
     points.sort((a,b) => a.time - b.time || String(a.id).localeCompare(String(b.id)));
-    let total = 0;
-    for (const point of points) point.total = total += point.pnl;
+    let total = 0, peak = 0;
+    for (const point of points) {
+      point.total = total += point.pnl;
+      peak = Math.max(peak, total);
+      point.drawdown = total - peak;
+    }
   }
   return groups;
 }

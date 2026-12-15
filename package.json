@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "test:worker": "node tests/worker.test.mjs",
-    "test": "node tests/devPreview.test.mjs && node tests/entryDecision.test.mjs && node tests/localJournal.test.mjs && node tests/journalAnalysis.test.mjs && node tests/opportunityAnalysis.test.mjs && node tests/reconciliationReturns.test.mjs && node tests/orderHistoryAnalysis.test.mjs && node tests/orderExecutions.test.mjs && node tests/okxPositions.test.mjs && node tests/okxOrderCsv.test.mjs && node tests/positionReviews.test.mjs && node tests/journalDrafts.test.mjs",
+    "test": "node tests/devPreview.test.mjs && node tests/entryDecision.test.mjs && node tests/localJournal.test.mjs && node tests/journalAnalysis.test.mjs && node tests/opportunityAnalysis.test.mjs && node tests/reconciliationReturns.test.mjs && node tests/orderHistoryAnalysis.test.mjs && node tests/orderExecutions.test.mjs && node tests/okxPositions.test.mjs && node tests/executionStats.test.mjs && node tests/okxOrderCsv.test.mjs && node tests/positionReviews.test.mjs && node tests/journalDrafts.test.mjs",
     "worker": "npx wrangler@4 dev --local --config wrangler.jsonc --ip 127.0.0.1 --port 8787",
     "serve": "vue-cli-service serve",
     "build": "vue-cli-service build",

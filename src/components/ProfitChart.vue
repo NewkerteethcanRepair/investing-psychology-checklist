@@ -28,6 +28,9 @@
         <el-radio-button value="pnl">
           单笔净盈亏
         </el-radio-button>
+        <el-radio-button value="drawdown">
+          回撤金额
+        </el-radio-button>
       </el-radio-group>
     </div>
     <template v-if="points.length">
@@ -213,7 +216,12 @@
           >{{ label.text }}</text>
         </svg>
       </div>
-      <small>{{ timeLabel }} · {{ mode === 'total' ? '从筛选范围内首笔开始累计' : '每笔完整交易的净盈亏' }} · 滑动或按左右键查看</small>
+      <small>{{ timeLabel }} · {{ modeHint[mode] }} · 滑动或按左右键查看</small>
+      <ExecutionStats
+        :points="series"
+        :currency="currency"
+        :orders="Boolean(records[0]?.psychology?.orderExecution)"
+      />
     </template>
     <p
       v-else
@@ -227,6 +235,7 @@
 <script setup>
 import {computed, ref, useId, watch} from 'vue';
 
+import ExecutionStats from './ExecutionStats.vue';
 import {profitSeries} from '../composables/profitSeries.mjs';
 
 const props = defineProps({records: {type: Array, required: true}});
@@ -249,6 +258,7 @@ function resetZoom() {
 }
 watch(series, resetZoom, {flush:'sync'});
 const mode = ref('total');
+const modeHint = {total: '从筛选范围内首笔开始累计', pnl: '每笔完整交易的净盈亏', drawdown: '累计净盈亏减去此前最高值，起点为 0'};
 const cursor = ref(null);
 watch(points, () => { cursor.value = null; }, {flush:'sync'});
 const index = computed(() => cursor.value ?? points.value.length - 1);
