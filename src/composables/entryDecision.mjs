@@ -1,3 +1,4 @@
+import { readMindset, mindsetSummary } from './mindset.mjs';
 import { localMinute } from './decisionFields.mjs';
 import { rememberInitialAmounts } from './reconciliationReturns.mjs';
 
@@ -13,6 +14,10 @@ export function buildEntryDecision(previous, input, createId) {
   for (const [key, value] of Object.entries({investment, leverage, entryMood})) {
     if (value === undefined || value === '') delete check[key];
     else check[key] = value;
+  }
+  if (Object.hasOwn(input, 'mindset')) {
+    if (mindsetSummary(input.mindset).length) check.mindset = readMindset(input.mindset);
+    else delete check.mindset;
   }
   if (after) {
     // A minute-precision input should not truncate the original execution timestamp.

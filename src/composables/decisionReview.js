@@ -5,6 +5,7 @@ import { pnlClass, comparisonSummaryMarkup, actualResultMarkup, expectedPnlMarku
 import { executionChoices } from './journalDrafts.mjs';
 import { biasFieldsMarkup, biasTagsMarkup } from './reviewBiases';
 import { exitMethodText, exitMotives, legacyExitMethod, legacyExitText } from './exitReview.mjs';
+import { mindsetSummary } from './mindset.mjs';
 import { entryMoods } from './journalAnalysis.mjs';
 import { exitAdjustmentsMarkup } from './exitAdjustments';
 
@@ -174,6 +175,7 @@ export function decisionReviewMarkup(trade, esc, positionReviews = '', missingPa
     ${investmentText(check) ? `<p class="investment-preview">${investmentText(check)}</p>` : ''}
     ${expectedPnlMarkup(trade, esc, records)}
     ${isBackfill || locked || review.outcome ? summary : ''}
+    ${mindsetSummary(check.mindset).map(text => `<p class="privacy">${esc(text)}</p>`).join('')}
     ${check.entryMood && entryMoods[check.entryMood] ? `<span class="tag">当时心理 · ${esc(entryMoods[check.entryMood])}</span>` : ''}
     ${!isBackfill ? `<p class="trade-date">${late ? '实际开仓 ' + esc(displayTime(check.executedAt)) + ' · ' : ''}首次记录 ${esc(displayTime(p.recordedAt || trade.createdAt))}${p.supplementedAt ? ' · 最近补充 ' + esc(displayTime(p.supplementedAt)) : ''}</p>${checkDetailsMarkup(check, esc)}` : ''}
     ${archived && Object.hasOwn(pnlDirections, review.result) ? `<p class="privacy">此前手填的实际结果 · ${pnlDirections[review.result]}</p>` : ''}

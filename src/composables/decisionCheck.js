@@ -1,3 +1,6 @@
+import MindsetInput from '../components/MindsetInput.vue';
+import {readMindset, mindsetSummary} from './mindset.mjs';
+import {entryMoods} from './journalAnalysis.mjs';
 import { decisionFormMarkup } from './decisionFormMarkup.mjs';
 import { reactive, render, h } from 'vue';
 import { changesPosition, listParentTrades, currentExitPlan, positionRecordDetails } from './positionReviews.mjs';
@@ -6,7 +9,7 @@ import AddPositionPlan from '../components/AddPositionPlan.vue';
 import { currentNotional, previewAdd } from './addPosition.mjs';
 import { buildEntryDecision } from './entryDecision.mjs';
 
-export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today, stamp, save, saveBatch, drafts, dialog, reopen}) {
+export function mountDecisionCheck(host, {preferences, getTrades, tradeLabel, esc, id, today, stamp, save, saveBatch, drafts, dialog, reopen}) {
   host.innerHTML = decisionFormMarkup();
   const form = host.querySelector('form');
   const {asset, action, direction, leverage, investment, thought, judgment, savePlan, saveDecision, parentTradeId: parentField, changeSize, positionReason, planOnly} = form.elements;
@@ -30,8 +33,32 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
   const actionInputs = [...action];
   const details = form.querySelector('.decision-plan');
   const notes = form.querySelector('.entry-notes');
-  const {timing, occurred, alreadyClosed, entryMood} = form.elements;
-  const clearMood = form.querySelector('[data-clear-mood]');
+  const {timing, occurred, alreadyClosed} = form.elements;
+  const mindHost = form.querySelector('[data-mindset]');
+  let mindset, entryMood, revision = 0;
+  function showMindset() {
+    render(h(MindsetInput, {
+      key: revision, model: mindset, preferences, legacy: entryMoods[entryMood] || '',
+      onChange(value) {
+        mindset = value;
+        showMindset();
+        feedback.textContent = '';
+        cache();
+      },
+      onLegacyClear() {
+        if (!entryMood) return;
+        entryMood = '';
+        showMindset();
+        cache();
+      },
+    }), mindHost);
+  }
+  function resetMindset(source) {
+    revision++;
+    mindset = readMindset(source?.mindset);
+    entryMood = Object.hasOwn(entryMoods, source?.entryMood) ? source.entryMood : '';
+    showMindset();
+  }
   const yesterday = form.querySelector('[data-yesterday]');
   const now = form.querySelector('[data-now]');
   function updateTiming() {
@@ -44,7 +71,6 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
     occurred.disabled = !showTime;
     form.querySelector('[data-time]').hidden = yesterday.hidden = now.hidden = !showTime;
     form.querySelector('[data-closed]').hidden = alreadyClosed.disabled = !after;
-    clearMood.hidden = !entryMood.value;
     if (!position) {
       details.querySelector('summary').textContent = after ? '补充正反理由与失效条件（选填）' : '核对正反理由与失效条件';
       savePlan.textContent = after ? '保存记录与计划' : '保存开仓计划';
@@ -58,11 +84,6 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
     occurred.focus();
   };
   now.onclick = () => { occurred.value = ''; cache(); };
-  clearMood.onclick = () => {
-    for (const input of entryMood) input.checked = false;
-    clearMood.hidden = true;
-    cache();
-  };
   const fields = details.querySelector('.holding-fields');
   const useJudgment = form.querySelector('[data-use-judgment]');
   const newRecord = form.querySelector('[data-decision-new]');
@@ -134,7 +155,7 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
       feedback.textContent = '已保存 ' + count + ' 笔，当前表单未提交。';
     }
     updateBatch();
-    if (queued.length || (!isBackfillDialog() && occurred.value) || entryMood.value || alreadyClosed.checked || asset.value || thought.value || judgment.value || direction.value || leverage.value || investment.value ||
+    if (queued.length || (!isBackfillDialog() && occurred.value) || entryMood || mindsetSummary(mindset).length || alreadyClosed.checked || asset.value || thought.value || judgment.value || direction.value || leverage.value || investment.value ||
       [...form.querySelectorAll('.exit-plan-inputs input, .decision-plan-fields input')].some(field => field.value)) cache();
     else {
       drafts.write(draftKey, null);
@@ -146,7 +167,7 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
   const draftConfirm = form.querySelector('[data-draft-confirm]');
   form.querySelector('[data-save-draft]').onclick = () => {
     if (form.dataset.saving) return;
-    if (!queued.length && ![...new FormData(form)].some(([name, value]) => !['action', 'timing'].includes(name) && value.trim())) {
+    if (!queued.length && !entryMood && !mindsetSummary(mindset).length && ![...new FormData(form)].some(([name, value]) => !['action', 'timing'].includes(name) && value.trim())) {
       draftConfirm.textContent = '先填一项内容，例如标的或投入金额。';
       return;
     }
@@ -158,7 +179,7 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
   function cache() {
     if (form.dataset.saving) return;
     draftConfirm.textContent = '';
-    const values = Object.fromEntries(new FormData(form));
+    const values = {...Object.fromEntries(new FormData(form)), entryMood, mindset};
     if (action.value === 'add') values.addPlan = {leverage: add.leverage, before: add.before, edits: add.edits};
     if (!occurred.disabled && !occurred.value) values.occurred = localMinute(new Date());
     const ok = drafts.write(draftKey, {recordId, values, open: details.open, notesOpen: notes.open, queued});
@@ -179,7 +200,7 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
     }
     if (!recordId && Object.hasOwn(actions, values.action)) action.value = values.action;
     if (!recordId) timing.value = values.timing || (changesPosition(values.action) ? 'after' : 'before');
-    for (const input of entryMood) input.checked = input.value === values.entryMood;
+    resetMindset(values);
     updatePlan(values);
     refreshParents(values.parentTradeId);
     for (const field of form.querySelectorAll('input:not([type=radio]), textarea, select')) {
@@ -299,7 +320,7 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
     timing.value = trade && trade.psychology.stage !== 'after' ? 'before' : 'after';
     occurred.value = check?.executedAt ? localMinute(new Date(check.executedAt)) : '';
     alreadyClosed.checked = trade?.status === 'closed';
-    if (check?.entryMood) entryMood.value = check.entryMood;
+    resetMindset(check);
     notes.open = Boolean(trade);
     changeSize.value = editingPosition?.size ?? plan?.changeSize ?? '';
     positionReason.value = check?.thought ?? plan?.thought ?? '';
@@ -342,7 +363,6 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
     }
     if (event.target === timing) notes.open = timing.value === 'before' || Boolean(thought.value || judgment.value);
     if (event.target === timing || event.target === planOnly) updatePositionFields();
-    if (event.target.name === 'entryMood') clearMood.hidden = false;
     if (event.target === asset) updateBatch(false);
     cache();
   });
@@ -445,7 +465,7 @@ export function mountDecisionCheck(host, {getTrades, tradeLabel, esc, id, today,
     const after = timing.value === 'after';
     const {trade, error} = buildEntryDecision(previous, {
       asset: symbol, action: action.value, direction: direction.disabled ? '' : direction.value,
-      thought: thought.value.trim(), judgment: judgment.value.trim(), entryMood: entryMood.value,
+      thought: thought.value.trim(), judgment: judgment.value.trim(), entryMood, mindset,
       investment: investment.disabled || investment.value === '' ? undefined : investment.valueAsNumber,
       leverage: leverage.disabled || leverage.value === '' ? undefined : leverage.valueAsNumber,
       after, closed: alreadyClosed.checked, at, date: after ? eventDate : today(),

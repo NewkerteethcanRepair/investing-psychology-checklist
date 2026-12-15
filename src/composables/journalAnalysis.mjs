@@ -1,4 +1,5 @@
-import { hasExecuted } from "./reconciliationReturns.mjs";
+import {readMindset, mindsetPairs, scores} from './mindset.mjs';
+import { hasExecuted, initialRiskAmount } from "./reconciliationReturns.mjs";
 
 export const entryMoods = {normal: "正常信号", fomo: "怕错过", bottom: "想抄底", revenge: "想回本", unsure: "拿不准", impulse: "临时起意"};
 
@@ -19,11 +20,12 @@ export function psychologySamples(decisions) {
         ["skipped", "cancelled"].includes(trade.status) || review.outcome === "noTrade") continue;
     if (!check.executedAt && !hasExecuted(review.outcome) && !["open", "closed"].includes(trade.status)) continue;
     const mood = Object.hasOwn(entryMoods, check.entryMood) ? check.entryMood : null;
+    const mindset = readMindset(check.mindset);
     const discipline = {followed: "followed", deviated: "deviated", executed: "unplanned"}[review.outcome] || "unknown";
     const closed = Boolean(review.archivedAt) || trade.status === "closed";
     const netPnl = closed && Number.isFinite(review.actualPnl) ? review.actualPnl : null;
     samples.push({...trade, status: closed ? "closed" : "open", actions: [], psychology: {
-      ...p, decisionBasis: mood || p.decisionBasis || "unknown",
+      ...p, mindset, urgeScore: mindset.urge ?? p.urgeScore, decisionBasis: mood || p.decisionBasis || "unknown",
       emotion: mood ? entryMoods[mood] : p.emotion,
       result: {netPnl, currency: "USD", discipline},
     }});
@@ -74,23 +76,53 @@ export function disciplineOf(trade) {
   return Object.hasOwn(DISCIPLINES, value) ? value : "unknown";
 }
 
+function primaryBasis(trade) {
+  const m = trade.psychology?.mindset;
+  if (m?.primary) return 'primary:' + m.primary;
+  return m?.motives.length ? 'unspecified' : basisOf(trade);
+}
+function basisLabel(key) {
+  if (key.startsWith('primary:')) return key.slice(8);
+  return key === 'unspecified' ? '未指定主要动机' : BASES[key];
+}
+function intensity(trade, dimension) {
+  const m = trade.psychology?.mindset;
+  const score = finiteValue(dimension === 'urge' ? trade.psychology?.urgeScore : m?.[dimension]);
+  return score === null || score < 0 || score > 10 ? '未评分' : score <= 3 ? '低 0–3' : score <= 6 ? '中 4–6' : '高 7–10';
+}
 export function groupOf(trade, dimension) {
-  if (dimension === "basis-discipline") return `${BASES[basisOf(trade)]} × ${DISCIPLINES[disciplineOf(trade)]}`;
+  if (dimension === "basis-discipline") return `${basisLabel(primaryBasis(trade))} × ${DISCIPLINES[disciplineOf(trade)]}`;
   if (dimension === "discipline") return disciplineOf(trade);
   if (dimension === "emotion") return trade.psychology?.emotion || "未记录情绪";
-  if (dimension === "urge") {
-    const score = finiteValue(trade.psychology?.urgeScore);
-    return score === null || score < 0 || score > 10 ? "未记录冲动强度" : score <= 3 ? "0–3 · 低" : score <= 6 ? "4–6 · 中" : "7–10 · 高";
+  if (Object.hasOwn(scores, dimension)) return intensity(trade, dimension);
+  if (dimension === 'urge-confidence') return '冲动' + intensity(trade, 'urge') + ' × 信心' + intensity(trade, 'confidence');
+  return primaryBasis(trade);
+}
+
+function groupKeys(trade, dimension) {
+  const m = trade.psychology?.mindset;
+  if (dimension === 'motives') return m?.motives.length ? m.motives : [basisLabel(basisOf(trade))];
+  if (dimension === 'emotion' && m?.emotions.length) return m.emotions;
+  if (dimension === 'intentions') return m?.intentions.length ? m.intentions : ['未记录意图'];
+  if (dimension === 'pairs') {
+    const pairs = m ? mindsetPairs(m) : [];
+    return pairs.length ? pairs : ['不足两个标签'];
   }
-  return basisOf(trade);
+  return [groupOf(trade, dimension)];
 }
 
 function summarize(trades) {
   const settled = trades.filter(t => t.status === "closed" && tradeResult(t).known);
   const currencies = {};
-  let wins = 0, losses = 0, flats = 0;
+  let wins = 0, losses = 0, flats = 0, rSum = 0, rCount = 0;
   for (const t of settled) {
     const { pnl, currency } = tradeResult(t);
+    const check = t.psychology?.decisionCheck;
+    const risk = check && initialRiskAmount(check);
+    if (risk > 0 && Number.isFinite(pnl / risk)) {
+      rSum += pnl / risk;
+      rCount++;
+    }
     const entry = currencies[currency] ||= { net: 0, loss: 0, count: 0 };
     entry.net += pnl;
     entry.loss += Math.max(0, -pnl);
@@ -100,7 +132,7 @@ function summarize(trades) {
     else flats++;
   }
   return { count: trades.length, settled: settled.length, pending: trades.length - settled.length,
-    wins, losses, flats, winRate: settled.length ? wins / settled.length : null, currencies };
+    wins, losses, flats, rCount, meanR: rCount ? rSum / rCount : null, winRate: settled.length ? wins / settled.length : null, currencies };
 }
 
 export function analyzeTrades(trades, filters = {}) {
@@ -114,20 +146,21 @@ export function analyzeTrades(trades, filters = {}) {
   const dimension = filters.dimension || "basis";
   const buckets = new Map();
   for (const trade of sample) {
-    const key = groupOf(trade, dimension);
-    if (!buckets.has(key)) buckets.set(key, []);
-    buckets.get(key).push(trade);
+    for (const key of new Set(groupKeys(trade, dimension))) {
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(trade);
+    }
   }
   const total = summarize(sample);
   const groups = [...buckets].map(([key, items]) => ({ key,
-    label: dimension === "basis" ? BASES[key] : dimension === "discipline" ? DISCIPLINES[key] : key,
+    label: dimension === "basis" ? basisLabel(key) : dimension === "discipline" ? DISCIPLINES[key] : key,
     ...summarize(items), share: sample.length ? items.length / sample.length : 0,
   })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, "zh-CN"));
   const discipline = Object.entries(DISCIPLINES).map(([key, label]) => ({
     key, label, ...summarize(sample.filter(t => disciplineOf(t) === key)),
   }));
   return { ...total, groups, discipline, sample, executed: executed.length,
-    missingBasis: sample.filter(t => basisOf(t) === "unknown").length,
+    missingBasis: sample.filter(t => primaryBasis(t) === "unknown").length,
     reviewed: sample.filter(t => disciplineOf(t) !== "unknown").length,
     missingResult: sample.filter(t => t.status === "closed" && !tradeResult(t).known).length,
     open: sample.filter(t => t.status === "open").length,

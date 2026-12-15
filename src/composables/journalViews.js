@@ -44,7 +44,7 @@ export function mountJournalViews({
     return rows.map(row => {
       const lossShares = Object.entries(total.currencies).sort(([a], [b]) => a.localeCompare(b)).map(([currency, values]) =>
         `<span class="currency-total">${values.loss ? percent((row.currencies[currency]?.loss || 0) / values.loss) : "—"} ${esc(currency)}</span>`).join("") || "—";
-      return `<tr><th scope="row">${esc(row.label)}${row.settled > 0 && row.settled < 20 ? '<small class="sample-warning">结果少于 20 笔，谨慎解读</small>' : ""}</th><td>${row.count}</td>${includeShare ? `<td><span class="share-bar" style="--share:${Math.round(row.share * 100)}%"></span>${percent(row.share)}</td>` : ""}<td>${row.settled} / ${row.pending}</td><td>${row.wins} / ${row.losses} / ${row.flats}</td><td>${percent(row.winRate)}</td><td>${currencyTotals(row.currencies)}</td>${includeShare ? `<td>${currencyTotals(row.currencies, "net", true)}</td><td>${lossShares}</td>` : ""}</tr>`;
+      return `<tr><th scope="row">${esc(row.label)}${row.settled > 0 && row.settled < 20 ? '<small class="sample-warning">结果少于 20 笔，谨慎解读</small>' : ""}</th><td>${row.count}</td>${includeShare ? `<td><span class="share-bar" style="--share:${Math.round(row.share * 100)}%"></span>${percent(row.share)}</td>` : ""}<td>${row.settled} / ${row.pending}</td><td>${row.wins} / ${row.losses} / ${row.flats}</td><td>${percent(row.winRate)}</td><td>${currencyTotals(row.currencies)}</td>${includeShare ? `<td>${currencyTotals(row.currencies, "net", true)}</td><td>${row.rCount ? row.meanR.toFixed(2) + "R · " + row.rCount + " 笔" : "—"}</td><td>${lossShares}</td>` : ""}</tr>`;
     }).join("");
   }
   function renderAnalysis() {
@@ -72,7 +72,7 @@ export function mountJournalViews({
     const stats = analyzeTrades(manualTrades, { from, to, stage: $("#analysis-stage").value, currency: currencySelect.value, dimension: $("#analysis-dimension").value });
     $("#analysis-scope").textContent = `按自检与详细交易记录统计。当前筛选含 ${stats.count} 笔交易，其中自检 ${stats.sample.filter(t => t.psychology?.decisionCheck).length} 笔，合计 ${stats.settled} 笔有最终结果。`;
     $("#analysis-metrics").innerHTML = `<div class="metric"><div class="metric-label">当前交易样本</div><div class="metric-value">${stats.count}</div><div class="metric-sub">不含未执行与已取消</div></div><div class="metric"><div class="metric-label">有最终结果</div><div class="metric-value">${stats.settled}</div><div class="metric-sub">盈利 ${stats.wins} / 亏损 ${stats.losses} / 持平 ${stats.flats}</div></div><div class="metric"><div class="metric-label">已结束胜率</div><div class="metric-value">${percent(stats.winRate)}</div><div class="metric-sub">盈利笔数 / 有结果的已结束笔数</div></div><div class="metric"><div class="metric-label">最终净盈亏</div><div class="metric-value compact-value">${currencyTotals(stats.currencies)}</div><div class="metric-sub">按整笔净额，分币种累计</div></div>`;
-    $("#analysis-table").innerHTML = stats.count ? `<table class="analysis-table"><caption>按所选维度比较交易占比和最终结果</caption><thead><tr><th scope="col">分组</th><th scope="col">交易笔数</th><th scope="col">交易占比</th><th scope="col">有结果 / 待结果</th><th scope="col">盈 / 亏 / 平</th><th scope="col">胜率</th><th scope="col">净盈亏</th><th scope="col">平均每笔结果</th><th scope="col">占全部净亏损</th></tr></thead><tbody>${analysisRows(stats.groups, stats)}</tbody></table>` : '<div class="empty"><strong>还没有可比较的交易</strong>先记录一笔交易的心理状态；实际进场后计入样本，结束后补上盈亏。</div>';
+    $("#analysis-table").innerHTML = stats.count ? `<table class="analysis-table"><caption>按所选维度比较交易占比和最终结果</caption><thead><tr><th scope="col">分组</th><th scope="col">交易笔数</th><th scope="col">交易占比</th><th scope="col">有结果 / 待结果</th><th scope="col">盈 / 亏 / 平</th><th scope="col">胜率</th><th scope="col">净盈亏</th><th scope="col">平均每笔结果</th><th scope="col">平均 R / 有效笔数</th><th scope="col">占全部净亏损</th></tr></thead><tbody>${analysisRows(stats.groups, stats)}</tbody></table>` : '<div class="empty"><strong>还没有可比较的交易</strong>先记录一笔交易的心理状态；实际进场后计入样本，结束后补上盈亏。</div>';
     $("#discipline-table").innerHTML = stats.count ? `<table class="analysis-table"><caption>实际执行与结果对照</caption><thead><tr><th scope="col">最终执行情况</th><th scope="col">交易笔数</th><th scope="col">有结果 / 待结果</th><th scope="col">赚钱 / 亏损 / 持平</th><th scope="col">胜率</th><th scope="col">净盈亏</th></tr></thead><tbody>${analysisRows(stats.discipline, stats, false)}</tbody></table>` : "";
   }
   function matchesDate(day, from, to) {
@@ -157,6 +157,7 @@ export function mountJournalViews({
   $("#analysis-reset").addEventListener("click", () => {
     Object.assign(journalDates, recentDateRange({ months: 1 }));
     $("#analysis-stage").value = "before";
+    $("#analysis-dimension").value = "basis";
     $("#analysis-currency").value = "all";
     renderAnalysis();
   });

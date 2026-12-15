@@ -1,4 +1,5 @@
-import { shallowRef, onMounted } from 'vue';
+import {readMindset, recentTags} from './mindset.mjs';
+import { shallowRef, onMounted, reactive } from 'vue';
 import { cloudMode, accountRequest } from './account.mjs';
 import { $, esc, id, stamp, isExecutionRecord, today, tradeLabel, $$ } from './journalFormat';
 import { validateOrderHistory, orderHistoryFromTrades } from './orderHistory.mjs';
@@ -54,6 +55,11 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       const data = await state.journal.load();
       const history = data.orders ? validateOrderHistory(data.orders) : orderHistoryFromTrades(data.trades);
       state.journalUser = data.user;
+      if (!state.journalReady && !preview) {
+        try {
+          preferences.favorites = readMindset(JSON.parse(localStorage.getItem(favoriteKey())));
+        } catch { preferences.failed = true; }
+      }
       if (cloud) cloudMode(true);
       state.trades = data.trades;
       state.orderHistory = history;
@@ -212,7 +218,19 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
         else quickRecord.notifySaved("这笔原交易已不可关联。");
       }
     });
-    const options = {getTrades: () => state.trades, tradeLabel, esc, id, today, stamp, save: saveQuickTrade, saveBatch, drafts};
+    const favoriteKey = () => 'journal:mindset-favorites:' + state.journalUser.id;
+    const preferences = reactive({
+      favorites: readMindset(), recent: readMindset(), failed: false,
+      save(key, values) {
+        preferences.favorites[key] = values;
+        if (preview || !state.journalUser) return;
+        try {
+          localStorage.setItem(favoriteKey(), JSON.stringify(preferences.favorites));
+          preferences.failed = false;
+        } catch { preferences.failed = true; }
+      },
+    });
+    const options = {preferences, getTrades: () => state.trades, tradeLabel, esc, id, today, stamp, save: saveQuickTrade, saveBatch, drafts};
     const decisionCheck = mountDecisionCheck($("#decision-check"), {...options, reopen: trade => cardEditor.open(trade, "reentry")});
     const dialog = $("#decision-dialog");
     const cardEditor = mountDecisionCheck($(".quick-entry", dialog), {...options, dialog, saveBatch: async entries => {
@@ -231,6 +249,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       $("#" + buttonId).addEventListener("click", cardEditor.openBackfill);
     }
     function render() {
+      preferences.recent = recentTags(state.trades);
       renderDrafts();
       quickRecord.refreshAssets();
       decisionCheck.refreshParents();

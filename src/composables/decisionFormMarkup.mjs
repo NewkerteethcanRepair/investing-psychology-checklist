@@ -1,6 +1,5 @@
 import { actions, planFieldMarkup, exitPlanFields, positionExitFields } from './decisionFields.mjs';
 import { tradeDirections } from './reconciliationReturns.mjs';
-import { entryMoods } from './journalAnalysis.mjs';
 
 export function decisionFormMarkup() {
   return `<form data-decision-check>
@@ -36,10 +35,7 @@ export function decisionFormMarkup() {
       <div data-reduce-plan>${positionExitFields()}</div>
     </div>
     <div data-decision-context>
-    <div class="quick-options mood-options">
-      ${Object.entries(entryMoods).map(([key, label]) => `<label><input type="radio" name="entryMood" value="${key}"> ${label}</label>`).join('')}
-      <button type="button" class="quiet" data-clear-mood hidden>清除</button>
-    </div>
+    <div data-mindset></div>
     <details class="entry-notes"><summary>当时的想法与判断（选填）</summary>
     <label class="field"><span>我为什么突然想行动？（选填）</span><textarea name="thought" rows="2" maxlength="500" placeholder="写下心里的原话。例如，刚止损，看到价格拉起来，怕再错过反弹。"></textarea></label>
     <label class="field"><span>当时对行情的判断和依据</span><textarea name="judgment" rows="2" maxlength="500" placeholder="写下判断和新出现的证据。还没看到新信号，也可以直接写下来。"></textarea></label>

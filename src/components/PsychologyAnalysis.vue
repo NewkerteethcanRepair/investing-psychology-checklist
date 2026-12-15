@@ -64,8 +64,24 @@
           <h3>按什么比较？</h3><label class="field"><select
             id="analysis-dimension"
             aria-label="分析维度"
-          ><option value="basis">下单动机与自检状态</option><option value="emotion">当时的情绪 / 自检状态</option><option value="urge">冲动强度</option><option value="discipline">最终规则执行</option><option value="basis-discipline">动机 × 规则执行</option></select></label>
+          >
+            <option value="basis">主要动机 / 旧版自检</option>
+            <option value="motives">全部动机（多选）</option>
+            <option value="emotion">情绪 / 旧版自检（多选）</option>
+            <option value="intentions">交易意图（多选）</option>
+            <option value="pairs">两两标签组合</option>
+            <option value="urge-confidence">行动冲动 × 判断信心</option>
+            <option value="urge">行动冲动</option>
+            <option value="confidence">判断信心</option>
+            <option value="worry">亏损担忧</option>
+            <option value="fomo">害怕错过</option>
+            <option value="discipline">最终规则执行</option>
+            <option value="basis-discipline">主要动机 × 规则执行</option>
+          </select></label>
         </div>
+        <p class="psych-intro">
+          主要动机每笔只计一次。多选和组合允许同一笔出现在多个分组，各行盈亏和占比不能相加。顶部合计始终按交易去重。平均 R 只统计有初始止损预算的自检，每笔用实际净盈亏除以初始预算。旧版单选保留原标签，不推断评分。
+        </p>
         <div
           id="analysis-table"
           class="table-scroll"
