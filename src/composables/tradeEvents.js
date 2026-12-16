@@ -1,6 +1,6 @@
 import { $, esc, tradeLabel, confirmedEntry, stamp, id } from './journalFormat';
 import { changesPosition, canAttachPositionReview, parentTradeId, listParentTrades } from './positionReviews.mjs';
-import { confirmSave, confirmCancel } from './journalDialogs';
+import { confirmSave, confirmCancel, notifySaved, notifyWarning, notifyError } from './journalDialogs';
 import { positionRecordEditorMarkup } from './decisionReview';
 import { DISCIPLINES } from './journalAnalysis.mjs';
 import { readBiasTags } from './reviewBiases';
@@ -56,7 +56,7 @@ export function mountTradeEvents({
     const correctAmounts = btn.dataset.action === "correct-archived-amounts";
     if (correctAmounts || (btn.dataset.action === "edit-archived-exit" && t.id === state.archivedEditingId)) {
       if ($("#review-reconciliation .process-review-editor[data-unsaved]")) {
-        quickRecord.notifySaved("请先保存复盘修改，再更正盈亏或退出结果。");
+        notifyWarning("请先保存复盘修改，再更正盈亏或退出结果。");
         return;
       }
       editors.openArchive(t, { correctAmounts });
@@ -116,7 +116,9 @@ export function mountTradeEvents({
       delete next.psychology.entryPreviousStatus;
       delete next.psychology.openingCheck;
       next.updatedAt = stamp();
-      await saveQuickTrade(next, current, {removed: action.id});
+      if (await saveQuickTrade(next, current, {removed: action.id})) {
+        quickRecord.notifySaved(next.asset + " · 已撤销进场确认");
+      }
     }
     if (btn.dataset.action === "edit") {
       if (t.psychology?.quickRecord) quickRecord.openEdit(t);
@@ -141,7 +143,7 @@ export function mountTradeEvents({
           if (state.archivedEditingId === t.id) state.archivedEditingId = null;
         });
         render();
-        quickRecord.notifySaved("记录已删除。");
+        notifySaved("记录已删除");
       } catch (error) { reportError(error); alert(error.message); }
     }
     if (btn.dataset.action === "remove-event") {
@@ -154,7 +156,8 @@ export function mountTradeEvents({
       invalidateReview(next, removedAction.type, removedAction.pnl);
       next.actions = next.actions.filter(a => a.id !== eventId);
       next.updatedAt = stamp();
-      if (!(await saveQuickTrade(next, current, {removed: eventId}))) quickRecord.notifySaved("删除失败，请重试。");
+      if (await saveQuickTrade(next, current, {removed: eventId})) notifySaved("操作记录已删除");
+      else notifyError("删除失败，请重试。");
     }
   });
   document.addEventListener("change", async (e) => {
@@ -184,7 +187,9 @@ export function mountTradeEvents({
     next.psychology.opportunitySkipped = next.status === "skipped";
     if (next.status !== "closed") invalidateReview(next, "status");
     next.updatedAt = stamp();
-    await saveQuickTrade(next, trade, {});
+    if (await saveQuickTrade(next, trade, {})) {
+      quickRecord.notifySaved(next.asset + " · 状态已更新");
+    }
   });
   document.addEventListener("submit", async (e) => {
     const form = e.target.closest("[data-position-record-edit], [data-process-review], [data-review-form], [data-event-edit], [data-action-form]");
@@ -261,7 +266,11 @@ export function mountTradeEvents({
         await editors.saveDecisionReview({...Object.fromEntries(fd), biasTags: fd.getAll("biasTags")}, t);
       } else {
         next.updatedAt = stamp();
-        if (await saveQuickTrade(next, t, delta)) quickRecord.notifySaved("已保存 · " + t.asset);
+        if (await saveQuickTrade(next, t, delta)) {
+          const label = form.hasAttribute("data-pnl-mark") ? "浮盈亏已保存"
+            : form.hasAttribute("data-review-form") ? "复盘已保存" : "操作记录已保存";
+          quickRecord.notifySaved(t.asset + " · " + label);
+        }
       }
     } finally {
       delete form.dataset.saving;

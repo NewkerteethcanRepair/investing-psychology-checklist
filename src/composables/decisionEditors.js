@@ -42,7 +42,9 @@ export function mountDecisionEditors({
     next.updatedAt = stamp();
     form.dataset.saving = "true";
     try {
-      await saveQuickTrade(next, trade, {});
+      if (await saveQuickTrade(next, trade, {})) {
+        quickRecord.notifySaved(next.asset + " · 修改已保存");
+      }
     } finally {
       delete form.dataset.saving;
     }

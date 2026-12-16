@@ -1,4 +1,37 @@
-import { ElMessageBox } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
+
+function messageTarget() {
+  const dialogs = document.querySelectorAll('dialog[open]');
+  return dialogs[dialogs.length - 1] || document.body;
+}
+
+function showMessage(type, message, duration = 3600) {
+  return ElMessage({
+    type,
+    message,
+    duration,
+    showClose: true,
+    offset: 20,
+    customClass: 'journal-feedback-message',
+    appendTo: messageTarget(),
+  });
+}
+
+export function notifySaved(message) {
+  return showMessage('success', message, 3600);
+}
+
+export function notifyInfo(message) {
+  return showMessage('info', message, 3200);
+}
+
+export function notifyWarning(message) {
+  return showMessage('warning', message, 3600);
+}
+
+export function notifyError(message) {
+  return showMessage('error', message, 4200);
+}
 
 function confirmOperation(message, title, label) {
   return ElMessageBox.confirm(message, title, {

@@ -157,7 +157,7 @@ export function decisionReviewMarkup(trade, esc, positionReviews = '', missingPa
       <div class="field full review-save-actions">${specialEditing ? '' : '<button type="button" class="quiet" data-action="discard-review">放弃草稿</button>'}<button type="submit" class="primary">${specialEditing ? '保存特殊修改' : '保存复盘'}</button></div>
       </form></details>`;
   const editPlan = !isBackfill && !specialEditing && Object.hasOwn(actions, check.action)
-    ? '<button type="button" data-action="edit-decision-check" class="secondary">补充判断与计划</button>' : '';
+    ? '<button type="button" data-action="edit-decision-check" class="secondary">修改或补充</button>' : '';
   const entry = ['entry', 'reentry'].includes(check.action);
   const corrections = locked ? `<details class="archive-corrections">
     <summary>更多操作</summary>

@@ -1,4 +1,4 @@
-import { confirmSave } from './journalDialogs';
+import { confirmSave, notifySaved as defaultNotifySaved } from './journalDialogs';
 import { positionFields, positionCheckText, readPositionCheck, updatePositionFields, fillPositionCheck } from './positionCheck.mjs';
 
 const entryChecks = [
@@ -21,7 +21,7 @@ export function quickMotiveLabel(record) {
   return savedReasons(record).map(key => motives[key]?.[0]).filter(Boolean).join('、');
 }
 
-export function mountQuickRecord(host, { getTrades, id, today, stamp, save }) {
+export function mountQuickRecord(host, { getTrades, id, today, stamp, save, notifySaved = defaultNotifySaved }) {
   const editStage = `<fieldset class="quick-choice stage-choice"><legend>当时的决定</legend><div class="quick-options">${Object.entries(decisions).map(([key, label]) => `<label><input type="radio" name="decision" value="${key}" required> ${label}</label>`).join('')}</div></fieldset>`;
   const fields = `
     <label class="field"><span>标的</span><input name="asset" required maxlength="80" placeholder="例如 BTC 或 SNDK"></label>
@@ -50,16 +50,6 @@ export function mountQuickRecord(host, { getTrades, id, today, stamp, save }) {
   const create = host.querySelector('form'), edit = dialog.querySelector('form');
   const feedback = host.querySelector('[data-feedback]'), lastButton = host.querySelector('[data-last]');
   const enterButton = host.querySelector('[data-enter]');
-  const toast = document.createElement('div');
-  toast.className = 'journal-save-toast';
-  toast.setAttribute('role', 'status');
-  document.body.append(toast);
-  let toastTimer;
-  function notifySaved(message) {
-    clearTimeout(toastTimer);
-    toast.textContent = '✓ ' + message;
-    toastTimer = setTimeout(() => { toast.textContent = ''; }, 3200);
-  }
   let lastId = null, editId = null;
 
   function refreshAssets() {

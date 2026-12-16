@@ -8,11 +8,12 @@ import { localMinute, investmentText, displayTime, actions, readPositionExit, ex
 import AddPositionPlan from '../components/AddPositionPlan.vue';
 import { currentNotional, previewAdd } from './addPosition.mjs';
 import { buildEntryDecision } from './entryDecision.mjs';
+import { notifySaved as notifyLocalSaved, notifyInfo, notifyWarning, notifyError } from './journalDialogs';
 
-export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tradeLabel, esc, id, today, stamp, save, saveBatch, drafts, dialog, reopen}) {
+export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tradeLabel, esc, id, today, stamp, save, saveBatch, drafts, dialog, reopen, notifySaved = notifyLocalSaved}) {
   host.innerHTML = decisionFormMarkup();
   const form = host.querySelector('form');
-  const {asset, action, direction, leverage, investment, thought, judgment, savePlan, saveDecision, parentTradeId: parentField, changeSize, positionReason, planOnly} = form.elements;
+  const {asset, action, direction, leverage, investment, thought, judgment, saveDecision, parentTradeId: parentField, changeSize, positionReason, planOnly} = form.elements;
   const instrument = form.querySelector('[data-entry-instrument]');
   const preview = form.querySelector('.investment-preview');
   const parentArea = form.querySelector('[data-position-parent]');
@@ -42,7 +43,7 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
       onChange(value) {
         mindset = value;
         showMindset();
-        feedback.textContent = '';
+        setFeedback();
         cache();
       },
       onLegacyClear() {
@@ -72,8 +73,7 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
     form.querySelector('[data-time]').hidden = yesterday.hidden = now.hidden = !showTime;
     form.querySelector('[data-closed]').hidden = alreadyClosed.disabled = !after;
     if (!position) {
-      details.querySelector('summary').textContent = after ? '补充正反理由与失效条件（选填）' : '核对正反理由与失效条件';
-      savePlan.textContent = after ? '保存记录与计划' : '保存开仓计划';
+      details.querySelector('summary').textContent = after ? '补充正反理由与失效条件（选填）' : '核对正反理由与失效条件（选填）';
     }
   }
   yesterday.onclick = () => {
@@ -93,6 +93,11 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
     if (trade) reopen(trade);
   };
   const feedback = form.querySelector('[data-saved]');
+  function setFeedback(text = '', state = '') {
+    feedback.textContent = text;
+    if (state) feedback.dataset.state = state;
+    else delete feedback.dataset.state;
+  }
   let recordId = null;
   let renderedAction = '';
   let editingPosition = null;
@@ -131,9 +136,7 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
     batchNote.textContent = names.join('、') + ' 将共用发生时间、方向、每笔投入金额、杠杆、心理和止盈止损计划。若条件不同，请分开填写。';
     if (enabled) {
       saveDecision.textContent = count > 1 ? '全部保存（' + count + ' 笔）' : isBackfillDialog() ? '保存补录' : timing.value === 'after' ? '保存记录' : '保存自检';
-      savePlan.textContent = count > 1 ? '确认当前计划并全部保存' : '保存开仓计划';
     }
-    if (timing.value === 'after') savePlan.textContent = count > 1 ? '全部保存（含计划）' : '保存记录与计划';
     if (!renderQueue) return;
     pending.hidden = !queued.length;
     pending.innerHTML = queued.length ? '<strong>待保存 · ' + queued.length + ' 笔</strong>' +
@@ -152,7 +155,8 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
       const count = queued.length;
       if (!(await saveRecord(queued))) return;
       queued = [];
-      feedback.textContent = '已保存 ' + count + ' 笔，当前表单未提交。';
+      setFeedback('已保存 ' + count + ' 笔，当前表单未提交。', 'success');
+      notifySaved('已保存 ' + count + ' 笔记录');
     }
     updateBatch();
     if (queued.length || (!isBackfillDialog() && occurred.value) || entryMood || mindsetSummary(mindset).length || alreadyClosed.checked || asset.value || thought.value || judgment.value || direction.value || leverage.value || investment.value ||
@@ -169,12 +173,16 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
     if (form.dataset.saving) return;
     if (!queued.length && !entryMood && !mindsetSummary(mindset).length && ![...new FormData(form)].some(([name, value]) => !['action', 'timing'].includes(name) && value.trim())) {
       draftConfirm.textContent = '先填一项内容，例如标的或投入金额。';
+      notifyWarning('先填一项内容，例如标的或投入金额。');
       return;
     }
-    feedback.textContent = '';
-    draftConfirm.textContent = cache()
+    setFeedback();
+    const ok = cache();
+    draftConfirm.textContent = ok
       ? '已保存到「记录决策 → 本机草稿」，可稍后继续填写。'
       : '保存失败，请确认已允许浏览器存储。';
+    if (ok) notifyLocalSaved('本机草稿已保存');
+    else notifyError('草稿保存失败，请确认已允许浏览器存储。');
   };
   function cache() {
     if (form.dataset.saving) return;
@@ -287,9 +295,7 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
     direction.disabled = leverage.disabled = investment.disabled = !isEntry;
     const selectedFields = planFields(renderedAction);
     details.hidden = !renderedAction || changesPosition(renderedAction);
-    savePlan.disabled = details.hidden;
-    details.querySelector('summary').textContent = isEntry ? '准备开仓？核对正反理由与风险' : '准备调整？核对原计划与新证据';
-    savePlan.textContent = isEntry ? '保存开仓计划' : '保存调整计划';
+    details.querySelector('summary').textContent = isEntry ? '准备开仓？核对正反理由与风险（选填）' : '准备调整？核对原计划与新证据（选填）';
     useJudgment.hidden = !isEntry;
     const exitInputs = form.querySelector('[data-entry-exits]');
     exitInputs.hidden = !isEntry;
@@ -342,7 +348,7 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
     details.open = Boolean(check?.plan);
     newRecord.hidden = Boolean(dialog) || !trade;
     reopenButton.hidden = newRecord.hidden || Boolean(editingPosition);
-    feedback.textContent = '';
+    setFeedback();
 
   }
 
@@ -367,7 +373,7 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
     cache();
   });
   form.addEventListener('input', event => {
-    feedback.textContent = '';
+    setFeedback();
     if (event.target === asset) updateBatch(false);
     if (event.target === changeSize) syncAdd();
     if (event.target === investment || event.target === leverage) updateInvestment();
@@ -378,13 +384,13 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
     if (form.dataset.saving) return;
     const previous = recordId && getTrades().find(t => t.id === recordId);
     if (recordId && !previous) {
-      feedback.textContent = '原记录已找不到。你可以点「新记一条」。';
+      setFeedback('原记录已找不到。你可以点「新记一条」。', 'error');
       return;
     }
     const at = stamp();
     const eventTime = new Date(!occurred.disabled && occurred.value ? occurred.value : at);
     if (!Number.isFinite(eventTime.getTime()) || eventTime > new Date(at)) {
-      feedback.textContent = '发生时间不能晚于现在。';
+      setFeedback('发生时间不能晚于现在。', 'error');
       occurred.focus();
       return;
     }
@@ -392,12 +398,12 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
     if (changesPosition(action.value)) {
       const parent = listParentTrades(getTrades(), recordId).find(t => t.id === parentField.value);
       if (!parent) {
-        feedback.textContent = '请选择对应的原交易。';
+        setFeedback('请选择对应的原交易。', 'error');
         return;
       }
       const size = changeSize.value.trim();
       if (changeSize.required && !size) {
-        feedback.textContent = '请填写实际数量或比例。';
+        setFeedback('请填写实际数量或比例。', 'error');
         changeSize.focus();
         return;
       }
@@ -407,7 +413,7 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
         const addition = previewAdd(add);
         check.leverage = Number(add.leverage);
         if (!Number.isFinite(check.leverage) || check.leverage < 1) {
-          feedback.textContent = '请填写至少 1 倍的加仓杠杆。';
+          setFeedback('请填写至少 1 倍的加仓杠杆。', 'error');
           return;
         }
         check.marginInput = true;
@@ -432,32 +438,29 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
       };
       if (!(await saveRecord(trade, previous))) return;
       loadRecord(trade);
-      feedback.textContent = planOnly.checked ? '调整计划已保存。' : (check.action === 'add' ? '加仓已记录。' : '减仓已记录。');
+      const label = planOnly.checked ? '调整计划已保存' : previous ? '修改已保存' : check.action === 'add' ? '加仓已保存' : '减仓已保存';
+      setFeedback(`${parent.asset} · ${label}。`, 'success');
+      notifySaved(`${parent.asset} · ${label}`);
       return;
     }
-    const required = [[asset, '标的']];
-    const confirmingPlan = event.submitter === savePlan;
     const selectedFields = Object.entries(planFields(action.value));
-    if (confirmingPlan && timing.value === 'before') {
-      for (const [name, [label, , optional]] of selectedFields) {
-        if (!optional) required.push([form.elements[name], label]);
-      }
-    }
-    const missing = required.find(([field]) => !field.value.trim());
-    if (missing) {
-      const [field, label] = missing;
-      feedback.textContent = `请填写「${label}」。`;
-      field.focus();
+    const plan = Object.fromEntries(selectedFields.map(([name]) => [name, form.elements[name].value.trim()]));
+    const requiredPlanFields = selectedFields.filter(([, [, , optional]]) => !optional);
+    const confirmingPlan = timing.value === 'before' && requiredPlanFields.length > 0 &&
+      requiredPlanFields.every(([name]) => Boolean(plan[name]));
+    if (!asset.value.trim()) {
+      setFeedback('请填写「标的」。', 'error');
+      asset.focus();
       return;
     }
 
     if (previous?.psychology.processReview?.archivedAt) {
-      feedback.textContent = '这条复盘已归档，可以从「决策对账」的更多操作更正。';
+      setFeedback('这条复盘已归档，可以从「决策对账」的更多操作更正。', 'error');
       return;
     }
     const names = symbols();
     if (!names.length || names.some(name => name.length > 80)) {
-      feedback.textContent = '请检查标的，每个名称需为 1 至 80 个字符。';
+      setFeedback('请检查标的，每个名称需为 1 至 80 个字符。', 'error');
       asset.focus();
       return;
     }
@@ -470,10 +473,10 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
       leverage: leverage.disabled || leverage.value === '' ? undefined : leverage.valueAsNumber,
       after, closed: alreadyClosed.checked, at, date: after ? eventDate : today(),
       occurred: occurred.value, executedAt: eventTime.toISOString(), confirmingPlan,
-      plan: Object.fromEntries(selectedFields.map(([name]) => [name, form.elements[name].value.trim()])),
+      plan,
     }, id);
     if (error) {
-      feedback.textContent = error;
+      setFeedback(error, 'error');
       return;
     }
     const check = trade.psychology.decisionCheck;
@@ -492,12 +495,15 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
         queued = batch;
         updateBatch();
         cache();
+        notifyInfo('已加入待保存列表（共 ' + batch.length + ' 笔），点击「全部保存」后正式保存');
         asset.focus();
         return;
       }
       if (!(await saveRecord(batch))) return;
       loadRecord(null, 'entry');
-      feedback.textContent = '已保存 ' + batch.length + ' 笔 · ' + batch.map(t => t.asset).join('、');
+      const summary = '已保存 ' + batch.length + ' 笔 · ' + batch.map(t => t.asset).join('、');
+      setFeedback(summary, 'success');
+      notifySaved(summary);
       return;
     }
     if (!(await saveRecord(trade, previous))) return;
@@ -509,11 +515,14 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
     for (const input of actionInputs) input.disabled = input.value !== check.action;
     newRecord.hidden = reopenButton.hidden = Boolean(dialog);
     saveDecision.textContent = '更新这笔记录';
-    feedback.textContent = `${symbol} · ${confirmingPlan ? '计划已保存' : after ? '开仓记录已保存' : '自检已保存'}，可以在「决策复盘」回看。`;
+    const savedLabel = confirmingPlan ? '计划已保存' : previous ? '修改已保存' : after ? '开仓记录已保存' : '自检已保存';
+    setFeedback(`${symbol} · ${savedLabel}，可以在「决策复盘」回看。`, 'success');
+    notifySaved(`${symbol} · ${savedLabel}`);
   });
 
   async function saveRecord(trade, previous) {
     draftConfirm.textContent = '';
+    setFeedback('正在保存…', 'pending');
     form.dataset.saving = 'true';
     form.inert = true;
     try {
@@ -524,7 +533,7 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
         discard.hidden = true;
         dialog?.close();
       }
-      if (!saved) feedback.textContent = '保存失败，请重试。';
+      if (!saved) setFeedback('保存失败，请重试。', 'error');
       return saved;
     } finally {
       form.inert = false;
@@ -572,7 +581,7 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
     restore();
     if (position) parentField.value = trade.id;
     else saveDecision.textContent = mode === 'edit' ? '保存修改' : '保存为新一笔';
-    dialog.querySelector('h2').textContent = trade.asset + ' · ' + (actions[mode] || '查看 / 补充计划');
+    dialog.querySelector('h2').textContent = trade.asset + ' · ' + (actions[mode] || '修改或补充');
     dialog.showModal();
     dialog.scrollTop = 0;
     (position ? changeSize : asset).focus({preventScroll: true});

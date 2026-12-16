@@ -12,7 +12,7 @@ import { parentTradeId, canAttachPositionReview, changesPosition } from './posit
 import { mountQuickRecord } from './quickRecord';
 import { journalDrafts } from './journalDrafts.mjs';
 import { mountDecisionCheck } from './decisionCheck';
-import { confirmDeletion } from './journalDialogs';
+import { confirmDeletion, notifySaved, notifyWarning } from './journalDialogs';
 import { mountTradeList } from './tradeList';
 import { mountJournalViews } from './journalViews';
 import { mountDecisionEditors } from './decisionEditors';
@@ -47,6 +47,9 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
     const demo = process.env.NODE_ENV === "development" && preview ? require("./previewJournal.mjs") : null;
     const cloud = !preview && (requested === null ? cloudMode() : requested === "1");
     const destination = preview ? "示例预览" : !cloud ? "本机" : process.env.NODE_ENV === "development" ? "本地 D1" : "云端";
+    function notifyJournalSaved(message) {
+      notifySaved(message.includes(destination) ? message : `${message}（${destination}）`);
+    }
     function setStatus(message) {
       $("#cloud-status").textContent = message;
     }
@@ -121,6 +124,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
           await state.journal.save({templates: next});
           state.ruleTemplates = next;
         });
+        notifyJournalSaved("规则模板已保存 · " + template.name);
       },
     });
     async function saveQuickTrade(trade, previous, delta, refresh = render) {
@@ -147,7 +151,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
         return false;
       }
     }
-    const quickRecord = mountQuickRecord($("#quick-record"), {getTrades: () => state.trades, id, today, stamp, save: saveQuickTrade});
+    const quickRecord = mountQuickRecord($("#quick-record"), {getTrades: () => state.trades, id, today, stamp, save: saveQuickTrade, notifySaved: notifyJournalSaved});
     async function saveBatch(entries) {
       try {
         await runJournalWrite(async () => {
@@ -164,7 +168,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
     }
     const draftBox = $("#local-drafts");
     const draftList = $("#draft-list");
-    const draftLabels = {backfill: "补录决策", entry: "记录决策", edit: "补充计划", reentry: "重新开仓", add: "加仓", reduce: "减仓", adjustment: "止盈止损", review: "决策复盘"};
+    const draftLabels = {backfill: "补录决策", entry: "记录决策", edit: "修改或补充", reentry: "重新开仓", add: "加仓", reduce: "减仓", adjustment: "止盈止损", review: "决策复盘"};
     let draftTimer;
     const drafts = journalDrafts(() => state.journalUser?.id, () => {
       clearTimeout(draftTimer);
@@ -218,7 +222,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       else if (changesPosition(mode)) {
         const parent = parentTradeId(source) ? state.trades.find(t => t.id === parentTradeId(source)) : source;
         if (parent && canAttachPositionReview(parent) && !parent.psychology?.processReview?.archivedAt) cardEditor.open(parent, mode, source);
-        else quickRecord.notifySaved("这笔原交易已不可关联。");
+        else notifyWarning("这笔原交易已不可关联。");
       }
     });
     const favoriteKey = () => 'journal:mindset-favorites:' + state.journalUser.id;
@@ -233,19 +237,12 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
         } catch { preferences.failed = true; }
       },
     });
-    const options = {portfolio, preferences, getTrades: () => state.trades, tradeLabel, esc, id, today, stamp, save: saveQuickTrade, saveBatch, drafts};
+    const options = {portfolio, preferences, getTrades: () => state.trades, tradeLabel, esc, id, today, stamp, save: saveQuickTrade, saveBatch, drafts, notifySaved: notifyJournalSaved};
     const decisionCheck = mountDecisionCheck($("#decision-check"), {...options, reopen: trade => cardEditor.open(trade, "reentry")});
     const dialog = $("#decision-dialog");
-    const cardEditor = mountDecisionCheck($(".quick-entry", dialog), {...options, dialog, saveBatch: async entries => {
-      const saved = await saveBatch(entries);
-      if (saved) quickRecord.notifySaved("已补录 " + entries.length + " 笔决策");
-      return saved;
-    }, save: async (...args) => {
+    const cardEditor = mountDecisionCheck($(".quick-entry", dialog), {...options, dialog, save: async (...args) => {
       const saved = await saveQuickTrade(...args);
-      if (saved) {
-        decisionCheck.refreshRecord(args[0]);
-        quickRecord.notifySaved(args[0].asset + " · 已保存");
-      }
+      if (saved) decisionCheck.refreshRecord(args[0]);
       return saved;
     }});
     for (const buttonId of ["open-decision-backfill", "create-decision-backfill"]) {

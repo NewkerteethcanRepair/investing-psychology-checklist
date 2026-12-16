@@ -42,7 +42,11 @@ export function decisionFormMarkup() {
     <p class="holding-guidance">假设上一笔盈亏为零，我还会现在做同一个动作吗？</p>
     </details>
     </div>
-    <div class="quick-options">
+    <details class="decision-plan" hidden><summary></summary>
+      <fieldset class="decision-plan-fields" aria-label="计划检查"><div class="holding-fields"></div></fieldset>
+      <button type="button" class="quiet" data-use-judgment hidden>把上面的判断填入支持理由一</button>
+    </details>
+    <div class="quick-options decision-actions">
       <button type="submit" class="primary" name="saveDecision">保存当下</button>
       <button type="button" class="secondary" data-save-draft>保存草稿</button>
       <button type="submit" class="secondary" name="queueEntry" hidden>＋ 再加一笔</button>
@@ -50,10 +54,5 @@ export function decisionFormMarkup() {
       <button type="button" class="quiet" data-decision-new hidden>新记一条</button>
     </div>
     <small data-draft-confirm role="status"></small>
-    <details class="decision-plan" hidden><summary></summary>
-      <fieldset class="decision-plan-fields" aria-label="计划检查"><div class="holding-fields"></div></fieldset>
-      <button type="button" class="quiet" data-use-judgment hidden>把上面的判断填入支持理由一</button>
-      <button type="submit" class="secondary" name="savePlan"></button>
-    </details>
     <p role="status" data-saved></p></form>`;
 }

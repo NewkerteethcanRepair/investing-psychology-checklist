@@ -1,6 +1,6 @@
 import { $ } from './journalFormat';
 import { journalBackup, prepareJournalRestore, journalSchema } from './journalBackup.mjs';
-import { confirmSave, confirmClearJournal } from './journalDialogs';
+import { confirmSave, confirmClearJournal, notifySaved } from './journalDialogs';
 import { journalDates } from './journalDates';
 import { parsePositionTable, mergePositionCsv } from './okxPositions.mjs';
 import { readOkxTable } from './okxCsv.mjs';
@@ -30,6 +30,7 @@ export function mountJournalTransfer({
         link.download = "journal-" + (preview ? "demo" : cloud ? "cloud" : "guest") + "-" + data.exportedAt.replace(/[:.]/g, "-") + ".json";
         link.click();
         setTimeout(() => URL.revokeObjectURL(url), 30000);
+        notifySaved("备份文件已开始下载");
       });
     } catch (error) { alert(error.message); }
   });
@@ -77,6 +78,7 @@ export function mountJournalTransfer({
       return {added: newCount, count: changed.length};
     });
     message.textContent = `${destination}已保存仓位历史 ${positions.length} 行，新增 ${added} 条，更新 ${count - added} 条。`;
+    notifySaved(message.textContent);
     $("#execution-details").open = true;
     showExecutions("position");
   }
@@ -115,6 +117,7 @@ export function mountJournalTransfer({
         if (!state.repairNeeded || !await confirmSave(null, "按原始委托重建执行记录并合并重复记录？保留原始委托、备注和关联操作。")) return;
         await writeOrderHistory(state.orderHistory);
         $("#order-import-status").textContent = "重复执行记录已修正。";
+        notifySaved("重复执行记录已修正");
       });
     } catch (error) { reportError(error); }
   });
@@ -143,6 +146,7 @@ export function mountJournalTransfer({
           if (added || updated || state.repairNeeded || !state.trades.some(t => t.psychology?.orderExecution)) await writeOrderHistory(data);
           const kind = batch.isFill ? "成交" : "委托";
           status.textContent = `已读取${kind} ${batch.records.length} 行，${destination}新增 ${added} 条，更新 ${updated} 条。`;
+          notifySaved(status.textContent);
           setTab("orders-view");
         });
         return;
@@ -178,6 +182,7 @@ export function mountJournalTransfer({
         if (fromOrders || data?.schema === ORDER_HISTORY_KEY) {
           await writeOrderHistory(mergeOrderHistory(state.orderHistory, data));
           status.textContent = `${destination}已合并委托成交 JSON，现有 ${state.orderHistory.orders.length} 条委托。`;
+          notifySaved(status.textContent);
           return;
         }
         const incoming = Array.isArray(data) ? data : data.trades;
@@ -233,6 +238,7 @@ export function mountJournalTransfer({
         await loadJournal();
         status.textContent = destination + "交易日志、复盘和操作流水已清空。";
         setStatus(status.textContent);
+        notifySaved(status.textContent);
       });
     } catch (error) {
       if (!state.writingJournal && state.journalReady) {

@@ -880,6 +880,7 @@ header {
 .decision-plan { margin: 12px 0; }
 .decision-plan > summary { cursor: pointer; font-weight: 600; }
 .decision-plan-fields { min-width: 0; padding: 0; border: 0; margin: 0; }
+.decision-actions { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
 .decision-notes { margin: 12px 0; overflow-wrap: anywhere; }
 .decision-notes dt { font-weight: 600; }
 .decision-notes dd { margin: 2px 0 10px; white-space: pre-wrap; }
@@ -1114,8 +1115,18 @@ header {
 .active-holdings { margin-bottom: 18px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .position-row .holding-check { grid-column: 1 / -1; margin: 6px 0; }
 #trade-form:not(.after-mode) .position-row .holding-check { display: none; }
-.journal-save-toast { position: fixed; z-index: 10000; left: 50%; bottom: max(24px, env(safe-area-inset-bottom)); transform: translateX(-50%); max-width: 90vw; width: max-content; padding: 12px 20px; border-radius: 10px; background: #19533c; color: white; box-shadow: 0 4px 18px #0003; font-weight: 600; pointer-events: none; overflow-wrap: anywhere; }
-.journal-save-toast:empty { display: none; }
+.el-message.journal-feedback-message { max-width: min(560px, calc(100vw - 24px)); padding: 13px 20px; border-radius: 12px; box-shadow: 0 10px 28px rgb(20 45 36 / 18%); font-weight: 600; }
+.el-message.journal-feedback-message .el-message__content { font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
+.el-message.journal-feedback-message.el-message--success { background: #14533c; border-color: #14533c; }
+.el-message.journal-feedback-message.el-message--success .el-message__content,
+.el-message.journal-feedback-message.el-message--success .el-message__icon,
+.el-message.journal-feedback-message.el-message--success .el-message__closeBtn { color: #fff; }
+[data-saved]:empty { display: none; }
+[data-saved] { margin: 12px 0 0; padding: 10px 14px; border-radius: 10px; font-size: 14px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+[data-saved][data-state="success"] { background: var(--mint); color: var(--green-dark); border: 1px solid #a8d5c2; }
+[data-saved][data-state="success"]::before { content: "✓ "; }
+[data-saved][data-state="pending"] { background: #f4f7f6; color: var(--muted); border: 1px solid var(--line); }
+[data-saved][data-state="error"] { background: #fdf2f0; color: var(--red); border: 1px solid #f3c4bc; }
 
 .trade-shortcuts, .draft-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .trade-shortcuts { margin: 12px 0; }

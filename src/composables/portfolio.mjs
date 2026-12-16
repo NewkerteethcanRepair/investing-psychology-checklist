@@ -20,8 +20,19 @@ export function holdingRows(trades) {
     const children = reviewsByParent.get(trade.id) || [];
     const estimates = new Set();
     const plan = currentExitPlan(trade, children, undefined, estimates);
-    rows.push({id: trade.id, name: [trade.asset, trade.direction, trade.date].filter(Boolean).join(' '),
-      ...currentExposure(trade, children), ...stopRisk(plan), estimated: estimates.has('riskAtStop')});
+    rows.push({
+      id: trade.id,
+      asset: trade.asset || '',
+      direction: trade.direction || '',
+      date: trade.date || '',
+      leverage: Number.isFinite(p.decisionCheck?.leverage) ? p.decisionCheck.leverage : null,
+      stop: String(plan.stop ?? '').trim(),
+      takeProfit: String(plan.takeProfit ?? '').trim(),
+      name: [trade.asset, trade.direction, trade.date].filter(Boolean).join(' '),
+      ...currentExposure(trade, children),
+      ...stopRisk(plan),
+      estimated: estimates.has('riskAtStop'),
+    });
   }
   return rows;
 }
