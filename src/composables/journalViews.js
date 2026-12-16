@@ -62,17 +62,31 @@ export function mountJournalViews({
       ? '<p class="notice">起始日期不能晚于结束日期。请调整筛选。</p>'
       : reviewReconciliationMarkup(decisions, from, to, esc, state.archivedEditingId, t => positionReviewMarkup(t, relations), relations.reviewsByParent);
     $("#decision-process-summary").innerHTML = processSummaryMarkup(decisions, from, to);
+    const legacyOpportunity = $("#legacy-opportunity-section");
+    const hasDecisionCards = decisions.some(t => t.psychology?.decisionCard);
+    if (legacyOpportunity) legacyOpportunity.hidden = !hasDecisionCards;
     if (from && to && from > to) {
       $("#analysis-scope").textContent = "起始日期不能晚于结束日期。请调整筛选。";
-      ["analysis-metrics", "analysis-table", "discipline-table", "opportunity-table"].forEach(id => $("#" + id).replaceChildren());
+      $("#bias-scope").textContent = "";
+      ["analysis-metrics", "analysis-table", "bias-table", "discipline-table", "opportunity-table"].forEach(id => $("#" + id).replaceChildren());
       $("#opportunity-scope").textContent = "请调整日期范围。";
       return;
     }
-    decisionCards.renderAnalysis({ from, to, stage: $("#analysis-stage").value, currency: currencySelect.value });
+    if (hasDecisionCards) decisionCards.renderAnalysis({ from, to, stage: $("#analysis-stage").value, currency: currencySelect.value });
+    else {
+      $("#opportunity-scope").textContent = "";
+      $("#opportunity-table").replaceChildren();
+    }
     const stats = analyzeTrades(manualTrades, { from, to, stage: $("#analysis-stage").value, currency: currencySelect.value, dimension: $("#analysis-dimension").value });
     $("#analysis-scope").textContent = `按自检与详细交易记录统计。当前筛选含 ${stats.count} 笔交易，其中自检 ${stats.sample.filter(t => t.psychology?.decisionCheck).length} 笔，合计 ${stats.settled} 笔有最终结果。`;
     $("#analysis-metrics").innerHTML = `<div class="metric"><div class="metric-label">当前交易样本</div><div class="metric-value">${stats.count}</div><div class="metric-sub">不含未执行与已取消</div></div><div class="metric"><div class="metric-label">有最终结果</div><div class="metric-value">${stats.settled}</div><div class="metric-sub">盈利 ${stats.wins} / 亏损 ${stats.losses} / 持平 ${stats.flats}</div></div><div class="metric"><div class="metric-label">已结束胜率</div><div class="metric-value">${percent(stats.winRate)}</div><div class="metric-sub">盈利笔数 / 有结果的已结束笔数</div></div><div class="metric"><div class="metric-label">最终净盈亏</div><div class="metric-value compact-value">${currencyTotals(stats.currencies)}</div><div class="metric-sub">按整笔净额，分币种累计</div></div>`;
     $("#analysis-table").innerHTML = stats.count ? `<table class="analysis-table"><caption>按所选维度比较交易占比和最终结果</caption><thead><tr><th scope="col">分组</th><th scope="col">交易笔数</th><th scope="col">交易占比</th><th scope="col">有结果 / 待结果</th><th scope="col">盈 / 亏 / 平</th><th scope="col">胜率</th><th scope="col">净盈亏</th><th scope="col">平均每笔结果</th><th scope="col">平均 R / 有效笔数</th><th scope="col">占全部净亏损</th></tr></thead><tbody>${analysisRows(stats.groups, stats)}</tbody></table>` : '<div class="empty"><strong>还没有可比较的交易</strong>先记录一笔交易的心理状态；实际进场后计入样本，结束后补上盈亏。</div>';
+    $("#bias-scope").textContent = stats.biases.length
+      ? `当前筛选内有 ${stats.biasTradeCount} 笔交易标记了行为金融标签（单笔可多选，各行笔数与盈亏不可直接相加）。`
+      : "在复盘或补录中勾选行为金融标签后，这里会统计各类偏差的频次与盈亏影响。";
+    $("#bias-table").innerHTML = stats.biases.length
+      ? `<table class="analysis-table"><caption>行为金融偏差与交易结果对照</caption><thead><tr><th scope="col">行为金融标签</th><th scope="col">出现笔数</th><th scope="col">占样本比</th><th scope="col">有结果 / 待结果</th><th scope="col">盈 / 亏 / 平</th><th scope="col">胜率</th><th scope="col">净盈亏</th><th scope="col">平均每笔结果</th><th scope="col">平均 R / 有效笔数</th><th scope="col">占全部净亏损</th></tr></thead><tbody>${analysisRows(stats.biases, stats)}</tbody></table>`
+      : '<div class="empty"><strong>还没有标记行为金融标签</strong>可在「决策复盘」填写复盘或「补录决策」时勾选对应标签。</div>';
     $("#discipline-table").innerHTML = stats.count ? `<table class="analysis-table"><caption>实际执行与结果对照</caption><thead><tr><th scope="col">最终执行情况</th><th scope="col">交易笔数</th><th scope="col">有结果 / 待结果</th><th scope="col">赚钱 / 亏损 / 持平</th><th scope="col">胜率</th><th scope="col">净盈亏</th></tr></thead><tbody>${analysisRows(stats.discipline, stats, false)}</tbody></table>` : "";
   }
   function matchesDate(day, from, to) {
@@ -156,7 +170,7 @@ export function mountJournalViews({
   watch(() => [journalDates.executionFrom, journalDates.executionTo], renderExecutions);
   $("#analysis-reset").addEventListener("click", () => {
     Object.assign(journalDates, recentDateRange({ months: 1 }));
-    $("#analysis-stage").value = "before";
+    $("#analysis-stage").value = "all";
     $("#analysis-dimension").value = "basis";
     $("#analysis-currency").value = "all";
     renderAnalysis();

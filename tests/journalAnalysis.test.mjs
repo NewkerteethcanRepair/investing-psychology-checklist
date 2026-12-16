@@ -95,3 +95,18 @@ assert.equal(analyzeTrades(included,{stage:'before',currency:'USD'}).settled,6);
 assert.equal(analyzeTrades(included,{dimension:'emotion'}).groups.find(g=>g.key==='想抄底').settled,1);
 assert.equal(self[0].status,'planned');
 assert.equal(self[0].psychology.result,undefined);
+
+const biased = [
+  {...check('fomo','entry','deviated',-40,'after'), psychology:{stage:'after', decisionCheck:{action:'entry',entryMood:'fomo'}, processReview:{outcome:'deviated',actualPnl:-40,archivedAt:'2026-11-16',biasTags:['fomo','revenge']}}},
+  {...check('revenge','entry','followed',20,'after'), psychology:{stage:'after', decisionCheck:{action:'entry',entryMood:'revenge'}, processReview:{outcome:'followed',actualPnl:20,archivedAt:'2026-11-16',biasTags:['revenge']}}},
+  check('normal','entry','followed',10,'after'),
+];
+const biasStats = analyzeTrades(psychologySamples(biased), {dimension:'biases'});
+assert.equal(biasStats.biasTradeCount, 2);
+assert.equal(biasStats.biases.length, 2);
+assert.equal(biasStats.biases[0].key, 'revenge');
+assert.equal(biasStats.biases[0].count, 2);
+assert.equal(biasStats.biases[0].currencies.USD.net, -20);
+assert.equal(biasStats.biases[1].key, 'fomo');
+assert.equal(biasStats.biases[1].count, 1);
+assert.equal(biasStats.groups.find(g => g.key === '未标记行为金融标签').count, 1);

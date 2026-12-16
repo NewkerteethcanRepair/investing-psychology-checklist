@@ -110,6 +110,13 @@
       </button>
       <button
         class="tab"
+        data-tab="psych-view"
+        type="button"
+      >
+        心理分析
+      </button>
+      <button
+        class="tab"
         data-tab="orders-view"
         type="button"
       >
@@ -152,7 +159,8 @@
       <section class="quick-entry" />
     </dialog>
     <TradeHistory :portfolio="portfolio" />
-    <PsychologyAnalysis :audit="audit" />
+    <DecisionReconciliation :audit="audit" />
+    <PsychologyAnalysis />
     <DecisionBackfill ref="backfillEditor" />
     <DecisionArchive ref="archiveEditor" />
     <ExitAdjustments ref="adjustmentEditor" />
@@ -230,6 +238,7 @@ import CloudSyncPanel from "./components/CloudSyncPanel.vue";
 import ExecutionHistory from "./components/ExecutionHistory.vue";
 import TradeHistory from "./components/TradeHistory.vue";
 import useJournal from "./composables/useJournal.js";
+import DecisionReconciliation from "./components/DecisionReconciliation.vue";
 import PsychologyAnalysis from "./components/PsychologyAnalysis.vue";
 
 const headerLanguageKey = "trading-journal-header-language";
@@ -261,7 +270,7 @@ function preferredHeaderLanguage() {
 
 export default {
   name: "App",
-  components: { DecisionBackfill, DecisionArchive, ExitAdjustments, TradeEntryForm, CloudSyncPanel, ExecutionHistory, TradeHistory, PsychologyAnalysis },
+  components: { DecisionBackfill, DecisionArchive, ExitAdjustments, TradeEntryForm, CloudSyncPanel, ExecutionHistory, TradeHistory, DecisionReconciliation, PsychologyAnalysis },
   setup() {
     const accountPanel = ref(null);
     const backfillEditor = ref(null);

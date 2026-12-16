@@ -1,5 +1,6 @@
 import {readMindset, mindsetPairs, scores} from './mindset.mjs';
 import { hasExecuted, initialRiskAmount } from "./reconciliationReturns.mjs";
+import { reviewBiases, readBiasTags } from "./reviewBiases.mjs";
 
 export const entryMoods = {normal: "正常信号", fomo: "怕错过", bottom: "想抄底", revenge: "想回本", unsure: "拿不准", impulse: "临时起意"};
 
@@ -99,11 +100,19 @@ export function groupOf(trade, dimension) {
   return primaryBasis(trade);
 }
 
+function tradeBiases(trade) {
+  return readBiasTags(trade.psychology?.processReview?.biasTags ?? trade.psychology?.result?.biasTags);
+}
+
 function groupKeys(trade, dimension) {
   const m = trade.psychology?.mindset;
   if (dimension === 'motives') return m?.motives.length ? m.motives : [basisLabel(basisOf(trade))];
   if (dimension === 'emotion' && m?.emotions.length) return m.emotions;
   if (dimension === 'intentions') return m?.intentions.length ? m.intentions : ['未记录意图'];
+  if (dimension === 'biases') {
+    const tags = tradeBiases(trade);
+    return tags.length ? tags.map(key => reviewBiases[key]) : ['未标记行为金融标签'];
+  }
   if (dimension === 'pairs') {
     const pairs = m ? mindsetPairs(m) : [];
     return pairs.length ? pairs : ['不足两个标签'];
@@ -159,7 +168,24 @@ export function analyzeTrades(trades, filters = {}) {
   const discipline = Object.entries(DISCIPLINES).map(([key, label]) => ({
     key, label, ...summarize(sample.filter(t => disciplineOf(t) === key)),
   }));
-  return { ...total, groups, discipline, sample, executed: executed.length,
+  const biasBuckets = new Map();
+  let biasTradeCount = 0;
+  for (const trade of sample) {
+    const tags = tradeBiases(trade);
+    if (!tags.length) continue;
+    biasTradeCount++;
+    for (const key of tags) {
+      if (!biasBuckets.has(key)) biasBuckets.set(key, []);
+      biasBuckets.get(key).push(trade);
+    }
+  }
+  const biases = [...biasBuckets].map(([key, items]) => ({
+    key,
+    label: reviewBiases[key],
+    ...summarize(items),
+    share: sample.length ? items.length / sample.length : 0,
+  })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, "zh-CN"));
+  return { ...total, groups, discipline, biases, biasTradeCount, sample, executed: executed.length,
     missingBasis: sample.filter(t => primaryBasis(t) === "unknown").length,
     reviewed: sample.filter(t => disciplineOf(t) !== "unknown").length,
     missingResult: sample.filter(t => t.status === "closed" && !tradeResult(t).known).length,
