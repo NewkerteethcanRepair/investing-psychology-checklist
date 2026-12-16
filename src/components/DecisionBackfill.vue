@@ -171,9 +171,10 @@
       <details
         :key="detailsKey"
         class="review-biases"
-        :open="initialBiasTags.length > 0"
+        open
       >
-        <summary>行为金融标签（选填）</summary>
+        <summary>心理行为标签 <span class="review-bias-badge">建议勾选（可选）</span></summary>
+        <small class="review-bias-hint">按客观执行行为勾选，用于「心理分析」统计；正常按计划交易可留空。</small>
         <div
           class="review-bias-options"
           role="group"

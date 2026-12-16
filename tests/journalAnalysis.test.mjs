@@ -109,4 +109,4 @@ assert.equal(biasStats.biases[0].count, 2);
 assert.equal(biasStats.biases[0].currencies.USD.net, -20);
 assert.equal(biasStats.biases[1].key, 'fomo');
 assert.equal(biasStats.biases[1].count, 1);
-assert.equal(biasStats.groups.find(g => g.key === '未标记行为金融标签').count, 1);
+assert.equal(biasStats.groups.find(g => g.key === '未标记心理行为标签').count, 1);

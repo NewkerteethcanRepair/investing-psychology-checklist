@@ -7,7 +7,7 @@
       <div class="section-head">
         <div>
           <h2>心理分析</h2>
-          <p>查看不同动机、情绪、行为金融标签与规则执行对应的胜率、净盈亏和平均 R。</p>
+          <p>查看不同动机、情绪、心理行为标签与规则执行对应的胜率、净盈亏和平均 R。</p>
         </div>
       </div>
       <div class="analysis-filters">
@@ -52,7 +52,7 @@
           <option value="basis">主要动机 / 旧版自检</option>
           <option value="motives">全部动机（多选）</option>
           <option value="emotion">情绪 / 旧版自检（多选）</option>
-          <option value="biases">行为金融标签（多选）</option>
+          <option value="biases">心理行为标签（多选）</option>
           <option value="intentions">交易意图（多选）</option>
           <option value="pairs">两两标签组合</option>
           <option value="urge-confidence">行动冲动 × 判断信心</option>
@@ -73,7 +73,7 @@
       />
 
       <h3 class="analysis-heading">
-        行为金融标签统计
+        心理行为标签统计
       </h3>
       <p
         id="bias-scope"

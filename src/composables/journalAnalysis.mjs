@@ -111,7 +111,7 @@ function groupKeys(trade, dimension) {
   if (dimension === 'intentions') return m?.intentions.length ? m.intentions : ['未记录意图'];
   if (dimension === 'biases') {
     const tags = tradeBiases(trade);
-    return tags.length ? tags.map(key => reviewBiases[key]) : ['未标记行为金融标签'];
+    return tags.length ? tags.map(key => reviewBiases[key]) : ['未标记心理行为标签'];
   }
   if (dimension === 'pairs') {
     const pairs = m ? mindsetPairs(m) : [];

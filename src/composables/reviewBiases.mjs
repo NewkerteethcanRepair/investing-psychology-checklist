@@ -46,7 +46,8 @@ export function biasFieldsMarkup(values) {
     const selected = chosen.includes(key);
     return `<button type="button" class="bias-option" data-bias-option aria-pressed="${selected}">${reviewBiases[key]}</button><input type="hidden" name="biasTags" value="${key}" ${selected ? '' : 'disabled'}>`;
   }).join('');
-  return `<details class="field full review-biases"${chosen.length ? ' open' : ''}><summary>行为金融标签（选填）</summary>
+  return `<details class="field full review-biases" open><summary>心理行为标签 <span class="review-bias-badge">建议勾选（可选）</span></summary>
+    <small class="review-bias-hint">按客观执行行为勾选，用于「心理分析」统计；正常按计划交易可留空。</small>
     <div class="review-bias-options" role="group" aria-label="常用标签">${options(commonBiasKeys)}</div>
     <details class="review-bias-more"${extra.some(key => chosen.includes(key)) ? ' open' : ''}><summary>补充标签</summary>
       <div class="review-bias-options" role="group" aria-label="补充标签">${options(extra)}</div>
