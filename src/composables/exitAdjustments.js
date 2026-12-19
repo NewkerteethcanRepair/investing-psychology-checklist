@@ -1,3 +1,5 @@
+import { readSignedStopPnl } from './reconciliationReturns.mjs';
+
 export const adjustmentTargets = { stop: '止损', takeProfit: '止盈' };
 export const adjustmentReasons = {
   planned: '按原定规则移动',
@@ -37,7 +39,20 @@ export function exitAdjustmentHistory(record, esc) {
     const changes = targetsForAdjustment(item).map(target => {
       const {from, to, amount} = item.changes?.[target] || {};
       const levels = from || to ? ` ${from || '—'} → ${to || '—'}` : '';
-      return `${adjustmentTargets[target] || ''}${levels}${amount ? '（预计' + (target === 'stop' ? '亏损' : '盈利') + ' ' + amount + '）' : ''}`;
+      let amountNote = '';
+      if (amount) {
+        if (target === 'stop') {
+          const signed = readSignedStopPnl(amount);
+          amountNote = signed > 0
+            ? `（保底锁盈 ${amount}）`
+            : signed === 0
+              ? `（已保本 ${amount}）`
+              : `（预计亏损 ${amount}）`;
+        } else {
+          amountNote = `（预计盈利 ${amount}）`;
+        }
+      }
+      return `${adjustmentTargets[target] || ''}${levels}${amountNote}`;
     }).join('、');
     return `<li><strong>${esc(changes)}</strong> · ${esc(adjustmentReasons[item.reason])}${item.note ? `<div>${esc(item.note)}</div>` : ''}</li>`;
   }).join('');

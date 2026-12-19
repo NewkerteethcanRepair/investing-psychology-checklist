@@ -105,7 +105,54 @@
                     placeholder="价格或条件"
                   />
                 </el-form-item>
-                <el-form-item :label="target === 'stop' ? '整仓 SL 预计亏损（选填）' : '整仓 TP 预计盈利（选填）'">
+                <el-form-item
+                  v-if="target === 'stop'"
+                  class="adjustment-stop-outcome"
+                  label="触及新止损位时（移动止损支持保本或锁盈）"
+                >
+                  <div class="stop-outcome-controls">
+                    <el-radio-group
+                      v-model="item.changes.stop.mode"
+                      size="small"
+                      @change="onStopModeChange(item.changes.stop)"
+                    >
+                      <el-radio-button value="loss">
+                        预计亏损
+                      </el-radio-button>
+                      <el-radio-button value="breakeven">
+                        已保本 (0)
+                      </el-radio-button>
+                      <el-radio-button value="locked">
+                        移动锁盈 (+)
+                      </el-radio-button>
+                    </el-radio-group>
+                    <el-input
+                      v-model="item.changes.stop.amount"
+                      :disabled="item.changes.stop.mode === 'breakeven'"
+                      maxlength="80"
+                      :placeholder="item.changes.stop.mode === 'locked' ? '如 20 USDT（锁定的保底盈利）' : '如 50 USDT；留空会按新点位自动估算'"
+                    />
+                  </div>
+                  <div
+                    v-if="stopEstimate(item.changes.stop.to) !== null"
+                    class="stop-estimate-hint"
+                    :class="stopEstimate(item.changes.stop.to) >= 0 ? 'stop-estimate-hint--gain' : ''"
+                  >
+                    <span>{{ stopEstimateLabel(stopEstimate(item.changes.stop.to)) }}</span>
+                    <el-button
+                      link
+                      type="primary"
+                      size="small"
+                      @click="applyStopEstimate(item.changes.stop)"
+                    >
+                      填入估算
+                    </el-button>
+                  </div>
+                </el-form-item>
+                <el-form-item
+                  v-else
+                  label="整仓 TP 预计盈利（选填）"
+                >
                   <el-input
                     v-model="item.changes[target].amount"
                     maxlength="80"
@@ -164,12 +211,15 @@
 import { ref, watch } from 'vue';
 import { adjustmentReasons, adjustmentTargets, targetsForAdjustment } from '../composables/exitAdjustments';
 import { confirmDeletion } from '../composables/journalDialogs';
+import { readSignedStopPnl } from '../composables/reconciliationReturns.mjs';
+import { computeStopPnl } from '../composables/entrySizing.mjs';
 
 const visible = ref(false);
 const status = ref('');
 const items = ref([]);
 const error = ref('');
 const saving = ref(false);
+const position = ref(null);
 let nextKey = 0;
 let save;
 let context;
@@ -179,6 +229,72 @@ watch([items, status], () => {
   draftMessage.value = context.write({status: status.value, items: items.value}) ? '草稿已存到本机' : '未缓存';
 }, {deep: true, flush: 'sync'});
 
+function parseStopEditorState(change = {}) {
+  const raw = String(change.amount || '').trim();
+  if (['loss', 'breakeven', 'locked'].includes(change.mode)) {
+    return { mode: change.mode, amount: change.mode === 'breakeven' ? '0 USDT' : raw };
+  }
+  if (!raw) return { mode: 'loss', amount: '' };
+  const signed = readSignedStopPnl(raw);
+  if (signed === 0) return { mode: 'breakeven', amount: '0 USDT' };
+  if (signed > 0) {
+    return {
+      mode: 'locked',
+      amount: raw.replace(/^(?:约|≈|~)?\s*(?:锁盈|锁定盈利|保底盈利|止盈|盈利)?\s*\+\s*/, ''),
+    };
+  }
+  return { mode: 'loss', amount: raw };
+}
+
+function formatStopAmountForSave(change = {}) {
+  const mode = change.mode || 'loss';
+  const raw = String(change.amount || '').trim();
+  if (mode === 'breakeven') return '0 USDT';
+  if (!raw) return '';
+  if (mode === 'locked') {
+    const cleaned = raw.replace(/^[+-]\s*/, '');
+    return cleaned ? `+${cleaned}` : '';
+  }
+  return raw;
+}
+
+function onStopModeChange(stopChange) {
+  if (stopChange.mode === 'breakeven') {
+    stopChange.amount = '0 USDT';
+  } else if (readSignedStopPnl(stopChange.amount) === 0) {
+    stopChange.amount = '';
+  }
+}
+
+function stopEstimate(stopTo) {
+  if (!position.value || !String(stopTo || '').trim()) return null;
+  return computeStopPnl({ ...position.value, stop: stopTo });
+}
+
+function stopEstimateLabel(value) {
+  if (!Number.isFinite(value)) return '';
+  const abs = Math.abs(value).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (value > 0) return `按当前仓位估算：移动锁盈 +${abs} USDT（留空将自动按此估算）`;
+  if (value === 0) return '按当前仓位估算：已保本 0.00 USDT';
+  return `按当前仓位估算：预计亏损 ${abs} USDT（留空将自动按此估算）`;
+}
+
+function applyStopEstimate(stopChange) {
+  const value = stopEstimate(stopChange.to);
+  if (!Number.isFinite(value)) return;
+  const formatted = Number(Math.abs(value).toFixed(2)) + ' USDT';
+  if (value > 0) {
+    stopChange.mode = 'locked';
+    stopChange.amount = formatted;
+  } else if (value === 0) {
+    stopChange.mode = 'breakeven';
+    stopChange.amount = '0 USDT';
+  } else {
+    stopChange.mode = 'loss';
+    stopChange.amount = formatted;
+  }
+}
+
 function draftItem(item = {}) {
   return {
     key: ++nextKey,
@@ -186,10 +302,14 @@ function draftItem(item = {}) {
     targets: [...targetsForAdjustment(item)],
     reason: item.reason || '',
     note: item.note || '',
-    changes: Object.fromEntries(Object.keys(adjustmentTargets).map(target => [
-      target,
-      {from: item.changes?.[target]?.from || '', to: item.changes?.[target]?.to || '', amount: item.changes?.[target]?.amount || ''},
-    ])),
+    changes: Object.fromEntries(Object.keys(adjustmentTargets).map(target => {
+      const source = item.changes?.[target] || {};
+      if (target === 'stop') {
+        const stopState = parseStopEditorState(source);
+        return [target, { from: source.from || '', to: source.to || '', ...stopState }];
+      }
+      return [target, { from: source.from || '', to: source.to || '', amount: source.amount || '' }];
+    })),
   };
 }
 
@@ -201,6 +321,7 @@ async function discardDraft() {
 
 function open(original, onSave, options) {
   context = options;
+  position.value = options?.position || null;
   const record = options.draft || original;
   draftMessage.value = options.draft ? '已恢复本机草稿' : '';
   status.value = record?.status || '';
@@ -256,7 +377,12 @@ async function submit() {
       reason,
       note: note.trim(),
       changes: Object.fromEntries(targets.map(target => [
-        target, {from: changes[target].from.trim(), to: changes[target].to.trim(), amount: changes[target].amount.trim()},
+        target,
+        {
+          from: changes[target].from.trim(),
+          to: changes[target].to.trim(),
+          amount: target === 'stop' ? formatStopAmountForSave(changes[target]) : changes[target].amount.trim(),
+        },
       ])),
     })) : [];
     error.value = await save({status: status.value, items: entries});
@@ -281,6 +407,11 @@ defineExpose({ open });
 .adjustment-row-fields :deep(.el-form-item) { margin-bottom: 0; }
 .adjustment-row-fields :deep(.el-form-item__label) { margin-bottom: 4px; }
 .adjustment-levels { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.adjustment-stop-outcome { grid-column: 1 / -1; }
+.stop-outcome-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; }
+.stop-outcome-controls :deep(.el-input) { flex: 1 1 180px; }
+.stop-estimate-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; font-size: 12px; color: var(--muted); line-height: 1.4; }
+.stop-estimate-hint--gain { color: var(--green-dark, #14533c); }
 .adjustment-note { grid-column: 1 / -1; }
 .adjustment-footer { display: flex; justify-content: flex-end; margin-top: 16px; }
 .adjustment-error { color: var(--red); margin-bottom: 0; }

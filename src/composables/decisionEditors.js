@@ -1,4 +1,5 @@
 import {positionMatches, applyMatch} from './positionMatches.mjs';
+import { currentExposure } from './addPosition.mjs';
 import { changesPosition, positionRecordDetails, currentExitPlan } from './positionReviews.mjs';
 import { readPositionExit, newBackfillActions, legacyExitActions, outcomes, exitPlanFields } from './decisionFields.mjs';
 import { stamp, today, $, id } from './journalFormat';
@@ -160,6 +161,9 @@ export function mountDecisionEditors({
     if (trade.psychology.processReview?.archivedAt && trade.id !== state.archivedEditingId) return;
     const account = state.journalUser?.id;
     const key = "adjustment:" + trade.id;
+    const exposure = currentExposure(trade, state.trades);
+    const rawEntry = Number(trade.psychology?.decisionCheck?.entryPrice);
+    const entryPrice = Number.isFinite(rawEntry) && rawEntry > 0 ? rawEntry : null;
     adjustmentEditor.value.open(trade.psychology.exitAdjustments, async adjustments => {
       if (state.journalUser?.id !== account) return "账户已切换，请重新打开这条决策。";
       const current = state.trades.find(t => t.id === trade.id);
@@ -173,6 +177,7 @@ export function mountDecisionEditors({
       return "";
     }, {
       draft: drafts.read(key),
+      position: { direction: trade.direction || "", entryPrice, notional: exposure.notional },
       getPlan: items => currentExitPlan(trade, state.trades, items),
       write: value => account === state.journalUser?.id && drafts.write(key, value),
     });

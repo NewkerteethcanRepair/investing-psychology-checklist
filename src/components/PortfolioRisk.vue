@@ -58,14 +58,17 @@
       >
         <div class="section-subhead">
           <span>持仓明细</span>
-          <small>填了止损价或预计亏损均自动计入风险；未填止损将按裸露保证金提醒</small>
+          <small>支持移动止损保本 / 锁盈（+金额或高于成本止损价）；未填止损将按裸露保证金提醒</small>
         </div>
         <div class="holding-list">
           <article
             v-for="row in portfolio.rows"
             :key="row.id"
             class="holding-card"
-            :class="{ 'holding-card--warn': Boolean(row.warning) }"
+            :class="{
+              'holding-card--warn': Boolean(row.warning),
+              'holding-card--locked': row.stopStatus === 'locked' || row.stopStatus === 'breakeven',
+            }"
           >
             <div class="holding-card-head">
               <div class="holding-identity">
@@ -90,6 +93,22 @@
                   v-if="row.date"
                   class="holding-date"
                 >{{ row.date }}</span>
+                <el-tag
+                  v-if="row.stopStatus === 'locked'"
+                  type="success"
+                  size="small"
+                  effect="light"
+                >
+                  移动锁盈
+                </el-tag>
+                <el-tag
+                  v-else-if="row.stopStatus === 'breakeven'"
+                  type="success"
+                  size="small"
+                  effect="plain"
+                >
+                  已保本
+                </el-tag>
                 <el-tag
                   v-if="row.warning"
                   type="warning"
@@ -119,12 +138,20 @@
               </div>
               <div class="holding-metric">
                 <small>{{ row.entryPrice ? '入场 / 止损 SL' : '止损位 SL' }}</small>
-                <b>{{ row.entryPrice ? `${row.entryPrice} / ${row.stop || '未填'}` : (row.stop || (Number.isFinite(row.risk) ? '按金额控损' : '未填')) }}</b>
+                <b>{{ row.entryPrice ? `${row.entryPrice} / ${row.stop || '未填'}` : (row.stop || stopFallbackLabel(row)) }}</b>
               </div>
               <div class="holding-metric">
-                <small>SL 预计亏损{{ row.estimated ? '（自动估算）' : '' }}</small>
+                <small>{{ stopMetricLabel(row) }}{{ row.estimated ? '（自动估算）' : '' }}</small>
                 <b
-                  v-if="Number.isFinite(row.risk)"
+                  v-if="row.stopStatus === 'locked'"
+                  class="metric-locked"
+                >+{{ showAmount(row.lockedProfit) }}</b>
+                <b
+                  v-else-if="row.stopStatus === 'breakeven'"
+                  class="metric-breakeven"
+                >0.00 USDT（保本）</b>
+                <b
+                  v-else-if="Number.isFinite(row.risk)"
                   class="metric-risk"
                 >{{ showAmount(row.risk) }}</b>
                 <b
@@ -191,15 +218,31 @@
         </div>
 
         <div
-          v-if="after.pct !== null"
+          v-if="after.equity !== null && after.stopCount > 0"
           class="risk-meter"
         >
           <div class="risk-meter-head">
-            <span>
-              总止损风险占比：<strong>{{ after.pct.toFixed(2) }}%</strong>
-              <template v-if="after.limit"> / 上限 {{ after.limit }}%</template>
-            </span>
-            <small v-if="after.assumedZeroFloating">按当前浮盈亏 0 估算</small>
+            <div class="risk-meter-title">
+              <span>
+                {{ riskMode === 'equity' ? '含浮盈权益回撤占比' : '本金止损风险占比' }}：
+                <strong>{{ showPct(after.pct) }}</strong>
+                <template v-if="after.limit"> / 上限 {{ after.limit }}%</template>
+              </span>
+              <small v-if="meterHint">{{ meterHint }}</small>
+            </div>
+            <el-radio-group
+              :model-value="riskMode"
+              size="small"
+              aria-label="风控统计口径"
+              @update:model-value="setValue('riskMode', $event)"
+            >
+              <el-radio-button value="principal">
+                按本金风险
+              </el-radio-button>
+              <el-radio-button value="equity">
+                按含浮盈回撤
+              </el-radio-button>
+            </el-radio-group>
           </div>
           <el-progress
             :percentage="meterPercent"
@@ -224,12 +267,27 @@
             </small>
           </div>
 
-          <div class="risk-kpi risk-kpi--warn">
-            <small>已设止损预计亏损</small>
+          <div
+            class="risk-kpi"
+            :class="{
+              'risk-kpi--safe': after.stopNetPnl !== null && after.stopNetPnl >= 0,
+              'risk-kpi--warn': after.stopNetPnl !== null && after.stopNetPnl < 0,
+            }"
+          >
+            <small>{{ after.lockedProfit > 0 || after.stopNetPnl === 0 ? '触及 SL 预计净结果' : '已设止损预计亏损' }}</small>
             <b>
-              {{ showAmount(before.risk) }}
-              <template v-if="add"> → {{ showAmount(after.risk) }}</template>
+              {{ showSignedStop(before.stopNetPnl) }}
+              <template v-if="add"> → {{ showSignedStop(after.stopNetPnl) }}</template>
             </b>
+            <small v-if="after.lockedProfit > 0 && after.principalLoss > 0">
+              亏损敞口 {{ showAmount(after.principalLoss) }} · 已锁盈 +{{ showAmount(after.lockedProfit) }}
+            </small>
+            <small v-else-if="after.lockedProfit > 0">
+              已锁定保底盈利（无本金亏损）
+            </small>
+            <small v-else-if="after.stopNetPnl === 0">
+              已全部推至保本位
+            </small>
             <small v-if="after.unprotectedCount">
               另有 {{ after.unprotectedCount }} 笔未设止损{{ after.unprotectedMargin ? `（裸露 ${showAmount(after.unprotectedMargin)}）` : '' }}
             </small>
@@ -237,27 +295,54 @@
 
           <div
             class="risk-kpi"
-            :class="{ 'risk-kpi--danger': after.exceeded, 'risk-kpi--warn': !after.exceeded && after.pct !== null }"
+            :class="{
+              'risk-kpi--danger': after.exceeded,
+              'risk-kpi--safe': !after.exceeded && after.pct === 0,
+              'risk-kpi--warn': !after.exceeded && after.pct > 0,
+            }"
           >
-            <small>剩余风险 / 账户权益</small>
+            <small>{{ riskMode === 'equity' ? '权益回撤 / 账户权益' : '本金风险 / 账户权益' }}</small>
             <b>
               {{ showPct(before.pct) }}
               <template v-if="add"> → {{ showPct(after.pct) }}</template>
             </b>
             <small v-if="after.equity === null">填上账户总权益立即换算</small>
-            <small v-else-if="after.remaining !== null">剩余风险 {{ showAmount(after.remaining) }}</small>
+            <template v-else-if="riskMode === 'principal'">
+              <small v-if="after.principalRemaining !== null">
+                本金风险 {{ showAmount(after.principalRemaining) }}
+              </small>
+              <small v-if="after.profitGiveback > 0">
+                另有浮盈回吐 {{ showAmount(after.profitGiveback) }}（{{ showPct(after.equityDrawdownPct) }}）
+              </small>
+              <small v-else-if="after.needsFloatingForDrawdown">
+                填当前浮盈亏后可算浮盈回吐
+              </small>
+            </template>
+            <template v-else>
+              <small v-if="after.needsFloatingForDrawdown">请补填当前合计浮盈亏</small>
+              <small v-else-if="after.equityDrawdown !== null">
+                总回撤 {{ showAmount(after.equityDrawdown) }}
+                <template v-if="after.profitGiveback > 0">
+                  （本金 {{ showAmount(after.principalRemaining) }} + 浮盈回吐 {{ showAmount(after.profitGiveback) }}）
+                </template>
+              </small>
+            </template>
           </div>
 
           <div
             class="risk-kpi"
             :class="{ 'risk-kpi--safe': after.after !== null }"
           >
-            <small>全部止损后剩余权益</small>
+            <small>全部触及 SL 后保底权益</small>
             <b>
               {{ showAmount(before.after) }}
               <template v-if="add"> → {{ showAmount(after.after) }}</template>
             </b>
-            <small v-if="after.unprotectedMargin > 0">不含未设止损仓位的额外风险</small>
+            <small v-if="after.needsFloatingForDrawdown">补填当前合计浮盈亏后自动估算</small>
+            <small v-else-if="after.stopNetPnl > 0 && after.after !== null">
+              相对开仓本金保底盈利 +{{ showAmount(after.stopNetPnl) }}
+            </small>
+            <small v-else-if="after.unprotectedMargin > 0">不含未设止损仓位的额外风险</small>
           </div>
         </div>
       </div>
@@ -271,14 +356,14 @@
           type="error"
           :closable="false"
           show-icon
-          :title="'当前总止损风险 ' + after.pct.toFixed(2) + '%，已超过自设上限 ' + after.limit + '%'"
+          :title="(riskMode === 'equity' ? '当前含浮盈权益回撤 ' : '当前本金止损风险 ') + after.pct.toFixed(2) + '%，已超过自设上限 ' + after.limit + '%'"
         />
         <el-alert
           v-if="after.inconsistent"
           type="warning"
           :closable="false"
           show-icon
-          title="当前浮亏已超过计划止损总额，请核对止损和浮盈亏。"
+          title="当前浮盈亏低于已设止损位对应的保底结果，请核对止损和浮盈亏。"
         />
         <el-alert
           v-if="after.unprotectedCount"
@@ -301,7 +386,7 @@
 
 <script setup>
 import { computed } from 'vue';
-import { ElAlert, ElButton, ElInput, ElProgress, ElTag } from 'element-plus';
+import { ElAlert, ElButton, ElInput, ElProgress, ElRadioButton, ElRadioGroup, ElTag } from 'element-plus';
 import { summarizePortfolio } from '../composables/portfolio.mjs';
 
 const props = defineProps({
@@ -310,6 +395,7 @@ const props = defineProps({
   preview: { type: Object, default: null },
 });
 
+const riskMode = computed(() => (props.portfolio.riskMode === 'equity' ? 'equity' : 'principal'));
 const included = computed(() => !props.add || props.portfolio.rows.some(row => row.id === props.add.parent));
 const before = computed(() => summarizePortfolio(props.portfolio));
 const after = computed(() => (props.add ? summarizePortfolio(props.portfolio, props.add, props.preview) : before.value));
@@ -320,6 +406,19 @@ const updatedLabel = computed(() => {
   const date = new Date(raw);
   if (!Number.isFinite(date.getTime())) return '';
   return date.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+});
+
+const meterHint = computed(() => {
+  if (after.value.needsFloatingForDrawdown && riskMode.value === 'equity') {
+    return '已有锁盈仓位，补填「当前合计浮盈亏」后可算含浮盈回撤';
+  }
+  if (riskMode.value === 'principal' && after.value.profitGiveback > 0) {
+    return `另有浮盈回吐 ${showAmount(after.value.profitGiveback)}（占权益 ${showPct(after.value.equityDrawdownPct)}）`;
+  }
+  if (after.value.assumedZeroFloating && after.value.stopNetPnl <= 0) {
+    return '按当前浮盈亏 0 估算';
+  }
+  return '';
 });
 
 const meterPercent = computed(() => {
@@ -336,12 +435,32 @@ const meterStatus = computed(() => {
 });
 
 const unprotectedAlertTitle = computed(() => {
-  const names = props.portfolio.rows.filter(r => !Number.isFinite(r.risk)).map(r => r.asset || r.name).join('、');
+  const names = props.portfolio.rows.filter(r => !Number.isFinite(r.stopPnl)).map(r => r.asset || r.name).join('、');
   const marginNote = after.value.unprotectedMargin > 0
     ? `，已暴露保证金 ${showAmount(after.value.unprotectedMargin)}`
     : '';
   return `${names || '部分持仓'} 尚未明确止损风险${marginNote}；补填止损价或预计亏损金额后会自动计入总风险。`;
 });
+
+function stopFallbackLabel(row) {
+  if (row.stopStatus === 'locked') return '按金额锁盈';
+  if (row.stopStatus === 'breakeven') return '已移保本';
+  return Number.isFinite(row.stopPnl) ? '按金额控损' : '未填';
+}
+
+function stopMetricLabel(row) {
+  if (row.stopStatus === 'locked') return 'SL 保底盈利';
+  if (row.stopStatus === 'breakeven') return 'SL 预计结果';
+  return 'SL 预计亏损';
+}
+
+function showSignedStop(value) {
+  if (!Number.isFinite(value)) return '—';
+  const abs = Math.abs(value).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (value > 0) return `+${abs} USDT`;
+  if (value < 0) return `−${abs} USDT`;
+  return '0.00 USDT';
+}
 
 function setValue(key, value) {
   if (typeof props.portfolio.updateSetting === 'function') {
@@ -509,6 +628,10 @@ function locate(id) {
   background: #fffcf7;
   border-color: #eed6a8;
 }
+.holding-card--locked {
+  background: #f2faf6;
+  border-color: #b7dfcc;
+}
 .holding-card-head {
   display: flex;
   align-items: center;
@@ -557,6 +680,12 @@ function locate(id) {
 .metric-risk {
   color: #b43c1d;
 }
+.metric-locked {
+  color: var(--green-dark, #14533c);
+}
+.metric-breakeven {
+  color: #1f6f54;
+}
 .metric-unprotected {
   color: #b45309;
   font-size: 13.5px;
@@ -585,10 +714,16 @@ function locate(id) {
 .risk-meter-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px 12px;
   font-size: 13.5px;
+}
+.risk-meter-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
 }
 .risk-meter-head small {
   color: var(--muted, #57686b);

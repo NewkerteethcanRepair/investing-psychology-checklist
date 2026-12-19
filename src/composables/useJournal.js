@@ -28,6 +28,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
     floating: '',
     limit: '',
     singleRiskPct: '',
+    riskMode: 'principal',
     equityUpdatedAt: '',
     ready: false,
     updateSetting: null,
@@ -80,6 +81,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
             if (savedRisk.equity != null) portfolio.equity = String(savedRisk.equity);
             if (savedRisk.limit != null) portfolio.limit = String(savedRisk.limit);
             if (savedRisk.singleRiskPct != null) portfolio.singleRiskPct = String(savedRisk.singleRiskPct);
+            if (savedRisk.riskMode === 'equity' || savedRisk.riskMode === 'principal') portfolio.riskMode = savedRisk.riskMode;
             if (savedRisk.equityUpdatedAt) portfolio.equityUpdatedAt = String(savedRisk.equityUpdatedAt);
           }
         } catch { /* Ignore unreadable local risk settings */ }
@@ -260,12 +262,13 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
         decisionCheck.refreshSizing();
         cardEditor.refreshSizing();
       }
-      if (preview || !state.journalUser || !['equity', 'limit', 'singleRiskPct'].includes(key)) return;
+      if (preview || !state.journalUser || !['equity', 'limit', 'singleRiskPct', 'riskMode'].includes(key)) return;
       try {
         localStorage.setItem(riskSettingsKey(), JSON.stringify({
           equity: portfolio.equity,
           limit: portfolio.limit,
           singleRiskPct: portfolio.singleRiskPct,
+          riskMode: portfolio.riskMode,
           equityUpdatedAt: portfolio.equityUpdatedAt,
         }));
       } catch { /* Storage unavailable */ }

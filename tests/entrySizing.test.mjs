@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { computeEntryPreview, parsePercentChange, parsePrice } from '../src/composables/entrySizing.mjs';
+import { computeEntryPreview, computeStopPnl, parsePercentChange, parsePrice } from '../src/composables/entrySizing.mjs';
 import { holdingRows, summarizePortfolio } from '../src/composables/portfolio.mjs';
+import { readSignedStopPnl } from '../src/composables/reconciliationReturns.mjs';
 
 assert.equal(parsePrice('58000.5'), 58000.5);
 assert.equal(parsePrice('1h 收盘跌破'), null);
@@ -95,5 +96,103 @@ assert.equal(summary.unprotectedMargin, 200);
 assert.equal(summary.assumedZeroFloating, true);
 assert.ok(Math.abs(summary.pct - 1.5) < 1e-9);
 assert.ok(Math.abs(summary.after - 4925) < 1e-9);
+
+// 6. Signed stop PnL parsing & live trailing stop in profit.
+assert.equal(readSignedStopPnl('80 USDT'), -80);
+assert.equal(readSignedStopPnl('-80 USDT'), -80);
+assert.equal(readSignedStopPnl(45), -45);
+assert.equal(readSignedStopPnl('0 USDT'), 0);
+assert.equal(readSignedStopPnl('+20 USDT'), 20);
+assert.equal(readSignedStopPnl('锁盈 20 USDT'), 20);
+assert.equal(readSignedStopPnl('+$20'), 20);
+
+assert.ok(Math.abs(computeStopPnl({ direction: '做多', notional: 600, entryPrice: 100, stop: '105' }) - 30) < 1e-9);
+assert.equal(computeStopPnl({ direction: '做多', notional: 600, entryPrice: 100, stop: '100' }), 0);
+assert.ok(Math.abs(computeStopPnl({ direction: '做多', notional: 600, entryPrice: 100, stop: '95' }) + 30) < 1e-9);
+assert.ok(Math.abs(computeStopPnl({ direction: '做空', notional: 600, entryPrice: 100, stop: '95' }) - 30) < 1e-9);
+assert.ok(Math.abs(computeStopPnl({ direction: '做多', notional: 600, stop: '+5%' }) - 30) < 1e-9);
+
+// 7. Trailing stop locked profit (+20) with floating profit (+100): principal risk = 0, profit giveback = 80, after = 2439.
+const lockedRows = holdingRows([
+  {
+    id: 'sol-lock', asset: 'SOL', direction: '做多', status: 'open', date: '2026-12-18', createdAt: '2026-12-18T00:00:00Z',
+    psychology: {
+      decisionCheck: { action: 'entry', investment: 200, leverage: 3, entryPrice: 150, plan: { stop: '140', riskAtStop: '40 USDT' } },
+      exitAdjustments: {
+        status: 'changed',
+        items: [{ at: '2026-12-19T01:00:00Z', targets: ['stop'], reason: 'planned', changes: { stop: { from: '140', to: '155', amount: '+20 USDT' } } }],
+      },
+    },
+  },
+]);
+assert.equal(lockedRows[0].stopStatus, 'locked');
+assert.equal(lockedRows[0].stopPnl, 20);
+assert.equal(lockedRows[0].risk, 0);
+assert.equal(lockedRows[0].lockedProfit, 20);
+
+const principalView = summarizePortfolio({ rows: lockedRows, equity: '2519', floating: '100', limit: '5', riskMode: 'principal' });
+assert.equal(principalView.stopNetPnl, 20);
+assert.equal(principalView.lockedProfit, 20);
+assert.equal(principalView.principalRemaining, 0);
+assert.equal(principalView.pct, 0);
+assert.equal(principalView.profitGiveback, 80);
+assert.equal(principalView.equityDrawdown, 80);
+assert.equal(principalView.after, 2439);
+assert.equal(principalView.exceeded, false);
+
+const equityView = summarizePortfolio({ rows: lockedRows, equity: '2519', floating: '100', limit: '3', riskMode: 'equity' });
+assert.equal(equityView.remaining, 80);
+assert.ok(Math.abs(equityView.pct - (80 / 2519 * 100)) < 1e-9);
+assert.equal(equityView.after, 2439);
+assert.equal(equityView.exceeded, true);
+
+// Floating below locked stop (+10 < +20) flags inconsistency.
+const badFloating = summarizePortfolio({ rows: lockedRows, equity: '2429', floating: '10', limit: '5' });
+assert.equal(badFloating.inconsistent, true);
+assert.equal(badFloating.after, null);
+
+// Missing floating with locked profit still shows 0 principal risk and asks for floating for drawdown/after.
+const noFloatingLock = summarizePortfolio({ rows: lockedRows, equity: '2519', floating: '', limit: '5', riskMode: 'principal' });
+assert.equal(noFloatingLock.inconsistent, false);
+assert.equal(noFloatingLock.needsFloatingForDrawdown, true);
+assert.equal(noFloatingLock.principalRemaining, 0);
+assert.equal(noFloatingLock.pct, 0);
+assert.equal(noFloatingLock.after, null);
+
+// Auto-computed locked profit from moved stop price > entryPrice (no explicit amount).
+const autoLockRows = holdingRows([
+  {
+    id: 'nvda-lock', asset: 'NVDA', direction: '做多', status: 'open', date: '2026-12-18', createdAt: '2026-12-18T00:00:00Z',
+    psychology: {
+      decisionCheck: { action: 'entry', investment: 200, leverage: 3, entryPrice: 120, plan: { stop: '114' } },
+      exitAdjustments: {
+        status: 'changed',
+        items: [{ at: '2026-12-19T01:00:00Z', targets: ['stop'], reason: 'planned', changes: { stop: { from: '114', to: '126', amount: '' } } }],
+      },
+    },
+  },
+]);
+assert.equal(autoLockRows[0].stopStatus, 'locked');
+assert.ok(Math.abs(autoLockRows[0].stopPnl - 30) < 1e-9);
+assert.equal(autoLockRows[0].autoComputed, true);
+
+// Mixed portfolio: A locked +20, B loss -50, floating +100 -> conservative principal risk 50, drawdown 130, after 2389.
+const mixedRows = [
+  lockedRows[0],
+  ...holdingRows([
+    {
+      id: 'btc-loss', asset: 'BTC', direction: '做多', status: 'open', date: '2026-12-19', createdAt: '2026-12-19T00:00:00Z',
+      psychology: { decisionCheck: { action: 'entry', investment: 200, leverage: 2, plan: { stop: '90000', riskAtStop: '50 USDT' } } },
+    },
+  ]),
+];
+const mixed = summarizePortfolio({ rows: mixedRows, equity: '2519', floating: '100', limit: '5', riskMode: 'principal' });
+assert.equal(mixed.stopNetPnl, -30);
+assert.equal(mixed.lockedProfit, 20);
+assert.equal(mixed.principalLoss, 50);
+assert.equal(mixed.principalRemaining, 50);
+assert.equal(mixed.profitGiveback, 100);
+assert.equal(mixed.equityDrawdown, 130);
+assert.equal(mixed.after, 2389);
 
 console.log('Entry sizing and auto risk calculation passed.');

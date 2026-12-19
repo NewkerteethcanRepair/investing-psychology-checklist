@@ -1,4 +1,4 @@
-import {readExpectedDollars} from './reconciliationReturns.mjs';
+import {readExpectedDollars, readSignedStopPnl} from './reconciliationReturns.mjs';
 import {positionRecordDetails, parentTradeId} from './positionReviews.mjs';
 
 const number = value => Number.isFinite(value) && value > 0 ? value : null;
@@ -59,7 +59,8 @@ export function previewAdd({size, leverage, before, plan, edits}) {
     const dollars = readExpectedDollars(current);
     let estimate = '';
     if (target === original && ratio && dollars !== null && Number.isFinite(dollars * (1 + ratio))) {
-      estimate = String(Number((dollars * (1 + ratio)).toFixed(8))) + (/USDT$/i.test(current) ? ' USDT' : ' USD');
+      const prefix = amount === 'riskAtStop' && readSignedStopPnl(current) > 0 ? '+' : '';
+      estimate = prefix + String(Number((dollars * (1 + ratio)).toFixed(8))) + (/USDT$/i.test(current) ? ' USDT' : ' USD');
     }
     values[amount] = edits[amount] ?? (estimate || (target === original && !size ? current : ''));
     if (edits[amount]?.trim()) patch[amount] = edits[amount].trim();

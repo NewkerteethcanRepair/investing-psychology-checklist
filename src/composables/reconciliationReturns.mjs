@@ -1,4 +1,5 @@
 const amountPattern = /^\$?\s*([+-]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+))\s*(?:USD|USDT|美元|刀)?$/i;
+const signedStopPattern = /^(?:(锁盈|锁定盈利|保底盈利|止盈|盈利|亏损|预计亏损|止损)\s*)?([+-])?\s*\$?\s*([+-])?\s*((?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+))\s*(?:USD|USDT|美元|刀)?$/i;
 const directionSign = { win: 1, loss: -1, flat: 0 };
 
 export function readExpectedDollars(value) {
@@ -8,6 +9,28 @@ export function readExpectedDollars(value) {
   if (!match) return null;
   const magnitude = Math.abs(Number(match[1].replaceAll(',', '')));
   return Number.isFinite(magnitude) ? magnitude : null;
+}
+
+// Signed PnL if current SL triggers: negative = loss, 0 = breakeven, positive = locked profit (trailing stop).
+// Unsigned values (e.g. "80 USDT" or 45) stay negative for full backward compatibility.
+export function readSignedStopPnl(value) {
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return null;
+    return value === 0 ? 0 : -Math.abs(value);
+  }
+  const text = String(value ?? '').normalize('NFKC').trim().replace(/^(?:约|≈|~)\s*/, '').replaceAll('−', '-');
+  if (!text) return null;
+  const match = text.match(signedStopPattern);
+  if (!match) return null;
+  const [, word = '', signBefore, signAfter, rawNumber] = match;
+  if (signBefore && signAfter) return null;
+  const sign = signBefore || signAfter || '';
+  const magnitude = Number(rawNumber.replaceAll(',', ''));
+  if (!Number.isFinite(magnitude)) return null;
+  if (magnitude === 0) return 0;
+  const profitWord = /^(?:锁盈|锁定盈利|保底盈利|止盈|盈利)$/.test(word);
+  if (sign === '+' || (profitWord && sign !== '-')) return magnitude;
+  return -magnitude;
 }
 
 export function readExpectedPnl(review) {

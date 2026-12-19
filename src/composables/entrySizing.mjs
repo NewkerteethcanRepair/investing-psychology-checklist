@@ -16,6 +16,29 @@ export function parsePercentChange(raw) {
   return Number.isFinite(value) && value > 0 ? value / 100 : null;
 }
 
+// Signed PnL when a live/adjusted stop triggers: < 0 loss, 0 breakeven, > 0 locked profit.
+export function computeStopPnl({ direction = '', notional, entryPrice, stop = '' } = {}) {
+  const size = Number(notional);
+  if (!Number.isFinite(size) || size <= 0) return null;
+  const raw = String(stop ?? '').normalize('NFKC').trim().replaceAll('−', '-');
+  if (!raw) return null;
+  const pctMatch = raw.match(/^([+-])?(\d+(?:\.\d+)?)%$/);
+  if (pctMatch) {
+    const [, sign = '', rawPct] = pctMatch;
+    const pct = Number(rawPct) / 100;
+    if (!Number.isFinite(pct)) return null;
+    if (pct === 0) return 0;
+    return sign === '+' ? size * pct : -size * pct;
+  }
+  const entry = parsePrice(entryPrice);
+  const stopPrice = parsePrice(raw);
+  if (entry === null || stopPrice === null) return null;
+  if (stopPrice === entry) return 0;
+  if (direction === '做多') return size * (stopPrice - entry) / entry;
+  if (direction === '做空') return size * (entry - stopPrice) / entry;
+  return null;
+}
+
 function priceDistance(entryPrice, targetRaw, direction, isStop) {
   const pct = parsePercentChange(targetRaw);
   if (pct !== null) return { pct, warning: '' };

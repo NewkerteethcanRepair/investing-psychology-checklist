@@ -1,4 +1,4 @@
-import { readExpectedPnl, readExpectedDollars, lossBudget, initialRiskAmount, compareExitToPlan, summarizeExitComparisons } from './reconciliationReturns.mjs';
+import { readExpectedPnl, readExpectedDollars, readSignedStopPnl, lossBudget, initialRiskAmount, compareExitToPlan, summarizeExitComparisons } from './reconciliationReturns.mjs';
 import { signedFormat, pnlDirections, usdtFormat, exitPlanFields, exitSummary } from './decisionFields.mjs';
 import { currentExitPlan } from './positionReviews.mjs';
 
@@ -21,7 +21,7 @@ export function actualResultMarkup({actualPnl, actualReturnPct}) {
 const multipleFormat = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 2});
 const signedMultiple = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 2, signDisplay: 'exceptZero'});
 
-function estimateSide(label, amount, level, loss, esc, estimated) {
+function estimateSide(label, amount, level, loss, esc, estimated, levelLabel) {
   const raw = String(amount ?? '').trim();
   const magnitude = readExpectedDollars(raw);
   const prefix = loss ? '−' : '+';
@@ -29,10 +29,11 @@ function estimateSide(label, amount, level, loss, esc, estimated) {
     ? (magnitude ? prefix : '') + usdtFormat.format(magnitude) + (/USDT$/i.test(raw) ? ' USDT' : ' USD')
     : (/^\d+(?:\.\d+)?%$/.test(raw) && parseFloat(raw) ? prefix : '') + raw;
   const price = String(level ?? '').trim();
+  const pricePrefix = levelLabel || (loss ? '止损位' : '止盈位');
   return `<div class="estimate-side ${loss ? 'pnl-loss' : 'pnl-gain'}">
     <span>${label}</span><strong>${esc(value || (amount === null ? '待重新计算' : '—'))}</strong>
     ${estimated ? '<small>按仓位比例估算</small>' : ''}
-    ${price ? `<small>${loss ? '止损位' : '止盈位'} ${esc(price)}</small>` : ''}
+    ${price ? `<small>${pricePrefix} ${esc(price)}</small>` : ''}
   </div>`;
 }
 
@@ -56,7 +57,12 @@ function pnlComparison(trade, esc, records) {
   const label = skipped ? '未执行' : '最终净盈亏';
   const result = !skipped && final ? actualResultMarkup(review) : '—';
 
-  const risk = readExpectedDollars(slAmount);
+  const slSigned = corrected
+    ? (readExpectedDollars(slAmount) > 0 ? -readExpectedDollars(slAmount) : 0)
+    : readSignedStopPnl(slAmount);
+  const slLocked = !corrected && slSigned !== null && slSigned > 0;
+  const slBreakeven = !corrected && slSigned === 0;
+  const risk = slSigned !== null && slSigned < 0 ? Math.abs(slSigned) : null;
   const reward = readExpectedDollars(plan.profitAtTake);
   const initialRisk = review.archivedAt ? lossBudget(trade.psychology) : initialRiskAmount(check);
   const ratios = [];
@@ -67,8 +73,16 @@ function pnlComparison(trade, esc, records) {
   }
   const baseline = adjusted ? `<details class="decision-plan"><summary>调整后整仓预估 · 查看开仓计划</summary><p>${exitSummary(original, esc) || '开仓时未填写'}</p><small>复盘对比和 R 仍按初始预算计算。</small></details>` : '';
   const layoutClass = !planned ? ' result-only' : !showCurrent ? ' plan-only' : '';
+  const slLabel = corrected
+    ? 'SL 预计亏损 · 已更正'
+    : slLocked
+      ? 'SL 保底盈利'
+      : slBreakeven
+        ? 'SL 已保本'
+        : 'SL 预计亏损';
+  const slLevelLabel = slLocked ? '保护止损位' : slBreakeven ? '保本止损位' : '止损位';
   return `${baseline}<div class="estimate-comparison${layoutClass}">
-    ${planned ? estimateSide(corrected ? 'SL 预计亏损 · 已更正' : 'SL 预计亏损', slAmount, plan.stop, true, esc, !corrected && estimates.has('riskAtStop')) : ''}
+    ${planned ? estimateSide(slLabel, slAmount, plan.stop, !(slLocked || slBreakeven), esc, !corrected && estimates.has('riskAtStop'), slLevelLabel) : ''}
     ${showCurrent ? `<div class="estimate-current"><span>${label}</span><strong>${result}</strong></div>` : ''}
     ${planned ? estimateSide('TP 预计盈利', plan.profitAtTake, plan.takeProfit, false, esc, estimates.has('profitAtTake')) : ''}
   </div>${ratios.length ? `<div class="estimate-ratios">${ratios.map(text => `<span>${text}</span>`).join('')}</div>` : ''}`;

@@ -84,7 +84,7 @@ import { previewAdd } from '../composables/addPosition.mjs';
 
 const props = defineProps({portfolio: {type: Object, required: true}, editing: Boolean, state: {type: Object, required: true}});
 const emit = defineEmits(['update']);
-const labels = {stop: '最终止损位 SL', riskAtStop: 'SL 预计亏损', takeProfit: '最终止盈位 TP', profitAtTake: 'TP 预计盈利'};
+const labels = {stop: '最终止损位 SL', riskAtStop: 'SL 预计盈亏（锁盈填 +）', takeProfit: '最终止盈位 TP', profitAtTake: 'TP 预计盈利'};
 const result = computed(() => previewAdd(props.state));
 const format = value => value == null ? '—' : value.toLocaleString('zh-CN', {maximumFractionDigits: 6});
 function set(key, value) {
