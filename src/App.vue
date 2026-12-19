@@ -1,7 +1,10 @@
 <template>
   <main class="shell">
     <header class="journal-header">
-      <div class="journal-brand">
+      <div
+        class="journal-brand"
+        :lang="headerLanguage"
+      >
         <img
           :src="'./journal.svg'"
           alt=""
@@ -9,10 +12,43 @@
           height="30"
         >
         <div class="hero">
-          <h1>交易心理清单</h1>
-          <p>先记当下，平仓复盘，看清计划内盈亏与情绪成本。</p>
+          <div class="eyebrow">
+            {{ headerCopy.eyebrow }}
+          </div>
+          <h1>{{ headerCopy.title }}</h1>
+          <p>{{ headerCopy.intro }}</p>
         </div>
       </div>
+      <el-select
+        class="journal-language"
+        size="small"
+        :model-value="headerLanguage"
+        :lang="headerLanguage"
+        :aria-label="headerCopy.pickerLabel"
+        fit-input-width
+        @update:model-value="setHeaderLanguage"
+      >
+        <template #prefix>
+          <span
+            class="journal-language-globe"
+            aria-hidden="true"
+          />
+        </template>
+        <el-option
+          v-for="(copy, language) in headerMessages"
+          :key="language"
+          :label="copy.languageName"
+          :value="language"
+        >
+          <span class="journal-language-option">
+            <span :lang="language">{{ copy.languageName }}</span>
+            <span
+              v-if="language === headerLanguage"
+              aria-hidden="true"
+            >✓</span>
+          </span>
+        </el-option>
+      </el-select>
     </header>
 
     <details
@@ -207,7 +243,7 @@
 </template>
 
 <script>
-import { ref } from "vue";
+import { computed, ref, watchEffect } from "vue";
 import DecisionBackfill from "./components/DecisionBackfill.vue";
 import DecisionArchive from "./components/DecisionArchive.vue";
 import ExitAdjustments from "./components/ExitAdjustments.vue";
@@ -218,6 +254,33 @@ import TradeHistory from "./components/TradeHistory.vue";
 import useJournal from "./composables/useJournal.js";
 import DecisionReconciliation from "./components/DecisionReconciliation.vue";
 import PsychologyAnalysis from "./components/PsychologyAnalysis.vue";
+
+const headerLanguageKey = "trading-journal-header-language";
+const headerMessages = {
+  en: {
+    languageName: "English",
+    pickerLabel: "Title language",
+    eyebrow: "Investment psychology · Personal trading journal",
+    title: "Trading Psychology Journal",
+    intro: "Log the decision, review the close, and separate planned results from emotional cost.",
+  },
+  "zh-CN": {
+    languageName: "简体中文",
+    pickerLabel: "标题语言",
+    eyebrow: "投资心理学 · 个人交易日志",
+    title: "交易心理清单",
+    intro: "先记当下，平仓复盘，看清计划内盈亏与情绪成本。",
+  },
+};
+
+function preferredHeaderLanguage() {
+  try {
+    const saved = localStorage.getItem(headerLanguageKey);
+    return Object.hasOwn(headerMessages, saved) ? saved : "en";
+  } catch {
+    return "en";
+  }
+}
 
 export default {
   name: "App",
@@ -237,8 +300,37 @@ export default {
     const backfillEditor = ref(null);
     const archiveEditor = ref(null);
     const adjustmentEditor = ref(null);
+    const headerLanguage = ref(preferredHeaderLanguage());
+    const headerCopy = computed(() => headerMessages[headerLanguage.value]);
+
+    watchEffect(() => {
+      document.title = headerCopy.value.title;
+    });
+
+    function setHeaderLanguage(language) {
+      if (!Object.hasOwn(headerMessages, language)) return;
+      headerLanguage.value = language;
+      try {
+        localStorage.setItem(headerLanguageKey, language);
+      } catch {
+        // The switch still works when browser storage is unavailable.
+      }
+    }
+
     const { executionRecords, portfolio, audit } = useJournal(backfillEditor, adjustmentEditor, archiveEditor, accountPanel);
-    return { audit, portfolio, executionRecords, accountPanel, backfillEditor, adjustmentEditor, archiveEditor };
+    return {
+      audit,
+      portfolio,
+      executionRecords,
+      accountPanel,
+      backfillEditor,
+      adjustmentEditor,
+      archiveEditor,
+      headerLanguage,
+      headerCopy,
+      headerMessages,
+      setHeaderLanguage,
+    };
   },
 };
 </script>
@@ -246,19 +338,24 @@ export default {
 <style scoped>
 .journal-header {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 10px;
 }
 .journal-brand {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
   min-width: 0;
 }
 .journal-brand img {
   flex: none;
+  margin-top: 2px;
+}
+.journal-brand .eyebrow {
+  font-size: 12px;
+  margin-bottom: 2px;
 }
 .journal-brand .hero h1 {
   margin: 0;
@@ -269,6 +366,40 @@ export default {
   margin: 3px 0 0;
   font-size: 13.5px;
   color: var(--muted);
+}
+.journal-language {
+  flex: none;
+  width: 118px;
+}
+.journal-language-globe {
+  position: relative;
+  display: block;
+  width: 14px;
+  height: 14px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  color: var(--muted);
+}
+.journal-language-globe::before,
+.journal-language-globe::after {
+  position: absolute;
+  content: "";
+}
+.journal-language-globe::before {
+  inset: 0 3px;
+  border-inline: 1px solid currentColor;
+  border-radius: 50%;
+}
+.journal-language-globe::after {
+  inset: 50% 0 auto;
+  border-top: 1px solid currentColor;
+  transform: translateY(-50%);
+}
+.journal-language-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
 }
 .account-bar {
   margin: 0 0 12px;
