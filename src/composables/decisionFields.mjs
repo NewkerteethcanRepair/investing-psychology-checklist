@@ -29,7 +29,7 @@ export const entryFields = {
   support1: ['支持理由一', '哪条预设信号已经出现？'],
   support2: ['支持理由二', '还有什么独立证据支持入场？'],
   against1: ['反对理由一', '最有分量的反向证据是什么？'],
-  invalidation: ['反对理由二 · 失效条件', '出现什么可观察的情况，入场逻辑就失效？'],
+  invalidation: ['反向证据 / 失效条件', '什么情况出现说明我看错了、必须认损？'],
   ...exitPlanFields,
 };
 export const adjustmentFields = {

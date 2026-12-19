@@ -24,6 +24,7 @@
           label="决策日期"
         />
       </div>
+      <ReviewReport :audit="audit" />
       <PlanDeviation :audit="audit" />
       <div id="review-reconciliation" />
     </div>
@@ -31,6 +32,7 @@
 </template>
 
 <script setup>
+import ReviewReport from './ReviewReport.vue';
 import PlanDeviation from './PlanDeviation.vue';
 import TradeDateFilter from './TradeDateFilter.vue';
 import { journalDates } from '../composables/journalDates';

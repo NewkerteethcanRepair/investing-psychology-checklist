@@ -75,8 +75,7 @@ export function mountDecisionEditors({
     }, source);
   }
   function openArchive(trade, { correctAmounts = false } = {}) {
-    const review = trade.psychology.processReview;
-    if (!review?.outcome) return;
+    const review = trade.psychology.processReview || {};
     if (correctAmounts) {
       if (!review.archivedAt || !canRecordExit(trade)) return;
     } else if (review.archivedAt && trade.id !== state.archivedEditingId) return;
@@ -87,6 +86,48 @@ export function mountDecisionEditors({
       if (!correctAmounts && review.archivedAt && trade.id !== state.archivedEditingId) return "请重新进入更正。";
       const next = structuredClone(trade);
       const at = stamp();
+      if (fields.unified) {
+        const keepLegacy = fields.execution === review.outcome && !Object.hasOwn(executionChoices, fields.execution);
+        const outcome = keepLegacy ? fields.execution : executionChoices[fields.execution]?.[1];
+        if (!Object.hasOwn(outcomes, outcome)) return "请选择实际执行情况。";
+        if (outcome === "noTrade" && next.psychology.decisionCheck?.executedAt) return "已实际开仓的记录不能标记为没有执行。";
+        next.psychology.processReview = {
+          ...review,
+          execution: keepLegacy ? undefined : fields.execution,
+          outcome,
+          evidence: (fields.evidence || "").trim(),
+          lesson: (fields.lesson || "").trim(),
+          biasTags: readBiasTags(fields.biasTags),
+          at,
+        };
+        const nextReview = next.psychology.processReview;
+        if (outcome !== "noTrade") {
+          next.psychology.exitReview = updateExitReview(trade.psychology.exitReview, fields);
+          nextReview.actualPnl = optionalNumber(fields.actualPnl);
+          if (fields.positionId !== review.positionId || nextReview.actualPnl !== review.actualPnl) {
+            const error = applyMatch(trade, state.trades, nextReview, fields.positionId);
+            if (error) return error;
+          }
+        } else {
+          delete nextReview.actualPnl;
+          delete nextReview.positionId;
+          next.status = "skipped";
+          next.psychology.opportunitySkipped = true;
+        }
+        if (fields.archive) {
+          if (outcome !== "noTrade" && (next.status === "open" || next.psychology.decisionCheck?.executedAt || canRecordExit(next))) {
+            next.status = "closed";
+          }
+          nextReview.archivedAt ||= at;
+        }
+        next.updatedAt = at;
+        if (!(await saveQuickTrade(next, trade, {}, () => {
+          drafts.write("review:" + next.id, null);
+          render();
+        }))) return "保存失败，请重试。";
+        quickRecord.notifySaved(next.asset + (fields.archive ? " · 平仓复盘已归档" : " · 复盘已保存"));
+        return "";
+      }
       const archivedReview = next.psychology.processReview;
       if (canRecordExit(trade)) {
         if (correctAmounts) {
@@ -113,7 +154,7 @@ export function mountDecisionEditors({
       }))) return "保存失败，请重试。";
       quickRecord.notifySaved(next.asset + (review.archivedAt ? " · 更正已保存" : " · 复盘已归档"));
       return "";
-    }, { correctAmounts, matches: positionMatches(trade, state.trades) });
+    }, { correctAmounts, matches: positionMatches(trade, state.trades), draft: drafts.read("review:" + trade.id) });
   }
   function openAdjustments(trade) {
     if (trade.psychology.processReview?.archivedAt && trade.id !== state.archivedEditingId) return;

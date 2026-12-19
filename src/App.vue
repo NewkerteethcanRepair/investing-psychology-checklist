@@ -160,7 +160,7 @@
     </dialog>
     <TradeHistory :portfolio="portfolio" />
     <DecisionReconciliation :audit="audit" />
-    <PsychologyAnalysis />
+    <PsychologyAnalysis :audit="audit" />
     <DecisionBackfill ref="backfillEditor" />
     <DecisionArchive ref="archiveEditor" />
     <ExitAdjustments ref="adjustmentEditor" />

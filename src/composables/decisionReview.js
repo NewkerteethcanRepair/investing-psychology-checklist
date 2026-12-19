@@ -1,7 +1,7 @@
 import { changesPosition, positionRecordDetails, positionChangeActions } from './positionReviews.mjs';
 import { actions, exitActions, moods, outcomes, signals, risks, planFields, exitPlanFields, signedFormat, exitSummary, positionExitFields, legacyExitActions, newBackfillActions, investmentText, displayTime, pnlDirections } from './decisionFields.mjs';
 import { summarizeActualReturns, hasExecuted, canRecordExit } from './reconciliationReturns.mjs';
-import { pnlClass, comparisonSummaryMarkup, actualResultMarkup, expectedPnlMarkup } from './decisionPnl.mjs';
+import { pnlClass, actualResultMarkup, expectedPnlMarkup } from './decisionPnl.mjs';
 import { executionChoices } from './journalDrafts.mjs';
 import { biasFieldsMarkup, biasTagsMarkup } from './reviewBiases';
 import { exitMethodText, exitMotives, legacyExitMethod, legacyExitText } from './exitReview.mjs';
@@ -25,13 +25,15 @@ export function processSummaryMarkup(trades, from, to) {
 function checkDetailsMarkup(check, esc) {
   if (!check.action) return `<p>入场信号 · ${esc(signals[check.signal] || '未填')}　止损风险 · ${esc(risks[check.risk] || '未填')}</p>
     ${check.fact ? `<p class="original-plan">${esc(check.fact)}</p>` : ''}`;
+  const invalidation = check.plan?.invalidation || '';
   const plan = Object.entries(planFields(check.action)).filter(([name]) =>
-    !Object.hasOwn(exitPlanFields, name) && name !== 'totalRisk' && check.plan?.[name]);
-  return `${check.thought || check.judgment ? `<dl class="decision-notes">
-      ${check.thought ? `<dt>为什么想行动</dt><dd>${esc(check.thought)}</dd>` : ''}
-      ${check.judgment ? `<dt>当时的判断与依据</dt><dd>${esc(check.judgment)}</dd>` : ''}</dl>` : ''}
+    !Object.hasOwn(exitPlanFields, name) && name !== 'totalRisk' && name !== 'invalidation' && check.plan?.[name]);
+  return `${check.judgment || invalidation || check.thought ? `<dl class="decision-notes">
+      ${check.judgment ? `<dt>入场依据</dt><dd>${esc(check.judgment)}</dd>` : ''}
+      ${invalidation ? `<dt>反向证据 / 失效条件</dt><dd>${esc(invalidation)}</dd>` : ''}
+      ${check.thought ? `<dt>心里原话 / 备注</dt><dd>${esc(check.thought)}</dd>` : ''}</dl>` : ''}
     ${check.originalPlan ? `<details class="decision-plan"><summary>首次保存的计划</summary><dl class="decision-notes">${Object.entries(planFields(check.action)).filter(([name]) => check.originalPlan[name]).map(([name,[label]]) => `<dt>${label}</dt><dd>${esc(check.originalPlan[name])}</dd>`).join('')}</dl></details>` : ''}
-    ${plan.length ? `<details class="decision-plan"><summary>${check.plan.checkedAt ? '已确认的计划' : '计划草稿'}</summary>
+    ${plan.length ? `<details class="decision-plan"><summary>${check.plan.checkedAt ? '已确认的计划' : '其他计划明细'}</summary>
       <dl class="decision-notes">${plan.map(([name, [label]]) => `<dt>${label}</dt><dd>${esc(check.plan[name])}</dd>`).join('')}</dl></details>` : ''}`;
 }
 
@@ -60,12 +62,11 @@ export function reviewReconciliationMarkup(trades, from, to, esc, editingId = ''
     <div class="metric"><div class="metric-label">执行偏离</div><div class="metric-value">${deviated.length}</div><div class="metric-sub">最后没有执行 ${noTrade.length} 次</div></div>
     <div class="metric reconciliation-return"><div class="metric-label">对账收益 · 实际净盈亏</div><div id="reconciliation-return" class="metric-value compact-value ${pnlClass(actual.net)}">${actual.included ? `${signedFormat.format(actual.net)} USD` : '—'}</div>
     <div class="metric-sub">已录实际盈亏 ${actual.included} / ${actual.eligible} 笔</div></div></div>
-    ${comparisonSummaryMarkup(archived)}
     ${notes.length
       ? `<table class="analysis-table actual-returns-table"><caption>实际行动与净盈亏</caption><thead><tr><th scope="col">实际行动</th><th scope="col">次数</th><th scope="col">已录盈亏</th><th scope="col">实际盈 / 亏 / 平</th><th scope="col">实际净盈亏</th></tr></thead><tbody>${actualRow('followed', followed)}${actualRow('deviated', deviated)}${noPlan.length ? actualRow('executed', noPlan) : ''}${actualRow('noTrade', noTrade)}</tbody></table>`
       : '<div class="empty"><strong>所选日期内没有决策记录</strong></div>'}
     <div class="analysis-heading"><h3>已归档复盘</h3><span class="tag">${archived.length} 条</span></div>
-    ${archivedCards || '<div class="empty"><strong>还没有已归档复盘</strong>保存复盘后点击「归档复盘」，记录会移到这里并锁定。</div>'}`;
+    ${archivedCards || '<div class="empty"><strong>还没有已归档复盘</strong>在「决策复盘」点击「平仓并复盘」归档后，记录会移到这里并锁定。</div>'}`;
 }
 
 function reviewFieldsMarkup(review, esc, executed) {
@@ -147,15 +148,19 @@ export function decisionReviewMarkup(trade, esc, positionReviews = '', missingPa
     ${exitMotive ? `<div><dt>主要退出原因</dt><dd>${esc(exitMotive)}</dd></div>` : ''}
     ${['entry', 'reentry'].includes(check.action) ? '' : `<div><dt>最终实际净盈亏</dt><dd>${actualResultMarkup(review)}</dd></div>`}` : ''}
   </dl>${review.evidence ? `<p class="backfill-note"><strong>判断验证</strong><br>${esc(review.evidence)}</p>` : ''}${exitNotes}${review.recentEvent ? `<p class="backfill-note"><strong>近期事件</strong><br>${esc(review.recentEvent)}</p>` : ''}${review.lesson ? `<p class="backfill-note"><strong>备注</strong><br>${esc(review.lesson)}</p>` : ''}`;
-  const archiveButton = !archived && review.outcome ? '<button type="button" data-action="archive-review" class="secondary review-archive">归档复盘</button>' : '';
-  const editor = isBackfill
-    ? '<button type="button" data-action="edit-decision-backfill" class="secondary">编辑补录</button>'
-    : `<details class="process-review-editor">
-      <summary>${review.outcome ? '编辑复盘' : '填写复盘'} <small class="review-unsaved">未保存</small></summary>
+  const closeButton = !archived
+    ? `<button type="button" data-action="archive-review" class="primary">${review.outcome ? '继续复盘并归档' : '平仓并复盘'}</button>`
+    : '';
+  const editor = specialEditing
+    ? `<details class="process-review-editor" open>
+      <summary>更正复盘内容 <small class="review-unsaved">未保存</small></summary>
       <form class="form-grid process-review-form" data-process-review="${esc(trade.id)}">
       ${reviewFieldsMarkup(review, esc, late || trade.status === 'open')}
-      <div class="field full review-save-actions">${specialEditing ? '' : '<button type="button" class="quiet" data-action="discard-review">放弃草稿</button>'}<button type="submit" class="primary">${specialEditing ? '保存特殊修改' : '保存复盘'}</button></div>
-      </form></details>`;
+      <div class="field full review-save-actions"><button type="submit" class="primary">保存特殊修改</button></div>
+      </form></details>`
+    : isBackfill
+      ? '<button type="button" data-action="edit-decision-backfill" class="secondary">编辑补录</button>'
+      : '';
   const editPlan = !isBackfill && !specialEditing && Object.hasOwn(actions, check.action)
     ? '<button type="button" data-action="edit-decision-check" class="secondary">修改或补充</button>' : '';
   const entry = ['entry', 'reentry'].includes(check.action);
@@ -182,7 +187,7 @@ export function decisionReviewMarkup(trade, esc, positionReviews = '', missingPa
     ${archived && Object.hasOwn(pnlDirections, review.result) ? `<p class="privacy">此前手填的实际结果 · ${pnlDirections[review.result]}</p>` : ''}
     ${biasTagsMarkup(review.biasTags, esc)}
     ${exitAdjustmentsMarkup(trade, esc, locked)}
-    ${locked ? '' : `${specialEditing ? '<p class="archive-notice">归档更正仅用于修正记录错误。保存后继续归档。</p>' : ''}<div class="review-card-actions">${editor}${archiveButton}</div>
+    ${locked ? '' : `${specialEditing ? '<p class="archive-notice">归档更正仅用于修正记录错误。保存后继续归档。</p>' : ''}<div class="review-card-actions">${closeButton}${editor}</div>
         ${specialEditing ? `${canRecordExit(trade) ? '<button type="button" data-action="edit-archived-exit" class="quiet">更正退出结果</button>' : ''}<button type="button" data-action="cancel-archived-edit" class="quiet">退出更正</button>` : ''}`}
     ${positionReviews}
     ${locked ? corrections : specialEditing ? '<details class="archive-corrections"><summary>删除选项</summary><button type="button" data-action="delete" class="quiet">删除这条判断</button></details>' : '<div class="trade-card-delete"><button type="button" data-action="delete" class="danger">删除这条判断</button></div>'}`;

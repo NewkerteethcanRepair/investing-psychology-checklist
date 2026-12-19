@@ -36,15 +36,16 @@ export function decisionFormMarkup() {
     </div>
     <div data-decision-context>
     <div data-mindset></div>
-    <details class="entry-notes"><summary>当时的想法与判断（选填）</summary>
-    <label class="field"><span>我为什么突然想行动？（选填）</span><textarea name="thought" rows="2" maxlength="500" placeholder="写下心里的原话。例如，刚止损，看到价格拉起来，怕再错过反弹。"></textarea></label>
-    <label class="field"><span>当时对行情的判断和依据</span><textarea name="judgment" rows="2" maxlength="500" placeholder="写下判断和新出现的证据。还没看到新信号，也可以直接写下来。"></textarea></label>
+    <details class="entry-notes"><summary>入场依据与失效条件（选填）</summary>
+    <label class="field"><span>入场依据</span><textarea name="judgment" rows="2" maxlength="500" placeholder="为什么开这笔单？写下触发信号或核心判断。"></textarea></label>
+    <label class="field" data-invalidation-field><span>反向证据 / 失效条件</span><textarea name="invalidation" rows="2" maxlength="300" placeholder="什么情况出现说明我看错了、必须认损？"></textarea></label>
+    <label class="field"><span>心里原话 / 备注（选填）</span><textarea name="thought" rows="2" maxlength="500" placeholder="一句话记当时脑子里的真实念头，例如：刚止损怕踏空。"></textarea></label>
     <p class="holding-guidance">假设上一笔盈亏为零，我还会现在做同一个动作吗？</p>
     </details>
     </div>
+    <div data-entry-warnings></div>
     <details class="decision-plan" hidden><summary></summary>
       <fieldset class="decision-plan-fields" aria-label="计划检查"><div class="holding-fields"></div></fieldset>
-      <button type="button" class="quiet" data-use-judgment hidden>把上面的判断填入支持理由一</button>
     </details>
     <div class="quick-options decision-actions">
       <button type="submit" class="primary" name="saveDecision">保存当下</button>

@@ -1,4 +1,6 @@
 import MindsetInput from '../components/MindsetInput.vue';
+import EntryWarnings from '../components/EntryWarnings.vue';
+import { buildEntryWarnings } from './entryWarnings.mjs';
 import {readMindset, mindsetSummary} from './mindset.mjs';
 import {entryMoods} from './journalAnalysis.mjs';
 import { decisionFormMarkup } from './decisionFormMarkup.mjs';
@@ -13,7 +15,7 @@ import { notifySaved as notifyLocalSaved, notifyInfo, notifyWarning, notifyError
 export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tradeLabel, esc, id, today, stamp, save, saveBatch, drafts, dialog, reopen, notifySaved = notifyLocalSaved}) {
   host.innerHTML = decisionFormMarkup();
   const form = host.querySelector('form');
-  const {asset, action, direction, leverage, investment, thought, judgment, saveDecision, parentTradeId: parentField, changeSize, positionReason, planOnly} = form.elements;
+  const {asset, action, direction, leverage, investment, thought, judgment, invalidation, saveDecision, parentTradeId: parentField, changeSize, positionReason, planOnly} = form.elements;
   const instrument = form.querySelector('[data-entry-instrument]');
   const preview = form.querySelector('.investment-preview');
   const parentArea = form.querySelector('[data-position-parent]');
@@ -36,7 +38,12 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
   const notes = form.querySelector('.entry-notes');
   const {timing, occurred, alreadyClosed} = form.elements;
   const mindHost = form.querySelector('[data-mindset]');
+  const warningHost = form.querySelector('[data-entry-warnings]');
   let mindset, entryMood, revision = 0;
+  function showWarnings() {
+    const warnings = buildEntryWarnings(getTrades(), { mindset, action: action.value, excludeId: recordId });
+    render(warnings.length ? h(EntryWarnings, { warnings }) : null, warningHost);
+  }
   function showMindset() {
     render(h(MindsetInput, {
       key: revision, model: mindset, preferences, legacy: entryMoods[entryMood] || '',
@@ -53,6 +60,7 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
         cache();
       },
     }), mindHost);
+    showWarnings();
   }
   function resetMindset(source) {
     revision++;
@@ -73,7 +81,7 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
     form.querySelector('[data-time]').hidden = yesterday.hidden = now.hidden = !showTime;
     form.querySelector('[data-closed]').hidden = alreadyClosed.disabled = !after;
     if (!position) {
-      details.querySelector('summary').textContent = after ? '补充正反理由与失效条件（选填）' : '核对正反理由与失效条件（选填）';
+      notes.querySelector('summary').textContent = after ? '入场依据与失效条件（选填）' : '开仓前核对：入场依据与失效条件（选填）';
     }
   }
   yesterday.onclick = () => {
@@ -85,7 +93,7 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
   };
   now.onclick = () => { occurred.value = ''; cache(); };
   const fields = details.querySelector('.holding-fields');
-  const useJudgment = form.querySelector('[data-use-judgment]');
+  const invalidationField = form.querySelector('[data-invalidation-field]');
   const newRecord = form.querySelector('[data-decision-new]');
   const reopenButton = form.querySelector('[data-reopen]');
   reopenButton.onclick = () => {
@@ -159,7 +167,7 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
       notifySaved('已保存 ' + count + ' 笔记录');
     }
     updateBatch();
-    if (queued.length || (!isBackfillDialog() && occurred.value) || entryMood || mindsetSummary(mindset).length || alreadyClosed.checked || asset.value || thought.value || judgment.value || direction.value || leverage.value || investment.value ||
+    if (queued.length || (!isBackfillDialog() && occurred.value) || entryMood || mindsetSummary(mindset).length || alreadyClosed.checked || asset.value || thought.value || judgment.value || (!invalidation.disabled && invalidation.value) || direction.value || leverage.value || investment.value ||
       [...form.querySelectorAll('.exit-plan-inputs input, .decision-plan-fields input')].some(field => field.value)) cache();
     else {
       drafts.write(draftKey, null);
@@ -220,8 +228,8 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
       else add.edits = readPositionExit(form);
     }
     updatePositionFields();
-    notes.open = Boolean(draft.notesOpen || thought.value || judgment.value);
-    details.open = Boolean(draft.open);
+    notes.open = Boolean(draft.notesOpen || thought.value || judgment.value || (!invalidation.disabled && invalidation.value));
+    details.open = Boolean(!details.hidden && draft.open);
     discard.hidden = false;
     draftStatus.textContent = '已恢复本机草稿';
   }
@@ -233,6 +241,7 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
   };
 
   function refreshParents(selected = parentField.value) {
+    showWarnings();
     const hasParent = changesPosition(action.value);
     const adding = action.value === 'add';
     reduceHost.hidden = adding;
@@ -285,6 +294,7 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
     sizeLabel.textContent = (planned ? '计划' : '实际') + unit + (changeSize.required ? '' : '（选填）');
     if (action.value === 'add') syncAdd();
     saveDecision.textContent = !position ? (recordId ? '更新这笔记录' : '保存当下') : planned ? '保存计划' : action.value === 'add' ? '保存加仓' : '保存减仓';
+    showWarnings();
     updateBatch();
   }
 
@@ -293,15 +303,22 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
     const isEntry = renderedAction === 'entry' || renderedAction === 'reentry';
     instrument.hidden = !isEntry;
     direction.disabled = leverage.disabled = investment.disabled = !isEntry;
+    invalidationField.hidden = !isEntry;
+    invalidation.disabled = !isEntry;
     const selectedFields = planFields(renderedAction);
-    details.hidden = !renderedAction || changesPosition(renderedAction);
-    details.querySelector('summary').textContent = isEntry ? '准备开仓？核对正反理由与风险（选填）' : '准备调整？核对原计划与新证据（选填）';
-    useJudgment.hidden = !isEntry;
+    const legacyAdjust = Boolean(renderedAction) && !isEntry && !changesPosition(renderedAction);
+    details.hidden = !legacyAdjust;
+    details.querySelector('summary').textContent = '准备调整？核对原计划与新证据（选填）';
     const exitInputs = form.querySelector('[data-entry-exits]');
     exitInputs.hidden = !isEntry;
     for (const input of exitInputs.querySelectorAll('input')) input.disabled = !isEntry;
-    fields.innerHTML = planFieldMarkup(Object.fromEntries(Object.entries(selectedFields).filter(([key]) => !Object.hasOwn(exitPlanFields, key))));
-    for (const name of Object.keys(selectedFields)) form.elements[name].value = plan[name] || '';
+    fields.innerHTML = legacyAdjust ? planFieldMarkup(selectedFields) : '';
+    if (isEntry) {
+      invalidation.value = plan.invalidation || '';
+      for (const name of Object.keys(exitPlanFields)) form.elements[name].value = plan[name] || '';
+    } else if (legacyAdjust) {
+      for (const name of Object.keys(selectedFields)) form.elements[name].value = plan[name] || '';
+    }
   }
 
   function loadRecord(trade, startingAction = '', parentId = '', plan = null) {
@@ -327,7 +344,7 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
     occurred.value = check?.executedAt ? localMinute(new Date(check.executedAt)) : '';
     alreadyClosed.checked = trade?.status === 'closed';
     resetMindset(check);
-    notes.open = Boolean(trade);
+    notes.open = Boolean(trade && (check?.thought || check?.judgment || check?.plan?.invalidation));
     changeSize.value = editingPosition?.size ?? plan?.changeSize ?? '';
     positionReason.value = check?.thought ?? plan?.thought ?? '';
     for (const key of Object.keys(exitPlanFields)) {
@@ -345,7 +362,7 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
       for (const field of savedAdd.autoEstimates || []) delete add.edits[field];
     }
     updatePositionFields();
-    details.open = Boolean(check?.plan);
+    details.open = Boolean(!details.hidden && check?.plan);
     newRecord.hidden = Boolean(dialog) || !trade;
     reopenButton.hidden = newRecord.hidden || Boolean(editingPosition);
     setFeedback();
@@ -355,19 +372,13 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
   newRecord.addEventListener('click', () => {
     if (!form.dataset.saving && (discard.hidden || window.confirm('放弃当前草稿并新记一条？'))) { drafts.write(draftKey, null); loadRecord(null, 'entry'); }
   });
-  useJudgment.addEventListener('click', () => {
-    const first = form.elements.support1;
-    if (!first.value.trim()) first.value = judgment.value.trim();
-    cache();
-    first.focus();
-  });
   form.addEventListener('change', event => {
     if (event.target.name === 'action' && action.value !== renderedAction) {
       updatePlan(Object.fromEntries(new FormData(form)));
       refreshParents();
       updatePositionFields();
     }
-    if (event.target === timing) notes.open = timing.value === 'before' || Boolean(thought.value || judgment.value);
+    if (event.target === timing) notes.open = timing.value === 'before' || Boolean(thought.value || judgment.value || (!invalidation.disabled && invalidation.value));
     if (event.target === timing || event.target === planOnly) updatePositionFields();
     if (event.target === asset) updateBatch(false);
     cache();
@@ -443,11 +454,17 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
       notifySaved(`${parent.asset} · ${label}`);
       return;
     }
+    const isEntry = action.value === 'entry' || action.value === 'reentry';
     const selectedFields = Object.entries(planFields(action.value));
-    const plan = Object.fromEntries(selectedFields.map(([name]) => [name, form.elements[name].value.trim()]));
-    const requiredPlanFields = selectedFields.filter(([, [, , optional]]) => !optional);
-    const confirmingPlan = timing.value === 'before' && requiredPlanFields.length > 0 &&
-      requiredPlanFields.every(([name]) => Boolean(plan[name]));
+    const prevPlan = previous?.psychology.decisionCheck?.plan || {};
+    const plan = Object.fromEntries(selectedFields.map(([name]) => {
+      const field = form.elements[name];
+      if (field && !field.disabled) return [name, field.value.trim()];
+      return [name, isEntry && prevPlan[name] ? prevPlan[name] : ''];
+    }));
+    const confirmingPlan = timing.value === 'before' && (isEntry
+      ? Boolean(judgment.value.trim() && plan.invalidation)
+      : selectedFields.length > 0 && selectedFields.every(([name, [, , optional]]) => optional || Boolean(plan[name])));
     if (!asset.value.trim()) {
       setFeedback('请填写「标的」。', 'error');
       asset.focus();
@@ -572,8 +589,8 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
         judgment.placeholder = '这次出现了什么新信号？上一笔的判断哪里变了？';
         saveDecision.textContent = '保存为新一笔';
       } else if (mode === 'edit') {
-        details.querySelector('summary').textContent = '开仓计划 · 中途移动止盈止损请用「记录调整」';
-        details.open = true;
+        notes.open = true;
+        if (!details.hidden) details.open = true;
         saveDecision.textContent = '保存修改';
       }
     };

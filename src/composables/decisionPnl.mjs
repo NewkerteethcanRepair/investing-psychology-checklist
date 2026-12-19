@@ -1,5 +1,5 @@
-import { readExpectedPnl, readExpectedDollars, hasExecuted, lossBudget, initialRiskAmount, compareExitToPlan, summarizeExitComparisons } from './reconciliationReturns.mjs';
-import { signedFormat, pnlDirections, usdtFormat, exitPlanFields, exitSummary, displayTime } from './decisionFields.mjs';
+import { readExpectedPnl, readExpectedDollars, lossBudget, initialRiskAmount, compareExitToPlan, summarizeExitComparisons } from './reconciliationReturns.mjs';
+import { signedFormat, pnlDirections, usdtFormat, exitPlanFields, exitSummary } from './decisionFields.mjs';
 import { currentExitPlan } from './positionReviews.mjs';
 
 function expectationText(review) {
@@ -46,31 +46,15 @@ function pnlComparison(trade, esc, records) {
   const entry = ['entry', 'reentry'].includes(check.action);
   const skipped = review.outcome === 'noTrade' || ['skipped', 'cancelled'].includes(trade.status);
   const final = Boolean(review.archivedAt) || trade.status === 'closed';
-  const canMark = entry && !skipped && !final;
-  const confirmHolding = canMark && trade.status === 'planned' && !hasExecuted(review.outcome);
+  const showCurrent = skipped || final;
   const corrected = Boolean(review.archivedAt) && Object.hasOwn(review, 'correctedRiskAtStop');
   const slAmount = corrected ? review.correctedRiskAtStop : plan.riskAtStop;
   const planned = corrected || plan.riskAtStop === null || plan.profitAtTake === null || Object.keys(exitPlanFields).some(key => String(plan[key] ?? '').trim());
-  if (!planned && (!entry || skipped)) return '';
+  if (!planned && (!entry || !showCurrent)) return '';
 
-  const latest = canMark ? (trade.actions || []).reduce((last, item) =>
-    item.type === 'mark' && Number.isFinite(item.unrealizedPnl) && (!last || Date.parse(item.at) > Date.parse(last.at))
-      ? item : last, null) : null;
-  const amount = skipped ? null : final ? review.actualPnl : latest?.unrealizedPnl;
-  const label = skipped ? '未执行' : final ? '最终净盈亏' : canMark ? '当前浮动盈亏' : '待确认开仓';
-  const result = !skipped && final ? actualResultMarkup(review)
-    : Number.isFinite(amount) ? `<span class="${pnlClass(amount)}">${signedFormat.format(amount)} USD</span>` : '—';
-  const editor = canMark ? `<details class="pnl-update">
-    <summary>${latest ? '更新' : '填写浮盈亏'}</summary>
-    ${confirmHolding ? '<small>已开仓才填写，保存后会标记为持仓中。</small>' : ''}
-    <form data-pnl-mark data-action-form="${esc(trade.id)}">
-      <input type="hidden" name="type" value="mark">
-      <input type="hidden" name="note" value="">
-      <label class="field"><span>浮动盈亏（USD）</span><input type="number" name="unrealizedPnl" step="any" required
-        placeholder="亏损填负数" value="${latest?.unrealizedPnl ?? ''}"></label>
-      <button class="primary" type="submit">保存</button>
-    </form>
-  </details>` : '';
+  const amount = skipped ? null : final ? review.actualPnl : null;
+  const label = skipped ? '未执行' : '最终净盈亏';
+  const result = !skipped && final ? actualResultMarkup(review) : '—';
 
   const risk = readExpectedDollars(slAmount);
   const reward = readExpectedDollars(plan.profitAtTake);
@@ -79,16 +63,13 @@ function pnlComparison(trade, esc, records) {
   if (risk > 0 && reward !== null) ratios.push('计划风险收益比 1 : ' + multipleFormat.format(reward / risk));
   if (initialRisk > 0 && Number.isFinite(amount)) {
     ratios.push(`${adjusted ? '初始 ' : ''}1R = ${usdtFormat.format(initialRisk)}`);
-    ratios.push(`${final ? '实际' : '浮动'}收益 <b class="${pnlClass(amount)}">${signedMultiple.format(amount / initialRisk)}R</b>`);
+    ratios.push(`实际收益 <b class="${pnlClass(amount)}">${signedMultiple.format(amount / initialRisk)}R</b>`);
   }
   const baseline = adjusted ? `<details class="decision-plan"><summary>调整后整仓预估 · 查看开仓计划</summary><p>${exitSummary(original, esc) || '开仓时未填写'}</p><small>复盘对比和 R 仍按初始预算计算。</small></details>` : '';
-  return `${baseline}<div class="estimate-comparison${planned ? '' : ' result-only'}">
+  const layoutClass = !planned ? ' result-only' : !showCurrent ? ' plan-only' : '';
+  return `${baseline}<div class="estimate-comparison${layoutClass}">
     ${planned ? estimateSide(corrected ? 'SL 预计亏损 · 已更正' : 'SL 预计亏损', slAmount, plan.stop, true, esc, !corrected && estimates.has('riskAtStop')) : ''}
-    <div class="estimate-current">
-      <span>${label}</span><strong>${result}</strong>
-      ${latest ? `<small>手动更新 · ${esc(displayTime(latest.at))}</small>` : ''}
-      ${editor}
-    </div>
+    ${showCurrent ? `<div class="estimate-current"><span>${label}</span><strong>${result}</strong></div>` : ''}
     ${planned ? estimateSide('TP 预计盈利', plan.profitAtTake, plan.takeProfit, false, esc, estimates.has('profitAtTake')) : ''}
   </div>${ratios.length ? `<div class="estimate-ratios">${ratios.map(text => `<span>${text}</span>`).join('')}</div>` : ''}`;
 }

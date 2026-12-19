@@ -51,7 +51,7 @@ export function mountTradeEvents({
       return;
     }
     if (btn.dataset.action === "archive-review" && !changesPosition(t.psychology?.decisionCheck?.action) && !t.psychology?.processReview?.archivedAt) {
-      if (!btn.previousElementSibling?.matches(".process-review-editor[open], .process-review-editor[data-unsaved]")) editors.openArchive(t);
+      editors.openArchive(t);
     }
     const correctAmounts = btn.dataset.action === "correct-archived-amounts";
     if (correctAmounts || (btn.dataset.action === "edit-archived-exit" && t.id === state.archivedEditingId)) {

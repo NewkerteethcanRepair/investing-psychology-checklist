@@ -216,7 +216,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
         $("#review-filter").checked = false;
         setTab("history-view");
         views.renderHistory();
-        $(`#trade-list [data-process-review="${CSS.escape(sourceId)}"]`)?.scrollIntoView({block: "center"});
+        editors.openArchive(source);
       } else if (mode === "adjustment") editors.openAdjustments(source);
       else if (mode === "edit" || mode === "reentry") cardEditor.open(source, mode);
       else if (changesPosition(mode)) {

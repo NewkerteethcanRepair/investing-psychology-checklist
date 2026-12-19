@@ -168,52 +168,11 @@
           placeholder="下次想改的一件事"
         />
       </el-form-item>
-      <details
+      <BiasTagPicker
         :key="detailsKey"
-        class="review-biases"
-        open
-      >
-        <summary>心理行为标签 <span class="review-bias-badge">建议勾选（可选）</span></summary>
-        <small class="review-bias-hint">按客观执行行为勾选，用于「心理分析」统计；正常按计划交易可留空。</small>
-        <div
-          class="review-bias-options"
-          role="group"
-          aria-label="常用标签"
-        >
-          <button
-            v-for="key in commonBiasKeys"
-            :key="key"
-            type="button"
-            class="bias-option"
-            :aria-pressed="draft.biasTags.includes(key)"
-            @click="toggleBias(key)"
-          >
-            {{ reviewBiases[key] }}
-          </button>
-        </div>
-        <details
-          class="review-bias-more"
-          :open="extraBiasKeys.some(key => initialBiasTags.includes(key))"
-        >
-          <summary>补充标签</summary>
-          <div
-            class="review-bias-options"
-            role="group"
-            aria-label="补充标签"
-          >
-            <button
-              v-for="key in extraBiasKeys"
-              :key="key"
-              type="button"
-              class="bias-option"
-              :aria-pressed="draft.biasTags.includes(key)"
-              @click="toggleBias(key)"
-            >
-              {{ reviewBiases[key] }}
-            </button>
-          </div>
-        </details>
-      </details>
+        v-model="draft.biasTags"
+        :initial-tags="initialBiasTags"
+      />
       <div class="backfill-footer">
         <p
           v-if="error"
@@ -240,7 +199,8 @@
 </template>
 
 <script setup>
-import { commonBiasKeys, supplementalBiasKeys, reviewBiases, readBiasTags } from '../composables/reviewBiases';
+import BiasTagPicker from './BiasTagPicker.vue';
+import { readBiasTags } from '../composables/reviewBiases';
 import { computed, nextTick, reactive, ref } from 'vue';
 import { estimateFieldClass, exitPlanFields, legacyExitActions, newBackfillActions, outcomes, pnlDirections } from '../composables/decisionFields.mjs';
 import { localDay } from '../composables/journalDates';
@@ -256,7 +216,6 @@ const draft = reactive({});
 const detailsKey = ref(0);
 const initialBiasTags = ref([]);
 const legacyAction = computed(() => editing.value && Object.hasOwn(legacyExitActions, draft.action));
-const extraBiasKeys = computed(() => supplementalBiasKeys(initialBiasTags.value));
 let save;
 
 const rules = {
@@ -298,12 +257,6 @@ function open(trade, onSave, source = null) {
   save = onSave;
   visible.value = true;
   nextTick(() => form.value?.clearValidate());
-}
-
-function toggleBias(key) {
-  draft.biasTags = draft.biasTags.includes(key)
-    ? draft.biasTags.filter(value => value !== key)
-    : [...draft.biasTags, key];
 }
 
 function cancel(done) {

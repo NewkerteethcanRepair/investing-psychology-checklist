@@ -33,6 +33,7 @@
           重置筛选
         </el-button>
       </div>
+      <ReviewReport :audit="audit" />
       <p
         id="analysis-scope"
         class="psych-intro"
@@ -49,23 +50,18 @@
           id="analysis-dimension"
           aria-label="分析维度"
         >
-          <option value="basis">主要动机 / 旧版自检</option>
-          <option value="motives">全部动机（多选）</option>
-          <option value="emotion">情绪 / 旧版自检（多选）</option>
           <option value="biases">心理行为标签（多选）</option>
+          <option value="basis">主要动机</option>
+          <option value="motives">全部动机（多选）</option>
+          <option value="emotion">情绪（多选）</option>
           <option value="intentions">交易意图（多选）</option>
-          <option value="pairs">两两标签组合</option>
-          <option value="urge-confidence">行动冲动 × 判断信心</option>
           <option value="urge">行动冲动</option>
           <option value="confidence">判断信心</option>
-          <option value="worry">亏损担忧</option>
-          <option value="fomo">害怕错过</option>
           <option value="discipline">最终规则执行</option>
-          <option value="basis-discipline">主要动机 × 规则执行</option>
         </select></label>
       </div>
       <p class="psych-intro">
-        主要动机每笔只计一次。多选和组合允许同一笔出现在多个分组，各行盈亏和占比不能相加。顶部合计始终按交易去重。平均 R 只统计有初始止损预算的记录。
+        主要动机每笔只计一次；多选标签同一笔可能出现在多个分组。平均 R 按初始止损预算计算。
       </p>
       <div
         id="analysis-table"
@@ -132,6 +128,9 @@
 </template>
 
 <script setup>
+import ReviewReport from './ReviewReport.vue';
 import TradeDateFilter from './TradeDateFilter.vue';
 import { journalDates } from '../composables/journalDates';
+
+defineProps({ audit: { type: Object, required: true } });
 </script>

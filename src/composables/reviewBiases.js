@@ -1,5 +1,6 @@
 export {
   reviewBiases,
+  reviewBiasHints,
   commonBiasKeys,
   supplementalBiasKeys,
   readBiasTags,
