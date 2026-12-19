@@ -33,7 +33,10 @@
           重置筛选
         </el-button>
       </div>
-      <ReviewReport :audit="audit" />
+      <ReviewReport
+        :audit="audit"
+        section="habits"
+      />
       <p
         id="analysis-scope"
         class="psych-intro"
@@ -50,7 +53,6 @@
           id="analysis-dimension"
           aria-label="分析维度"
         >
-          <option value="biases">心理行为标签（多选）</option>
           <option value="basis">主要动机</option>
           <option value="motives">全部动机（多选）</option>
           <option value="emotion">情绪（多选）</option>

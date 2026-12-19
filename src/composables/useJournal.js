@@ -22,7 +22,16 @@ import { mountJournalTransfer } from './journalTransfer';
 import { journalDates } from './journalDates';
 
 export default function useJournal(backfillEditor, adjustmentEditor, archiveEditor, accountPanel) {
-  const portfolio = shallowReactive({rows: [], equity: '', floating: '', limit: '', ready: false});
+  const portfolio = shallowReactive({
+    rows: [],
+    equity: '',
+    floating: '',
+    limit: '',
+    singleRiskPct: '',
+    equityUpdatedAt: '',
+    ready: false,
+    updateSetting: null,
+  });
   const executionRecords = shallowRef([]);
   const audit = shallowReactive({decisions: []});
   onMounted(() => {
@@ -65,6 +74,15 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
         try {
           preferences.favorites = readMindset(JSON.parse(localStorage.getItem(favoriteKey())));
         } catch { preferences.failed = true; }
+        try {
+          const savedRisk = JSON.parse(localStorage.getItem(riskSettingsKey()) || '{}');
+          if (savedRisk && typeof savedRisk === 'object') {
+            if (savedRisk.equity != null) portfolio.equity = String(savedRisk.equity);
+            if (savedRisk.limit != null) portfolio.limit = String(savedRisk.limit);
+            if (savedRisk.singleRiskPct != null) portfolio.singleRiskPct = String(savedRisk.singleRiskPct);
+            if (savedRisk.equityUpdatedAt) portfolio.equityUpdatedAt = String(savedRisk.equityUpdatedAt);
+          }
+        } catch { /* Ignore unreadable local risk settings */ }
       }
       if (cloud) cloudMode(true);
       state.trades = data.trades;
@@ -177,6 +195,12 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
     function renderDrafts() {
       const entries = drafts.list();
       $("#draft-count").textContent = entries.length;
+      draftBox.hidden = entries.length === 0;
+      if (!entries.length) {
+        draftBox.open = false;
+        draftList.replaceChildren();
+        return;
+      }
       if (!draftBox.open) {
         draftList.replaceChildren();
         return;
@@ -226,6 +250,26 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       }
     });
     const favoriteKey = () => 'journal:mindset-favorites:' + state.journalUser.id;
+    const riskSettingsKey = () => 'journal:risk-settings:' + state.journalUser.id;
+    portfolio.updateSetting = (key, value) => {
+      portfolio[key] = value;
+      if (key === 'equity') {
+        portfolio.equityUpdatedAt = String(value ?? '').trim() ? new Date().toISOString() : '';
+      }
+      if (key === 'equity' || key === 'singleRiskPct') {
+        decisionCheck.refreshSizing();
+        cardEditor.refreshSizing();
+      }
+      if (preview || !state.journalUser || !['equity', 'limit', 'singleRiskPct'].includes(key)) return;
+      try {
+        localStorage.setItem(riskSettingsKey(), JSON.stringify({
+          equity: portfolio.equity,
+          limit: portfolio.limit,
+          singleRiskPct: portfolio.singleRiskPct,
+          equityUpdatedAt: portfolio.equityUpdatedAt,
+        }));
+      } catch { /* Storage unavailable */ }
+    };
     const preferences = reactive({
       favorites: readMindset(), recent: readMindset(), failed: false,
       save(key, values) {

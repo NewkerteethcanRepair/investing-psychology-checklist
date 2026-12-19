@@ -1187,6 +1187,9 @@ header {
 [data-batch-note] { display: block; margin-bottom: 10px; }
 
 .investment-preview { grid-column: 1 / -1; padding: 8px 12px; border-radius: 8px; color: var(--green-dark); background: var(--mint); font-size: 14px; overflow-wrap: anywhere; }
+.sizing-preview { display: grid; gap: 6px; margin: 0 0 12px; padding: 10px 13px; border-radius: 10px; background: #f4faf7; border: 1px solid #c5dfd4; color: var(--green-dark); font-size: 13.5px; line-height: 1.55; }
+.sizing-preview[hidden] { display: none; }
+.sizing-line--warn { color: #a34317; font-weight: 600; }
 #local-drafts { margin-bottom: 10px; padding: 0 16px; }
 #local-drafts > summary { padding: 12px 0; cursor: pointer; color: var(--green-dark); font-weight: 650; }
 #draft-count { display: inline-block; min-width: 24px; text-align: center; background: var(--mint); border-radius: 12px; font-size: 13px; }

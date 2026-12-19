@@ -3,9 +3,15 @@
     class="review-report"
     aria-label="复盘核心结论"
   >
-    <div class="report-grid">
+    <div
+      class="report-grid"
+      :class="{ 'report-grid--single': section !== 'all' }"
+    >
       <!-- Card 1: Planned vs Wasted Money -->
-      <article class="report-card">
+      <article
+        v-if="section === 'all' || section === 'money'"
+        class="report-card"
+      >
         <div class="report-card-head">
           <h3>冤枉钱 vs 计划内盈亏</h3>
           <el-tag
@@ -96,7 +102,10 @@
       </article>
 
       <!-- Card 2: Top 3 Costliest Habits -->
-      <article class="report-card">
+      <article
+        v-if="section === 'all' || section === 'habits'"
+        class="report-card"
+      >
         <div class="report-card-head">
           <h3>最费钱的 Top 3 心理 / 行为毛病</h3>
           <el-tag
@@ -176,6 +185,7 @@ import { signedFormat } from '../composables/decisionFields.mjs';
 
 const props = defineProps({
   audit: { type: Object, required: true },
+  section: { type: String, default: 'all' },
 });
 
 const report = computed(() => buildReviewReport(props.audit.decisions, {
@@ -204,6 +214,9 @@ function pnlTone(value) {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
   gap: 14px;
+}
+.report-grid--single {
+  grid-template-columns: minmax(0, 1fr);
 }
 .report-card {
   background: #f8fbfa;

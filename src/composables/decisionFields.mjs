@@ -20,10 +20,10 @@ export const legacyExitActions = {stopExit: exitMethods.stopExit, profitExit: ex
 export const pnlDirections = { win: '盈利', loss: '亏损', flat: '基本持平' };
 export const signedFormat = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 8, signDisplay: 'exceptZero'});
 export const exitPlanFields = {
-  stop: ['止损位 SL', '价格或触发条件', true],
-  riskAtStop: ['SL 预计亏损', '例如 20 USDT', true],
-  takeProfit: ['止盈位 TP', '价格或触发条件', true],
-  profitAtTake: ['TP 预计盈利', '例如 40 USDT', true],
+  stop: ['止损位 SL', '价格或百分比，如 58000 或 -5%', true],
+  riskAtStop: ['SL 预计亏损', '自动计算或手填，如 20 USDT', true],
+  takeProfit: ['止盈位 TP', '价格或百分比，如 64000 或 +15%', true],
+  profitAtTake: ['TP 预计盈利', '自动计算或手填，如 60 USDT', true],
 };
 export const entryFields = {
   support1: ['支持理由一', '哪条预设信号已经出现？'],

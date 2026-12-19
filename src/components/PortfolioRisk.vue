@@ -22,7 +22,7 @@
         v-if="!add"
         class="risk-scope"
       >
-        仅统计未平仓、未归档的开仓手记（不含 OKX 导入）
+        账户权益与风控红线自动保存在本机，随时可改
       </span>
     </div>
 
@@ -32,7 +32,7 @@
     >
       <div class="risk-empty-copy">
         <strong>当前暂无持仓手记</strong>
-        <p>在「记录决策」保存「已开仓」且未勾选「已平仓」、未归档的开仓记录后，会自动汇总展示在这里。</p>
+        <p>在「记录决策」保存「已开仓」且未勾选「已平仓」、未归档的记录后，会自动汇总展示在这里。</p>
       </div>
       <el-button
         type="primary"
@@ -58,7 +58,7 @@
       >
         <div class="section-subhead">
           <span>持仓明细</span>
-          <small>按当前最新止损与加减仓手记计算</small>
+          <small>填了止损价或预计亏损均自动计入风险；未填止损将按裸露保证金提醒</small>
         </div>
         <div class="holding-list">
           <article
@@ -118,12 +118,20 @@
                 <b>{{ showAmount(row.notional) }}</b>
               </div>
               <div class="holding-metric">
-                <small>止损位 SL</small>
-                <b>{{ row.stop || '未填' }}</b>
+                <small>{{ row.entryPrice ? '入场 / 止损 SL' : '止损位 SL' }}</small>
+                <b>{{ row.entryPrice ? `${row.entryPrice} / ${row.stop || '未填'}` : (row.stop || (Number.isFinite(row.risk) ? '按金额控损' : '未填')) }}</b>
               </div>
               <div class="holding-metric">
-                <small>SL 预计亏损{{ row.estimated ? '（估算）' : '' }}</small>
-                <b :class="{ 'metric-risk': Number.isFinite(row.risk) }">{{ showAmount(row.risk) }}</b>
+                <small>SL 预计亏损{{ row.estimated ? '（自动估算）' : '' }}</small>
+                <b
+                  v-if="Number.isFinite(row.risk)"
+                  class="metric-risk"
+                >{{ showAmount(row.risk) }}</b>
+                <b
+                  v-else-if="Number.isFinite(row.margin)"
+                  class="metric-unprotected"
+                >未设止损（裸露 {{ showAmount(row.margin) }}）</b>
+                <b v-else>待补充</b>
               </div>
             </div>
           </article>
@@ -135,42 +143,127 @@
           v-if="!add"
           class="section-subhead"
         >
-          <span>整体风险测算</span>
-          <small>填入账户权益与当前合计浮盈亏即可自动换算剩余风险占比</small>
+          <span>账户风控底线与实时敞口</span>
+          <small v-if="updatedLabel">权益更新于 {{ updatedLabel }}</small>
         </div>
+
         <div class="risk-fields">
-          <label
-            v-for="(title, key) in inputs"
-            :key="key"
-          >
-            <span>{{ title }}</span>
+          <label>
+            <span>账户总权益（USDT）</span>
             <el-input
               type="number"
               step="any"
-              :model-value="portfolio[key]"
-              :placeholder="hints[key]"
-              @update:model-value="setValue(key, $event)"
+              :model-value="portfolio.equity"
+              placeholder="如 5000，随时可改"
+              @update:model-value="setValue('equity', $event)"
+            />
+          </label>
+          <label v-if="!add">
+            <span>单笔风险预算（%）</span>
+            <el-input
+              type="number"
+              step="any"
+              :model-value="portfolio.singleRiskPct"
+              placeholder="如 1（用于以损定仓）"
+              @update:model-value="setValue('singleRiskPct', $event)"
+            />
+          </label>
+          <label>
+            <span>总持仓风险上限（%）</span>
+            <el-input
+              type="number"
+              step="any"
+              :model-value="portfolio.limit"
+              placeholder="如 5"
+              @update:model-value="setValue('limit', $event)"
+            />
+          </label>
+          <label>
+            <span>当前合计浮盈亏（选填）</span>
+            <el-input
+              type="number"
+              step="any"
+              :model-value="portfolio.floating"
+              placeholder="留空默认按 0 估算"
+              @update:model-value="setValue('floating', $event)"
             />
           </label>
         </div>
+
+        <div
+          v-if="after.pct !== null"
+          class="risk-meter"
+        >
+          <div class="risk-meter-head">
+            <span>
+              总止损风险占比：<strong>{{ after.pct.toFixed(2) }}%</strong>
+              <template v-if="after.limit"> / 上限 {{ after.limit }}%</template>
+            </span>
+            <small v-if="after.assumedZeroFloating">按当前浮盈亏 0 估算</small>
+          </div>
+          <el-progress
+            :percentage="meterPercent"
+            :status="meterStatus"
+            :stroke-width="10"
+            :show-text="false"
+          />
+        </div>
+
         <div
           class="risk-grid"
           aria-live="polite"
         >
+          <div class="risk-kpi">
+            <small>已统计保证金 / 名义仓位</small>
+            <b>
+              {{ formatCompact(before.margin) }} / {{ formatCompact(before.notional) }}
+              <template v-if="add"> → {{ formatCompact(after.margin) }} / {{ formatCompact(after.notional) }}</template>
+            </b>
+            <small v-if="!add && before.marginCount < before.totalCount">
+              已填 {{ before.marginCount }} / {{ before.totalCount }} 笔
+            </small>
+          </div>
+
+          <div class="risk-kpi risk-kpi--warn">
+            <small>已设止损预计亏损</small>
+            <b>
+              {{ showAmount(before.risk) }}
+              <template v-if="add"> → {{ showAmount(after.risk) }}</template>
+            </b>
+            <small v-if="after.unprotectedCount">
+              另有 {{ after.unprotectedCount }} 笔未设止损{{ after.unprotectedMargin ? `（裸露 ${showAmount(after.unprotectedMargin)}）` : '' }}
+            </small>
+          </div>
+
           <div
-            v-for="(label, key) in labels"
-            :key="key"
             class="risk-kpi"
-            :class="kpiClass(key)"
+            :class="{ 'risk-kpi--danger': after.exceeded, 'risk-kpi--warn': !after.exceeded && after.pct !== null }"
           >
-            <small>{{ label }}</small>
-            <b>{{ show(before[key], key) }}<template v-if="add"> → {{ show(after[key], key) }}</template></b>
+            <small>剩余风险 / 账户权益</small>
+            <b>
+              {{ showPct(before.pct) }}
+              <template v-if="add"> → {{ showPct(after.pct) }}</template>
+            </b>
+            <small v-if="after.equity === null">填上账户总权益立即换算</small>
+            <small v-else-if="after.remaining !== null">剩余风险 {{ showAmount(after.remaining) }}</small>
+          </div>
+
+          <div
+            class="risk-kpi"
+            :class="{ 'risk-kpi--safe': after.after !== null }"
+          >
+            <small>全部止损后剩余权益</small>
+            <b>
+              {{ showAmount(before.after) }}
+              <template v-if="add"> → {{ showAmount(after.after) }}</template>
+            </b>
+            <small v-if="after.unprotectedMargin > 0">不含未设止损仓位的额外风险</small>
           </div>
         </div>
       </div>
 
       <div
-        v-if="after.exceeded || after.inconsistent || warnings.length"
+        v-if="after.exceeded || after.inconsistent || after.unprotectedCount"
         class="risk-alerts"
       >
         <el-alert
@@ -178,7 +271,7 @@
           type="error"
           :closable="false"
           show-icon
-          :title="'整体风险超过自设上限 ' + portfolio.limit + '%'"
+          :title="'当前总止损风险 ' + after.pct.toFixed(2) + '%，已超过自设上限 ' + after.limit + '%'"
         />
         <el-alert
           v-if="after.inconsistent"
@@ -188,19 +281,19 @@
           title="当前浮亏已超过计划止损总额，请核对止损和浮盈亏。"
         />
         <el-alert
-          v-if="warnings.length"
+          v-if="after.unprotectedCount"
           type="warning"
           :closable="false"
           show-icon
-          :title="warnings.join('；')"
+          :title="unprotectedAlertTitle"
         />
       </div>
 
-      <div class="risk-notes">
-        <small v-if="after.risk == null">止损信息不全，无法估算整体风险。请补齐各笔止损位和整仓亏损金额。</small>
-        <small v-else-if="after.pct == null && !after.inconsistent">请填写正数权益及合计浮盈亏，持平填 0，即可查看风险占比。</small>
-        <small v-if="after.margin == null || after.notional == null">部分持仓金额或加减仓单位不明，对应合计暂缺。</small>
-        <small>金额按 USD / USDT 等值估算，未计费用和滑点。剩余风险 = 整仓止损亏损合计 + 当前浮盈亏。权益含浮盈亏，以上输入刷新后清空。</small>
+      <div
+        v-if="!add"
+        class="risk-notes"
+      >
+        <small>金额按 USD / USDT 等值估算，未计手续费和滑点。单笔风险预算用于「记录决策」页的以损定仓建议。</small>
       </div>
     </template>
   </section>
@@ -208,8 +301,8 @@
 
 <script setup>
 import { computed } from 'vue';
-import { ElAlert, ElButton, ElInput, ElTag } from 'element-plus';
-import { summarize } from '../composables/portfolio.mjs';
+import { ElAlert, ElButton, ElInput, ElProgress, ElTag } from 'element-plus';
+import { summarizePortfolio } from '../composables/portfolio.mjs';
 
 const props = defineProps({
   portfolio: { type: Object, required: true },
@@ -218,21 +311,43 @@ const props = defineProps({
 });
 
 const included = computed(() => !props.add || props.portfolio.rows.some(row => row.id === props.add.parent));
-const inputs = { equity: '当前账户权益', floating: '这些持仓合计浮盈亏', limit: '风险上限（%）' };
-const hints = { equity: '含浮盈亏', floating: '浮亏填负数，持平填 0', limit: '选填' };
-const labels = {
-  margin: '估算保证金',
-  notional: '名义仓位',
-  risk: '从开仓算止损亏损',
-  remaining: '从现在算剩余风险',
-  pct: '剩余风险 / 权益',
-  after: '全部止损后权益',
-};
-const before = computed(() => summarize(props.portfolio));
-const after = computed(() => (props.add ? summarize(props.portfolio, props.add, props.preview) : before.value));
-const warnings = computed(() => props.portfolio.rows.filter(r => r.warning).map(r => (r.asset || r.name) + ' ' + r.warning));
+const before = computed(() => summarizePortfolio(props.portfolio));
+const after = computed(() => (props.add ? summarizePortfolio(props.portfolio, props.add, props.preview) : before.value));
+
+const updatedLabel = computed(() => {
+  const raw = props.portfolio.equityUpdatedAt;
+  if (!raw) return '';
+  const date = new Date(raw);
+  if (!Number.isFinite(date.getTime())) return '';
+  return date.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+});
+
+const meterPercent = computed(() => {
+  const pct = after.value.pct;
+  if (pct === null) return 0;
+  const cap = after.value.limit || 10;
+  return Math.min(100, Math.max(0, Math.round((pct / cap) * 100)));
+});
+
+const meterStatus = computed(() => {
+  if (after.value.exceeded) return 'exception';
+  if (meterPercent.value >= 70) return 'warning';
+  return 'success';
+});
+
+const unprotectedAlertTitle = computed(() => {
+  const names = props.portfolio.rows.filter(r => !Number.isFinite(r.risk)).map(r => r.asset || r.name).join('、');
+  const marginNote = after.value.unprotectedMargin > 0
+    ? `，已暴露保证金 ${showAmount(after.value.unprotectedMargin)}`
+    : '';
+  return `${names || '部分持仓'} 尚未明确止损风险${marginNote}；补填止损价或预计亏损金额后会自动计入总风险。`;
+});
 
 function setValue(key, value) {
+  if (typeof props.portfolio.updateSetting === 'function') {
+    props.portfolio.updateSetting(key, value);
+    return;
+  }
   const model = props.portfolio;
   model[key] = value;
 }
@@ -243,23 +358,20 @@ function directionTagType(direction) {
   return 'info';
 }
 
-function kpiClass(key) {
-  if (key === 'pct' && after.value.exceeded) return 'risk-kpi--danger';
-  if (key === 'risk' || key === 'remaining') return 'risk-kpi--warn';
-  if (key === 'after' && Number.isFinite(after.value.after)) return 'risk-kpi--safe';
-  return '';
-}
-
-function show(value, key) {
-  if (!Number.isFinite(value)) return '—';
-  if (key === 'pct') return value.toFixed(2) + '%';
-  return value.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function formatCompact(value) {
+  return Number.isFinite(value)
+    ? value.toLocaleString('zh-CN', { maximumFractionDigits: 2 })
+    : '—';
 }
 
 function showAmount(value) {
   return Number.isFinite(value)
     ? value.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' USDT'
     : '—';
+}
+
+function showPct(value) {
+  return Number.isFinite(value) ? value.toFixed(2) + '%' : '—';
 }
 
 function goToRecord() {
@@ -445,45 +557,72 @@ function locate(id) {
 .metric-risk {
   color: #b43c1d;
 }
+.metric-unprotected {
+  color: #b45309;
+  font-size: 13.5px;
+}
 .risk-fields {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr));
+  gap: 10px 12px;
 }
 .risk-fields label {
   display: grid;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
+  font-size: 13px;
   font-weight: 600;
   color: var(--ink, #172e28);
 }
+.risk-meter {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #f5f9f8;
+  border: 1px solid #dfeae6;
+  display: grid;
+  gap: 8px;
+}
+.risk-meter-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 13.5px;
+}
+.risk-meter-head small {
+  color: var(--muted, #57686b);
+  font-size: 12px;
+}
 .risk-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
   gap: 10px;
 }
 .risk-kpi {
   display: grid;
-  gap: 5px;
+  gap: 4px;
   padding: 12px 14px;
   border-radius: 10px;
   background: #f4f8f7;
   border: 1px solid #e1ebe8;
   min-width: 0;
+  align-content: start;
 }
 .risk-kpi small {
   color: var(--muted, #57686b);
-  font-size: 12.5px;
+  font-size: 12px;
+  line-height: 1.4;
 }
 .risk-kpi b {
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 700;
   color: var(--ink, #172e28);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 .risk-panel--compact .risk-kpi b {
-  font-size: 15px;
+  font-size: 14.5px;
 }
 .risk-kpi--warn b {
   color: #a34317;
@@ -505,10 +644,6 @@ function locate(id) {
 .risk-alerts {
   display: grid;
   gap: 8px;
-}
-.risk-notes {
-  display: grid;
-  gap: 4px;
 }
 .risk-notes small {
   color: var(--muted, #57686b);

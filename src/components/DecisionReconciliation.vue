@@ -24,7 +24,10 @@
           label="决策日期"
         />
       </div>
-      <ReviewReport :audit="audit" />
+      <ReviewReport
+        :audit="audit"
+        section="money"
+      />
       <PlanDeviation :audit="audit" />
       <div id="review-reconciliation" />
     </div>

@@ -4,14 +4,14 @@ import { rememberInitialAmounts } from './reconciliationReturns.mjs';
 
 // Keep form elements and persistence out of the plan history rules.
 export function buildEntryDecision(previous, input, createId) {
-  const {asset, action, direction, thought, judgment, entryMood, investment, leverage, plan, after, at} = input;
+  const {asset, action, direction, thought, judgment, entryMood, investment, leverage, entryPrice, plan, after, at} = input;
   const old = previous?.psychology.decisionCheck;
   const subjectChanged = previous && (previous.asset !== asset || old.action !== action);
   if (subjectChanged && previous.psychology.processReview?.outcome) {
     return {error: '这条自检已有复盘。要记录其他标的或动作，请点「新记一条」。'};
   }
   const check = {...old, action, thought, judgment};
-  for (const [key, value] of Object.entries({investment, leverage, entryMood})) {
+  for (const [key, value] of Object.entries({investment, leverage, entryPrice, entryMood})) {
     if (value === undefined || value === '') delete check[key];
     else check[key] = value;
   }
@@ -30,7 +30,7 @@ export function buildEntryDecision(previous, input, createId) {
   if (Object.values(plan).some(Boolean)) {
     const unchanged = old?.plan && !planChanged && !subjectChanged &&
       old.thought === thought && old.judgment === judgment && (previous.direction || '') === direction &&
-      old.leverage === leverage && old.investment === investment;
+      old.leverage === leverage && old.investment === investment && old.entryPrice === entryPrice;
     const checkedAt = input.confirmingPlan && !after ? at : (unchanged && old.plan.checkedAt) || '';
     check.plan = {...plan, checkedAt};
   }

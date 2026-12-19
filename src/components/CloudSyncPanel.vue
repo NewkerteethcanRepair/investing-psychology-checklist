@@ -1,19 +1,8 @@
 <template>
   <section
-    class="panel cloud-panel"
+    class="cloud-panel-inline"
     aria-label="云端同步"
   >
-    <div>
-      <h2 id="sync-title">
-        日志存储
-      </h2>
-      <p
-        id="cloud-status"
-        aria-live="polite"
-      >
-        正在读取日志…
-      </p>
-    </div>
     <div class="cloud-actions">
       <el-button
         v-if="development"
@@ -23,6 +12,7 @@
         rel="noopener"
         plain
         type="primary"
+        size="small"
       >
         {{ preview ? '退出预览' : '示例预览' }}
       </el-button>
@@ -30,6 +20,7 @@
         id="guest-mode"
         native-type="button"
         class="hidden"
+        size="small"
       >
         切换到游客
       </el-button>
@@ -37,6 +28,8 @@
         id="cloud-login"
         class="hidden"
         native-type="button"
+        type="primary"
+        size="small"
       >
         登录 / 注册
       </el-button>
@@ -47,6 +40,7 @@
         <el-button
           id="cloud-logout"
           native-type="button"
+          size="small"
         >
           退出登录
         </el-button>

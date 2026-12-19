@@ -1,88 +1,65 @@
 <template>
   <main class="shell">
-    <div class="journal-title-bar">
-      <div
-        class="eyebrow"
-        :lang="headerLanguage"
-      >
+    <header class="journal-header">
+      <div class="journal-brand">
         <img
           :src="'./journal.svg'"
           alt=""
-          width="28"
-          height="28"
+          width="30"
+          height="30"
         >
-        {{ headerCopy.eyebrow }}
-      </div>
-      <el-select
-        class="journal-language"
-        :model-value="headerLanguage"
-        :lang="headerLanguage"
-        :aria-label="headerCopy.pickerLabel"
-        fit-input-width
-        @update:model-value="setHeaderLanguage"
-      >
-        <template #prefix>
-          <span
-            class="journal-language-globe"
-            aria-hidden="true"
-          />
-        </template>
-        <el-option
-          v-for="(copy, language) in headerMessages"
-          :key="language"
-          :label="copy.languageName"
-          :value="language"
-        >
-          <span class="journal-language-option">
-            <span :lang="language">{{ copy.languageName }}</span>
-            <span
-              v-if="language === headerLanguage"
-              aria-hidden="true"
-            >✓</span>
-          </span>
-        </el-option>
-      </el-select>
-    </div>
-    <header>
-      <div
-        class="hero"
-        :lang="headerLanguage"
-      >
-        <h1>
-          {{ headerCopy.title }}
-        </h1>
-        <p>
-          {{ headerCopy.intro }}
-        </p>
-      </div>
-      <div class="top-actions backup-row">
-        <el-button id="import-btn">
-          导入 OKX / 日志备份
-        </el-button>
-        <el-button
-          id="export-journal"
-          type="primary"
-          plain
-        >
-          导出完整备份
-        </el-button>
-        <input
-          id="import-file"
-          class="file-input"
-          type="file"
-          accept="application/json,.json,text/csv,.csv"
-        >
+        <div class="hero">
+          <h1>交易心理清单</h1>
+          <p>先记当下，平仓复盘，看清计划内盈亏与情绪成本。</p>
+        </div>
       </div>
     </header>
 
     <details
       id="cloud-account"
-      class="quick-detail"
-      open
+      class="account-bar"
     >
-      <summary>本机与云端</summary>
-      <CloudSyncPanel ref="accountPanel" />
+      <summary class="account-bar-summary">
+        <span class="account-bar-info">
+          <strong
+            id="sync-title"
+            class="account-pill"
+          >日志存储</strong>
+          <span
+            id="cloud-status"
+            class="account-status"
+            aria-live="polite"
+          >正在读取日志…</span>
+        </span>
+        <span class="account-toggle">账户与备份 ▾</span>
+      </summary>
+      <div class="account-bar-body">
+        <CloudSyncPanel ref="accountPanel" />
+        <div class="account-backup-actions">
+          <el-button
+            id="import-btn"
+            size="small"
+          >
+            导入 OKX / 日志备份
+          </el-button>
+          <el-button
+            id="export-journal"
+            type="primary"
+            plain
+            size="small"
+          >
+            导出完整备份
+          </el-button>
+          <input
+            id="import-file"
+            class="file-input"
+            type="file"
+            accept="application/json,.json,text/csv,.csv"
+          >
+        </div>
+      </div>
     </details>
+
     <nav
       class="tabs"
       aria-label="交易日志导航"
@@ -131,6 +108,7 @@
       <details
         id="local-drafts"
         class="panel"
+        hidden
       >
         <summary>本机草稿 <span id="draft-count">0</span></summary>
         <div id="draft-list" />
@@ -229,7 +207,7 @@
 </template>
 
 <script>
-import { computed, ref } from "vue";
+import { ref } from "vue";
 import DecisionBackfill from "./components/DecisionBackfill.vue";
 import DecisionArchive from "./components/DecisionArchive.vue";
 import ExitAdjustments from "./components/ExitAdjustments.vue";
@@ -241,99 +219,119 @@ import useJournal from "./composables/useJournal.js";
 import DecisionReconciliation from "./components/DecisionReconciliation.vue";
 import PsychologyAnalysis from "./components/PsychologyAnalysis.vue";
 
-const headerLanguageKey = "trading-journal-header-language";
-const headerMessages = {
-  en: {
-    languageName: "English",
-    pickerLabel: "Title language",
-    eyebrow: "Investment psychology · Personal trading journal",
-    title: "Trading Psychology Journal",
-    intro: "Start with the symbol and add your reasoning later. For past trades, select the original entry time.",
-  },
-  "zh-CN": {
-    languageName: "简体中文",
-    pickerLabel: "标题语言",
-    eyebrow: "投资心理学 · 个人交易日志",
-    title: "交易心理清单",
-    intro: "先记标的，稍后补充判断。过去的交易可选择实际开仓时间。",
-  },
-};
-
-function preferredHeaderLanguage() {
-  try {
-    const saved = localStorage.getItem(headerLanguageKey);
-    return Object.hasOwn(headerMessages, saved) ? saved : "en";
-  } catch {
-    return "en";
-  }
-}
-
 export default {
   name: "App",
-  components: { DecisionBackfill, DecisionArchive, ExitAdjustments, TradeEntryForm, CloudSyncPanel, ExecutionHistory, TradeHistory, DecisionReconciliation, PsychologyAnalysis },
+  components: {
+    DecisionBackfill,
+    DecisionArchive,
+    ExitAdjustments,
+    TradeEntryForm,
+    CloudSyncPanel,
+    ExecutionHistory,
+    TradeHistory,
+    DecisionReconciliation,
+    PsychologyAnalysis,
+  },
   setup() {
     const accountPanel = ref(null);
     const backfillEditor = ref(null);
     const archiveEditor = ref(null);
     const adjustmentEditor = ref(null);
-    const headerLanguage = ref(preferredHeaderLanguage());
-    const headerCopy = computed(() => headerMessages[headerLanguage.value]);
-
-    function setHeaderLanguage(language) {
-      if (!Object.hasOwn(headerMessages, language)) return;
-      headerLanguage.value = language;
-      try {
-        localStorage.setItem(headerLanguageKey, language);
-      } catch {
-        // The switch still works when browser storage is unavailable.
-      }
-    }
-
     const { executionRecords, portfolio, audit } = useJournal(backfillEditor, adjustmentEditor, archiveEditor, accountPanel);
-    return { audit, portfolio, executionRecords, accountPanel, backfillEditor, adjustmentEditor, archiveEditor, headerLanguage, headerCopy, headerMessages, setHeaderLanguage };
+    return { audit, portfolio, executionRecords, accountPanel, backfillEditor, adjustmentEditor, archiveEditor };
   },
 };
 </script>
 
 <style scoped>
-.journal-title-bar {
+.journal-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  margin-bottom: 10px;
 }
-.journal-language {
+.journal-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.journal-brand img {
   flex: none;
-  width: 126px;
 }
-.journal-language-globe {
-  position: relative;
-  display: block;
-  width: 15px;
-  height: 15px;
-  border: 1px solid currentColor;
-  border-radius: 50%;
+.journal-brand .hero h1 {
+  margin: 0;
+  font-size: 24px;
+  line-height: 1.25;
+}
+.journal-brand .hero p {
+  margin: 3px 0 0;
+  font-size: 13.5px;
   color: var(--muted);
 }
-.journal-language-globe::before,
-.journal-language-globe::after {
-  position: absolute;
-  content: "";
+.account-bar {
+  margin: 0 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  padding: 0 14px;
 }
-.journal-language-globe::before {
-  inset: 0 3px;
-  border-inline: 1px solid currentColor;
-  border-radius: 50%;
-}
-.journal-language-globe::after {
-  inset: 50% 0 auto;
-  border-top: 1px solid currentColor;
-  transform: translateY(-50%);
-}
-.journal-language-option {
+.account-bar-summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 7px;
+  gap: 10px;
+  padding: 9px 0;
+  cursor: pointer;
+  list-style: none;
+  font-size: 13px;
+}
+.account-bar-summary::-webkit-details-marker {
+  display: none;
+}
+.account-bar-info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-width: 0;
+}
+.account-pill {
+  flex: none;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--mint);
+  color: var(--green-dark);
+  font-size: 12px;
+  font-weight: 700;
+}
+.account-status {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.account-toggle {
+  flex: none;
+  color: var(--green);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.account-bar-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 0 12px;
+  border-top: 1px solid var(--line);
+}
+.account-backup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.account-backup-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 </style>

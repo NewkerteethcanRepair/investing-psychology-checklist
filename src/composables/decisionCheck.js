@@ -10,14 +10,18 @@ import { localMinute, investmentText, displayTime, actions, readPositionExit, ex
 import AddPositionPlan from '../components/AddPositionPlan.vue';
 import { currentNotional, previewAdd } from './addPosition.mjs';
 import { buildEntryDecision } from './entryDecision.mjs';
+import { computeEntryPreview } from './entrySizing.mjs';
 import { notifySaved as notifyLocalSaved, notifyInfo, notifyWarning, notifyError } from './journalDialogs';
 
 export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tradeLabel, esc, id, today, stamp, save, saveBatch, drafts, dialog, reopen, notifySaved = notifyLocalSaved}) {
   host.innerHTML = decisionFormMarkup();
   const form = host.querySelector('form');
-  const {asset, action, direction, leverage, investment, thought, judgment, invalidation, saveDecision, parentTradeId: parentField, changeSize, positionReason, planOnly} = form.elements;
+  const {asset, action, direction, leverage, investment, entryPrice, thought, judgment, invalidation, saveDecision, parentTradeId: parentField, changeSize, positionReason, planOnly} = form.elements;
   const instrument = form.querySelector('[data-entry-instrument]');
   const preview = form.querySelector('.investment-preview');
+  const sizingPreview = form.querySelector('[data-sizing-preview]');
+  let autoFilledRisk = false;
+  let autoFilledProfit = false;
   const parentArea = form.querySelector('[data-position-parent]');
   const addHost = form.querySelector('[data-add-plan]');
   const reduceHost = form.querySelector('[data-reduce-plan]');
@@ -124,6 +128,74 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
     if (!batchMode()) return [asset.value.trim()];
     const names = asset.value.split(/[，,、；;\s]+/).filter(Boolean);
     return [...new Map(names.map(name => [name.toUpperCase(), name])).values()];
+  }
+  function formatAmount(value) {
+    return Number(value).toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+  }
+  function updateSizing(allowAutoFill = false) {
+    const isEntry = action.value === 'entry' || action.value === 'reentry';
+    if (!isEntry || !sizingPreview) {
+      if (sizingPreview) {
+        sizingPreview.hidden = true;
+        sizingPreview.replaceChildren();
+      }
+      return;
+    }
+    const riskField = form.elements.riskAtStop;
+    const profitField = form.elements.profitAtTake;
+    const stopField = form.elements.stop;
+    const tpField = form.elements.takeProfit;
+    const calc = computeEntryPreview({
+      direction: direction.value,
+      investment: investment.value === '' ? undefined : investment.valueAsNumber,
+      leverage: leverage.value === '' ? undefined : leverage.valueAsNumber,
+      entryPrice: entryPrice.value === '' ? undefined : entryPrice.valueAsNumber,
+      stop: stopField?.value,
+      takeProfit: tpField?.value,
+      riskAtStop: autoFilledRisk ? '' : riskField?.value,
+      profitAtTake: autoFilledProfit ? '' : profitField?.value,
+      equity: portfolio.equity,
+      singleRiskPct: portfolio.singleRiskPct,
+    });
+    if (allowAutoFill) {
+      if (riskField && (autoFilledRisk || !riskField.value.trim())) {
+        if (calc.autoRisk !== null) {
+          riskField.value = Number(calc.autoRisk.toFixed(2)) + ' USDT';
+          autoFilledRisk = true;
+        } else if (autoFilledRisk) {
+          riskField.value = '';
+          autoFilledRisk = false;
+        }
+      }
+      if (profitField && (autoFilledProfit || !profitField.value.trim())) {
+        if (calc.autoProfit !== null) {
+          profitField.value = Number(calc.autoProfit.toFixed(2)) + ' USDT';
+          autoFilledProfit = true;
+        } else if (autoFilledProfit) {
+          profitField.value = '';
+          autoFilledProfit = false;
+        }
+      }
+    }
+    const lines = [];
+    for (const warning of calc.warnings) {
+      lines.push(`<div class="sizing-line sizing-line--warn">⚠️ ${esc(warning)}</div>`);
+    }
+    const parts = [];
+    if (calc.stopPct !== null) parts.push(`止损幅度 ${(calc.stopPct * 100).toFixed(2)}%`);
+    if (calc.rr !== null) parts.push(`计划盈亏比 1 : ${Number(calc.rr.toFixed(2))}`);
+    if (calc.riskPctOfEquity !== null) parts.push(`占总权益 ${calc.riskPctOfEquity.toFixed(2)}%`);
+    if (parts.length) lines.push(`<div class="sizing-line">${esc(parts.join(' · '))}</div>`);
+    if (calc.inferredStopPrice !== null) {
+      lines.push(`<div class="sizing-line">💡 按当前预计亏损推算，${esc(direction.value)}止损价约 <strong>${esc(Number(calc.inferredStopPrice.toPrecision(6)))}</strong></div>`);
+    }
+    if (calc.maxNotional !== null && calc.riskBudget !== null) {
+      lines.push(`<div class="sizing-line${calc.exceedsSingleRisk ? ' sizing-line--warn' : ''}">${calc.exceedsSingleRisk ? '⚠️' : '💡'} 按单笔 ${esc(calc.singleRiskPct)}% 预算（${esc(formatAmount(calc.riskBudget))} USDT）：建议名义仓位 ≤ <strong>${esc(formatAmount(calc.maxNotional))} USDT</strong>（${esc(calc.leverage)}× 保证金 ≤ <strong>${esc(formatAmount(calc.maxMargin))} USDT</strong>）${calc.exceedsSingleRisk ? `；当前预计亏损 ${esc(formatAmount(calc.effectiveRisk))} USDT 已超单笔预算` : ''}</div>`);
+    } else if (calc.exceedsSingleRisk && calc.riskBudget !== null) {
+      lines.push(`<div class="sizing-line sizing-line--warn">⚠️ 当前预计亏损 ${esc(formatAmount(calc.effectiveRisk))} USDT，已超过单笔风险预算 ${esc(formatAmount(calc.riskBudget))} USDT（${esc(calc.singleRiskPct)}%）。</div>`);
+    }
+    sizingPreview.innerHTML = lines.join('');
+    sizingPreview.hidden = lines.length === 0;
   }
   function updateInvestment(count = symbols().length) {
     preview.textContent = investment.disabled ? '' : investmentText({
@@ -302,7 +374,7 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
     renderedAction = action.value;
     const isEntry = renderedAction === 'entry' || renderedAction === 'reentry';
     instrument.hidden = !isEntry;
-    direction.disabled = leverage.disabled = investment.disabled = !isEntry;
+    direction.disabled = leverage.disabled = investment.disabled = entryPrice.disabled = !isEntry;
     invalidationField.hidden = !isEntry;
     invalidation.disabled = !isEntry;
     const selectedFields = planFields(renderedAction);
@@ -336,6 +408,9 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
     direction.value = trade?.direction || '';
     leverage.value = check?.leverage ?? '';
     investment.value = check?.investment ?? '';
+    entryPrice.value = check?.entryPrice ?? '';
+    autoFilledRisk = false;
+    autoFilledProfit = false;
     for (const input of actionInputs) input.disabled = Boolean(trade) &&
       (input.value !== check.action);
     thought.value = check?.thought || '';
@@ -362,6 +437,7 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
       for (const field of savedAdd.autoEstimates || []) delete add.edits[field];
     }
     updatePositionFields();
+    updateSizing(false);
     details.open = Boolean(!details.hidden && check?.plan);
     newRecord.hidden = Boolean(dialog) || !trade;
     reopenButton.hidden = newRecord.hidden || Boolean(editingPosition);
@@ -380,6 +456,7 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
     }
     if (event.target === timing) notes.open = timing.value === 'before' || Boolean(thought.value || judgment.value || (!invalidation.disabled && invalidation.value));
     if (event.target === timing || event.target === planOnly) updatePositionFields();
+    if (event.target === direction) updateSizing(true);
     if (event.target === asset) updateBatch(false);
     cache();
   });
@@ -388,6 +465,15 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
     if (event.target === asset) updateBatch(false);
     if (event.target === changeSize) syncAdd();
     if (event.target === investment || event.target === leverage) updateInvestment();
+    if (event.target.name === 'riskAtStop') {
+      autoFilledRisk = false;
+      updateSizing(false);
+    } else if (event.target.name === 'profitAtTake') {
+      autoFilledProfit = false;
+      updateSizing(false);
+    } else if (['investment', 'leverage', 'entryPrice', 'stop', 'takeProfit'].includes(event.target.name)) {
+      updateSizing(true);
+    }
     if (event.target.name !== 'action') cache();
   });
   form.addEventListener('submit', async event => {
@@ -488,6 +574,7 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
       thought: thought.value.trim(), judgment: judgment.value.trim(), entryMood, mindset,
       investment: investment.disabled || investment.value === '' ? undefined : investment.valueAsNumber,
       leverage: leverage.disabled || leverage.value === '' ? undefined : leverage.valueAsNumber,
+      entryPrice: entryPrice.disabled || entryPrice.value === '' ? undefined : entryPrice.valueAsNumber,
       after, closed: alreadyClosed.checked, at, date: after ? eventDate : today(),
       occurred: occurred.value, executedAt: eventTime.toISOString(), confirmingPlan,
       plan,
@@ -610,5 +697,5 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
   function refreshRecord(trade) {
     if (trade.id === recordId && discard.hidden) loadRecord(trade);
   }
-  return {open, openBackfill, restore, refreshRecord, reset: () => loadRecord(null, 'entry'), refreshParents};
+  return {open, openBackfill, restore, refreshRecord, reset: () => loadRecord(null, 'entry'), refreshParents, refreshSizing: () => updateSizing(false)};
 }

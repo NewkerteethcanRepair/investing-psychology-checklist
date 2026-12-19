@@ -23,9 +23,11 @@ export function decisionFormMarkup() {
       <label class="field"><span>方向（选填）</span><select name="direction"><option value="">选择方向</option>${Object.values(tradeDirections).map(direction => `<option>${direction}</option>`).join('')}</select></label>
       <label class="field"><span>每笔投入金额（选填，USDT）</span><input name="investment" type="number" inputmode="decimal" min="0.00000001" step="any" placeholder="现货填本金，合约填保证金"></label>
       <label class="field"><span>杠杆倍数（选填）</span><input name="leverage" type="number" min="1" step="any" placeholder="留空按 1 倍估算"></label>
+      <label class="field"><span>入场价（选填）</span><input name="entryPrice" type="number" inputmode="decimal" min="0.0000000001" step="any" placeholder="填了可自动算 SL/TP 盈亏和建议仓位"></label>
       <output class="investment-preview" hidden></output>
     </div>
     <div class="holding-fields exit-plan-inputs" data-entry-exits hidden>${planFieldMarkup(exitPlanFields)}</div>
+    <div class="sizing-preview" data-sizing-preview hidden aria-live="polite"></div>
     <div data-position-parent hidden>
       <label class="field"><span>对应的原交易</span><select name="parentTradeId"></select></label>
       <label class="field"><span data-position-size-label>实际数量 / 比例</span><input name="changeSize" maxlength="80" placeholder="例如 150 USDT 或 25%"></label>
