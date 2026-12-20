@@ -5,27 +5,28 @@
 
 const DAY_MS = 86400000;
 
+// Blue-chip non-meme crypto demo universe (zero SHIB/DOGE/PEPE/WIF).
 const CRYPTO_SPECS = [
-  { symbol: 'BTC', basePrice: 78000, vol24h: 8.5e9, drift: 0.0024, vol: 0.022, regime: 'calm_trend' },
-  { symbol: 'ETH', basePrice: 2950, vol24h: 5.2e9, drift: 0.0018, vol: 0.027, regime: 'calm_trend' },
-  { symbol: 'XRP', basePrice: 0.85, vol24h: 1.9e9, drift: 0.0026, vol: 0.038, regime: 'wick_bull' },
-  { symbol: 'BNB', basePrice: 590, vol24h: 9.2e8, drift: 0.0020, vol: 0.021, regime: 'tail_improve' },
-  { symbol: 'SOL', basePrice: 145, vol24h: 2.6e9, drift: 0.0042, vol: 0.036, regime: 'breakout' },
-  { symbol: 'DOGE', basePrice: 0.21, vol24h: 2.1e9, drift: 0.0022, vol: 0.048, regime: 'wick_bull' },
-  { symbol: 'ADA', basePrice: 0.62, vol24h: 6.8e8, drift: 0.0005, vol: 0.032, regime: 'range' },
-  { symbol: 'SUI', basePrice: 2.1, vol24h: 1.4e9, drift: 0.0048, vol: 0.044, regime: 'breakout' },
-  { symbol: 'LINK', basePrice: 16.5, vol24h: 5.6e8, drift: 0.0030, vol: 0.033, regime: 'flow' },
-  { symbol: 'AVAX', basePrice: 31, vol24h: 6.1e8, drift: 0.0015, vol: 0.037, regime: 'tail_improve' },
-  { symbol: 'TON', basePrice: 5.4, vol24h: 3.9e8, drift: -0.0002, vol: 0.031, regime: 'range' },
-  { symbol: 'LTC', basePrice: 82, vol24h: 4.1e8, drift: 0.0004, vol: 0.026, regime: 'tail_improve' },
-  { symbol: 'UNI', basePrice: 9.4, vol24h: 3.7e8, drift: 0.0010, vol: 0.034, regime: 'range' },
-  { symbol: 'NEAR', basePrice: 4.8, vol24h: 4.4e8, drift: -0.0008, vol: 0.039, regime: 'weak' },
-  { symbol: 'AAVE', basePrice: 185, vol24h: 4.8e8, drift: 0.0036, vol: 0.035, regime: 'flow' },
-  { symbol: 'PEPE', basePrice: 0.000014, vol24h: 1.3e9, drift: -0.0015, vol: 0.054, regime: 'choppy' },
-  { symbol: 'APT', basePrice: 8.7, vol24h: 3.5e8, drift: -0.0012, vol: 0.040, regime: 'weak' },
-  { symbol: 'ARB', basePrice: 0.78, vol24h: 5.1e8, drift: -0.0018, vol: 0.038, regime: 'downtrend' },
-  { symbol: 'OP', basePrice: 1.65, vol24h: 3.8e8, drift: -0.0022, vol: 0.041, regime: 'downtrend' },
-  { symbol: 'WIF', basePrice: 2.35, vol24h: 7.4e8, drift: -0.0026, vol: 0.058, regime: 'downtrend' },
+  { symbol: 'BTC', basePrice: 78000, mcapUsd: 1.54e12, vol24h: 8.5e9, drift: 0.0024, vol: 0.022, regime: 'calm_trend' },
+  { symbol: 'ETH', basePrice: 2950, mcapUsd: 3.55e11, vol24h: 5.2e9, drift: 0.0018, vol: 0.027, regime: 'calm_trend' },
+  { symbol: 'XRP', basePrice: 0.85, mcapUsd: 1.28e11, vol24h: 1.9e9, drift: 0.0026, vol: 0.038, regime: 'wick_bull' },
+  { symbol: 'BNB', basePrice: 590, mcapUsd: 8.6e10, vol24h: 9.2e8, drift: 0.0020, vol: 0.021, regime: 'tail_improve' },
+  { symbol: 'SOL', basePrice: 145, mcapUsd: 7.4e10, vol24h: 2.6e9, drift: 0.0042, vol: 0.036, regime: 'breakout' },
+  { symbol: 'TRX', basePrice: 0.24, mcapUsd: 2.1e10, vol24h: 7.5e8, drift: 0.0012, vol: 0.024, regime: 'calm_trend' },
+  { symbol: 'ADA', basePrice: 0.62, mcapUsd: 2.2e10, vol24h: 6.8e8, drift: 0.0005, vol: 0.032, regime: 'range' },
+  { symbol: 'SUI', basePrice: 2.1, mcapUsd: 1.1e10, vol24h: 1.4e9, drift: 0.0048, vol: 0.044, regime: 'breakout' },
+  { symbol: 'LINK', basePrice: 16.5, mcapUsd: 1.05e10, vol24h: 5.6e8, drift: 0.0030, vol: 0.033, regime: 'flow' },
+  { symbol: 'XLM', basePrice: 0.31, mcapUsd: 9.6e9, vol24h: 4.5e8, drift: 0.0019, vol: 0.036, regime: 'wick_bull' },
+  { symbol: 'AVAX', basePrice: 31, mcapUsd: 9.2e9, vol24h: 6.1e8, drift: 0.0015, vol: 0.037, regime: 'tail_improve' },
+  { symbol: 'HBAR', basePrice: 0.19, mcapUsd: 7.8e9, vol24h: 4.2e8, drift: 0.0010, vol: 0.035, regime: 'range' },
+  { symbol: 'BCH', basePrice: 410, mcapUsd: 8.1e9, vol24h: 4.6e8, drift: 0.0008, vol: 0.029, regime: 'tail_improve' },
+  { symbol: 'TON', basePrice: 5.4, mcapUsd: 7.4e9, vol24h: 3.9e8, drift: -0.0002, vol: 0.031, regime: 'range' },
+  { symbol: 'LTC', basePrice: 82, mcapUsd: 6.2e9, vol24h: 4.1e8, drift: 0.0004, vol: 0.026, regime: 'tail_improve' },
+  { symbol: 'DOT', basePrice: 5.8, mcapUsd: 5.6e9, vol24h: 3.8e8, drift: -0.0006, vol: 0.034, regime: 'weak' },
+  { symbol: 'UNI', basePrice: 9.4, mcapUsd: 5.4e9, vol24h: 3.7e8, drift: 0.0010, vol: 0.034, regime: 'range' },
+  { symbol: 'AAVE', basePrice: 185, mcapUsd: 4.8e9, vol24h: 4.8e8, drift: 0.0036, vol: 0.035, regime: 'flow' },
+  { symbol: 'NEAR', basePrice: 4.8, mcapUsd: 4.5e9, vol24h: 4.4e8, drift: -0.0008, vol: 0.039, regime: 'weak' },
+  { symbol: 'APT', basePrice: 8.7, mcapUsd: 4.1e9, vol24h: 3.5e8, drift: -0.0012, vol: 0.040, regime: 'downtrend' },
 ];
 
 const STOCK_SPECS = [
@@ -58,11 +59,13 @@ export function buildDemoUniverse({
   assetClass = 'crypto',
   exchangeMode = 'fused',
   instType = 'SWAP',
+  limit = 15,
   bars = 300,
   now = Date.now(),
 } = {}) {
   const cls = assetClass === 'stock' ? 'stock' : 'crypto';
-  const specs = cls === 'stock' ? STOCK_SPECS : CRYPTO_SPECS;
+  const allSpecs = cls === 'stock' ? STOCK_SPECS : CRYPTO_SPECS;
+  const specs = allSpecs.slice(0, Math.max(5, Math.min(allSpecs.length, Number(limit) || allSpecs.length)));
   const endTs = Math.floor(now / DAY_MS) * DAY_MS - DAY_MS;
   const suffix = instType === 'SWAP' ? '-USDT-SWAP' : '-USDT';
   const seedBase = cls === 'stock' ? 20269901 : 20261118;
@@ -133,7 +136,7 @@ export function buildDemoUniverse({
     }
 
     const fundingByExchange = {};
-    if (instType === 'SWAP') {
+    if (cls === 'crypto' && instType === 'SWAP') {
       const fundingStep = 8 * 3600000;
       const fundingCount = 100;
       const lastFundingTs = Math.floor((endTs + DAY_MS) / fundingStep) * fundingStep;
@@ -168,6 +171,7 @@ export function buildDemoUniverse({
       instId: spec.symbol + suffix,
       symbol: spec.symbol,
       mcapRank: idx + 1,
+      mcapUsd: spec.mcapUsd ?? null,
       last: close,
       volCcy24h: spec.vol24h,
       volByExchange: {

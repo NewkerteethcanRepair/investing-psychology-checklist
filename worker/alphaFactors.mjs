@@ -19,6 +19,12 @@ const STOCK_EQUITY_LIST = [
 ];
 const STOCK_EQUITY_SET = new Set(STOCK_EQUITY_LIST);
 const COMMODITY_SET = new Set(['XAU', 'XAG', 'PAXG', 'XAUT', 'WTI', 'USO', 'GLD', 'SLV', 'OIL']);
+const MEME_BASES = new Set([
+  'SHIB', 'DOGE', 'PEPE', 'WIF', 'BONK', 'FLOKI', 'TRUMP', 'MELANIA', 'PENGU',
+  'FARTCOIN', 'PNUT', 'POPCAT', 'BRETT', 'MOG', 'MEW', 'NEIRO', 'TURBO', 'MEME',
+  'BOME', 'PEOPLE', 'BABYDOGE', 'NOT', 'DOGS', 'ACT', 'GOAT', 'MOODENG', 'CHILLGUY',
+  'LUNC', 'USTC', 'CAT', 'NEIROETH', 'SATS', 'RATS', 'ORDI',
+]);
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -42,9 +48,10 @@ function parseCustomSymbols(param) {
     .filter(Boolean);
 }
 
-function matchesAssetClass(base, assetClass) {
+function matchesAssetClass(base, assetClass, excludeMeme = true) {
   if (STABLE_BASES.has(base)) return false;
   if (assetClass === 'stock') return STOCK_EQUITY_SET.has(base);
+  if (excludeMeme && MEME_BASES.has(base)) return false;
   return !STOCK_EQUITY_SET.has(base) && !COMMODITY_SET.has(base);
 }
 

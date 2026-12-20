@@ -119,25 +119,27 @@ const nw1 = neweyWestTTest(rawShocks, 1);
 const nw7 = neweyWestTTest(rawShocks, 7);
 assert.ok(nw7.tStat < nw1.tStat && nw7.pValue > nw1.pValue);
 
-// 6. Strict asset-class separation in offline Demo universes (crypto vs stock).
-const cryptoDemo = buildDemoUniverse({ assetClass: 'crypto', exchangeMode: 'fused', instType: 'SWAP', bars: 300 });
+// 6. Strict asset-class separation: crypto = Top 15 blue-chip (no meme) & 7 factors; stock = strictly 5 AF_1118 factors.
+const cryptoDemo = buildDemoUniverse({ assetClass: 'crypto', exchangeMode: 'fused', instType: 'SWAP', limit: 15, bars: 300 });
+assert.equal(cryptoDemo.coins.length, 15);
 assert.equal(cryptoDemo.coins[0].symbol, 'BTC');
 assert.equal(cryptoDemo.coins[0].mcapRank, 1);
-assert.ok(!cryptoDemo.coins.some(c => ['NVDA', 'TSLA', 'AAPL'].includes(c.symbol)));
+assert.ok(!cryptoDemo.coins.some(c => ['NVDA', 'TSLA', 'AAPL', 'SHIB', 'DOGE', 'PEPE', 'WIF'].includes(c.symbol)));
 
 const cryptoEval = evaluateFactorUniverse(cryptoDemo.coins, { assetClass: 'crypto', weightRecent: true, horizon: 7, lookback: 120, sortBy: 'tstat' });
-assert.equal(cryptoEval.coinCount, 20);
-assert.equal(cryptoEval.dualExchangeCount, 20);
+assert.equal(cryptoEval.coinCount, 15);
+assert.equal(cryptoEval.dualExchangeCount, 15);
 assert.equal(cryptoEval.leaderboard.length, 7);
 assert.ok(cryptoEval.leaderboard.every(f => Number.isFinite(f.meanIC) && Number.isFinite(f.tStat) && Number.isFinite(f.pValue)));
 
-const stockDemo = buildDemoUniverse({ assetClass: 'stock', exchangeMode: 'fused', instType: 'SWAP', bars: 300 });
+const stockDemo = buildDemoUniverse({ assetClass: 'stock', exchangeMode: 'fused', instType: 'SWAP', limit: 15, bars: 300 });
 assert.equal(stockDemo.coins[0].symbol, 'NVDA');
 assert.ok(!stockDemo.coins.some(c => ['BTC', 'ETH', 'SOL'].includes(c.symbol)));
 const stockEval = evaluateFactorUniverse(stockDemo.coins, { assetClass: 'stock', weightRecent: true, horizon: 7, lookback: 120, sortBy: 'tstat' });
 assert.equal(stockEval.coinCount, 15);
-assert.equal(stockEval.leaderboard.length, 7);
-assert.ok(stockEval.coins.every(c => Number.isFinite(c.resmom) && Number.isFinite(c.carry)));
+assert.equal(stockEval.leaderboard.length, 5);
+assert.deepEqual(stockEval.leaderboard.map(f => f.key).sort(), ['brk', 'cmf', 'dti', 'rm12', 'seq']);
+assert.ok(stockEval.coins.every(c => c.resmom === null && c.carry === null));
 
 // 7. Unconfirmed forming bar (closedOnly=false) never leaks into historical leaderboard.
 const withForming = cryptoDemo.coins.map((coin, idx) => {

@@ -11,7 +11,6 @@ import {
 } from './factors.mjs';
 
 const CORE_KEYS = FACTOR_META.filter(m => !m.extension).map(m => m.key);
-const ALL_KEYS = FACTOR_META.map(m => m.key);
 
 function averageRanks(values) {
   const n = values.length;
@@ -373,6 +372,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
       instId: coin.instId || coin.symbol,
       symbol: coin.symbol || String(coin.instId || '').split('-')[0],
       mcapRank: Number.isFinite(coin.mcapRank) ? coin.mcapRank : null,
+      mcapUsd: Number.isFinite(coin.mcapUsd) ? coin.mcapUsd : null,
       last: Number.isFinite(Number(coin.last)) ? Number(coin.last) : series[series.length - 1].close,
       volCcy24h: Number.isFinite(Number(coin.volCcy24h)) ? Number(coin.volCcy24h) : null,
       volByExchange: coin.volByExchange || {},
@@ -397,32 +397,36 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
     };
   }
 
-  // Build asset-class-appropriate benchmark log-return map for RESMOM20:
-  // Crypto -> BTC (fallback pool mean); Stock -> SPY/QQQ (fallback equal-weight stock pool mean).
-  const benchmarkCoin = assetClass === 'stock'
-    ? (prepared.find(c => c.symbol === 'SPY') || prepared.find(c => c.symbol === 'QQQ') || null)
-    : (prepared.find(c => c.symbol === 'BTC') || null);
-  const benchmarkLogRetByTs = new Map();
-  if (benchmarkCoin) {
-    for (const point of benchmarkCoin.series) {
-      if (Number.isFinite(point.logRet)) benchmarkLogRetByTs.set(point.ts, point.logRet);
-    }
-  } else {
-    const retBuckets = new Map();
-    for (const coin of prepared) {
-      for (const point of coin.series) {
-        if (!Number.isFinite(point.logRet)) continue;
-        if (!retBuckets.has(point.ts)) retBuckets.set(point.ts, []);
-        retBuckets.get(point.ts).push(point.logRet);
+  const activeFactorMeta = assetClass === 'stock'
+    ? FACTOR_META.filter(m => !m.extension)
+    : FACTOR_META;
+  const activeFactorKeys = activeFactorMeta.map(m => m.key);
+
+  // Build BTC benchmark log-return map for RESMOM20 (crypto pool only; stock pool uses pure AF_1118 5 factors).
+  if (assetClass === 'crypto') {
+    const benchmarkCoin = prepared.find(c => c.symbol === 'BTC') || null;
+    const benchmarkLogRetByTs = new Map();
+    if (benchmarkCoin) {
+      for (const point of benchmarkCoin.series) {
+        if (Number.isFinite(point.logRet)) benchmarkLogRetByTs.set(point.ts, point.logRet);
+      }
+    } else {
+      const retBuckets = new Map();
+      for (const coin of prepared) {
+        for (const point of coin.series) {
+          if (!Number.isFinite(point.logRet)) continue;
+          if (!retBuckets.has(point.ts)) retBuckets.set(point.ts, []);
+          retBuckets.get(point.ts).push(point.logRet);
+        }
+      }
+      for (const [ts, rets] of retBuckets.entries()) {
+        benchmarkLogRetByTs.set(ts, mean(rets));
       }
     }
-    for (const [ts, rets] of retBuckets.entries()) {
-      benchmarkLogRetByTs.set(ts, mean(rets));
-    }
-  }
 
-  for (const coin of prepared) {
-    attachResidualMomentum(coin.series, benchmarkLogRetByTs, 20);
+    for (const coin of prepared) {
+      attachResidualMomentum(coin.series, benchmarkLogRetByTs, 20);
+    }
   }
 
   const minCoinsPerDate = Math.max(3, Math.ceil(prepared.length * 0.4));
@@ -447,6 +451,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
       instId: coin.instId,
       symbol: coin.symbol,
       mcapRank: coin.mcapRank,
+      mcapUsd: coin.mcapUsd,
       exchanges: coin.exchanges,
       dualExchange: coin.exchanges.length >= 2,
       byExchange: latest.byExchange || {},
@@ -477,7 +482,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
   });
 
   const topSymbolsByFactor = {};
-  for (const meta of FACTOR_META) {
+  for (const meta of activeFactorMeta) {
     const valid = coinRows
       .filter(row => Number.isFinite(row[meta.key]))
       .sort((a, b) => b[meta.key] - a[meta.key]);
@@ -493,9 +498,9 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
 
   for (const row of coinRows) {
     const corePcts = CORE_KEYS.map(k => row.percentiles[k]).filter(Number.isFinite);
-    const allPcts = ALL_KEYS.map(k => row.percentiles[k]).filter(Number.isFinite);
+    const activePcts = activeFactorKeys.map(k => row.percentiles[k]).filter(Number.isFinite);
     row.af1118Score = corePcts.length ? mean(corePcts) : null;
-    row.compositeScore = allPcts.length ? mean(allPcts) : null;
+    row.compositeScore = activePcts.length ? mean(activePcts) : null;
   }
 
   // 2. Rolling factor evaluation over the last `lookback` strictly-confirmed dates
@@ -503,7 +508,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
   const evalStartIndex = Math.max(0, evalEndIndex - lookback + 1);
   const recent30Start = Math.max(0, evalEndIndex - 30 + 1);
 
-  const leaderboard = FACTOR_META.map(meta => {
+  const leaderboard = activeFactorMeta.map(meta => {
     const ics = [];
     const recent30Ics = [];
     const lsReturns = [];

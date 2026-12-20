@@ -8,7 +8,7 @@
       <div class="alpha-head">
         <div class="alpha-head-title">
           <div class="alpha-title-row">
-            <h2>AF_1118+ · 7 因子双所日线监控</h2>
+            <h2>{{ query.assetClass === 'stock' ? 'AF_1118 · 股票 5 因子日线监控' : 'AF_1118+ · 加密 7 因子双所日线监控' }}</h2>
             <el-tag
               type="info"
               effect="plain"
@@ -22,11 +22,13 @@
               effect="light"
               round
             >
-              {{ query.assetClass === 'stock' ? '股票池' : '加密池' }} {{ report.coinCount }} 标的{{ report.dualExchangeCount ? `（双所 ${report.dualExchangeCount}）` : '' }}
+              {{ query.assetClass === 'stock' ? '股票池' : '加密蓝筹池' }} {{ report.coinCount }} 标的{{ report.dualExchangeCount ? `（双所 ${report.dualExchangeCount}）` : '' }}
             </el-tag>
           </div>
           <p class="alpha-subtitle">
-            加密货币与股票合约严格独立横截面排名（绝不混排）；OKX 与币安分别独立算因子后取均值（成交量与市值均不累加），含 AF_1118 5 核心 + 残差动量 + 资金费率反向及 Newey-West t/p 检验。
+            {{ query.assetClass === 'stock'
+              ? '股票合约池严格仅使用 AF_1118 原 5 因子（BRK20 · RM12 · SEQ10 · CMF20 · DTI 20/60），OKX 与币安独立算因子后取均值，绝不混入加密因子。'
+              : '加密货币池默认市值前 15（≥ $30亿且过滤 Meme/空气币），OKX 与币安独立算因子后取均值（成交量与市值均不累加），展示 AF_1118 5 核心 + 残差动量 + 资金费率反向。' }}
           </p>
         </div>
         <div class="alpha-head-actions">
@@ -69,16 +71,16 @@
           @change="onAssetClassChange()"
         >
           <el-radio-button value="crypto">
-            加密货币池（按全球市值）
+            加密货币蓝筹池（7 因子）
           </el-radio-button>
           <el-radio-button value="stock">
-            股票合约池（独立横截面）
+            股票合约池（纯 5 因子）
           </el-radio-button>
         </el-radio-group>
         <small class="asset-class-note">
           {{ query.assetClass === 'stock'
-            ? '仅包含 OKX / 币安上线的美股及权益类永续合约（如 NVDA、TSLA、AAPL），残差动量相对股票池均值计算，与加密货币完全隔离。'
-            : '已剔除美股合约、大宗商品及稳定币，严格按全球总市值 Top 20 / 30 / 50 选池，残差动量相对 BTC 计算。' }}
+            ? '股票合约仅使用 AF_1118 原 5 因子，剔除加密专属的残差动量与资金费率，与加密货币完全隔离。'
+            : '已剔除美股合约、大宗商品、稳定币及 Meme 垃圾币（SHIB/DOGE/PEPE 等），默认按全球市值门槛筛选主流蓝筹。' }}
         </small>
       </div>
 
@@ -124,12 +126,17 @@
         </div>
 
         <div class="control-item">
-          <label>{{ query.assetClass === 'stock' ? '股票池数量' : '加密市值池' }}</label>
+          <label>{{ query.assetClass === 'stock' ? '股票池数量' : '加密蓝筹池' }}</label>
           <el-select
             v-model="query.limit"
             size="small"
             @change="onQueryChange()"
           >
+            <el-option
+              v-if="query.assetClass === 'crypto'"
+              label="市值前 15（主流蓝筹）"
+              :value="15"
+            />
             <el-option
               :label="query.assetClass === 'stock' ? '股票前 20' : '市值前 20'"
               :value="20"
@@ -139,10 +146,30 @@
               label="市值前 30"
               :value="30"
             />
+          </el-select>
+        </div>
+
+        <div
+          v-if="query.assetClass === 'crypto'"
+          class="control-item"
+        >
+          <label>最低市值门槛</label>
+          <el-select
+            v-model="query.minMarketCapUsd"
+            size="small"
+            @change="onQueryChange()"
+          >
             <el-option
-              v-if="query.assetClass === 'crypto'"
-              label="市值前 50"
-              :value="50"
+              label="≥ $30 亿（蓝筹）"
+              :value="3000000000"
+            />
+            <el-option
+              label="≥ $10 亿"
+              :value="1000000000"
+            />
+            <el-option
+              label="不限市值"
+              :value="0"
             />
           </el-select>
         </div>
@@ -216,6 +243,13 @@
       </div>
 
       <div class="alpha-switches">
+        <el-switch
+          v-if="query.assetClass === 'crypto'"
+          v-model="query.excludeMeme"
+          size="small"
+          active-text="过滤 Meme / 空气币（SHIB 等）"
+          @change="onQueryChange()"
+        />
         <el-switch
           v-model="evalOpts.closedOnly"
           size="small"
@@ -300,9 +334,9 @@
         <section class="alpha-block">
           <div class="block-head">
             <div>
-              <h3>1. 7 因子风格与统计检验榜（{{ query.assetClass === 'stock' ? '股票合约池' : '加密货币池' }} · 近 {{ evalOpts.lookback }} 日 · T+{{ evalOpts.horizon }}）</h3>
+              <h3>1. {{ activeFactorMeta.length }} 因子风格与统计检验榜（{{ query.assetClass === 'stock' ? '股票合约池 · 纯 AF_1118' : '加密货币蓝筹池' }} · 近 {{ evalOpts.lookback }} 日 · T+{{ evalOpts.horizon }}）</h3>
               <small>
-                已用 Newey-West（lag={{ Math.max(0, evalOpts.horizon - 1) }}）修正重叠自相关；核心 AF_1118 长期有效性由多年回测确立，此处同步展示近 120 日风格强弱、回撤与扩展因子 t/p 校验。
+                已用 Newey-West（lag={{ Math.max(0, evalOpts.horizon - 1) }}）修正重叠自相关；核心 AF_1118 长期有效性由多年回测确立，此处同步展示近 {{ evalOpts.lookback }} 日风格强弱、回撤与 t/p 统计参考。
               </small>
             </div>
             <el-radio-group
@@ -353,7 +387,7 @@
             </el-table-column>
 
             <el-table-column
-              label="因子"
+              label="因子与维度"
               min-width="195"
             >
               <template #default="{ row }">
@@ -478,7 +512,7 @@
         >
           <div class="block-head">
             <div>
-              <h3>2. 单标的 AF_1118+ 7 因子透视面板</h3>
+              <h3>2. 单标的 {{ query.assetClass === 'stock' ? 'AF_1118 5 因子' : 'AF_1118+ 7 因子' }}透视面板</h3>
               <small>双所融合标的展示 OKX 与币安独立计算后的均值，下方列出两所各自读数便于核对插针差异。</small>
             </div>
             <div class="coin-panel-actions">
@@ -543,7 +577,7 @@
 
             <div class="af-factor-grid">
               <div
-                v-for="factor in factorMeta"
+                v-for="factor in activeFactorMeta"
                 :key="factor.key"
                 class="af-factor-item"
               >
@@ -578,11 +612,11 @@
             <div class="af-card-foot">
               <span>前 20 日低点：<b>{{ formatPrice(selectedCoin.prevLow) }}</b></span>
               <span>前 20 日高点：<b>{{ formatPrice(selectedCoin.prevHigh) }}</b></span>
-              <span v-if="Number.isFinite(selectedCoin.latestFundingRate)">
+              <span v-if="query.assetClass === 'crypto' && Number.isFinite(selectedCoin.latestFundingRate)">
                 最新 8h 均费率：<b :class="numTone(-selectedCoin.latestFundingRate)">{{ formatPct(selectedCoin.latestFundingRate, 4, true) }}</b>
               </span>
               <span>AF_1118 5因子分：<b>{{ selectedCoin.af1118Score !== null ? selectedCoin.af1118Score.toFixed(1) : '—' }}</b></span>
-              <span>7 因子综合分：<b>{{ selectedCoin.compositeScore !== null ? selectedCoin.compositeScore.toFixed(1) : '—' }}</b></span>
+              <span v-if="query.assetClass === 'crypto'">7 因子综合分：<b>{{ selectedCoin.compositeScore !== null ? selectedCoin.compositeScore.toFixed(1) : '—' }}</b></span>
             </div>
           </div>
         </section>
@@ -591,8 +625,8 @@
         <section class="alpha-block">
           <div class="block-head">
             <div>
-              <h3>3. {{ query.assetClass === 'stock' ? '股票合约池' : '加密货币市值池' }}横截面排名（点击行查看双所明细）</h3>
-              <small>默认按因子综合分排序（非市值序），可通过下拉框切换「按市值序」核对 BTC 等头部标的，成交额为单所均值（不累加）。</small>
+              <h3>3. {{ query.assetClass === 'stock' ? '股票合约池 · 5 因子横截面排名' : '加密货币蓝筹池 · 7 因子横截面排名' }}</h3>
+              <small>点击任意行查看单标的明细；可切换「按全球市值排名」核对 BTC 等头部蓝筹，成交额为单所均值（不累加）。</small>
             </div>
             <div class="coin-table-tools">
               <el-select
@@ -601,10 +635,11 @@
                 style="width: 195px"
               >
                 <el-option
-                  label="按 7 因子综合分"
+                  :label="query.assetClass === 'stock' ? '按 5 因子综合分' : '按 7 因子综合分'"
                   value="composite"
                 />
                 <el-option
+                  v-if="query.assetClass === 'crypto'"
                   label="按 AF_1118 (仅 5 因子)"
                   value="af1118"
                 />
@@ -613,7 +648,7 @@
                   value="mcap"
                 />
                 <el-option
-                  v-for="factor in factorMeta"
+                  v-for="factor in activeFactorMeta"
                   :key="factor.key"
                   :label="'按 ' + factor.name"
                   :value="factor.key"
@@ -638,8 +673,8 @@
             @row-click="row => (selectedInstId = row.instId)"
           >
             <el-table-column
-              label="#"
-              width="46"
+              label="排名"
+              width="54"
               align="center"
             >
               <template #default="{ $index }">
@@ -648,8 +683,8 @@
             </el-table-column>
 
             <el-table-column
-              label="标的"
-              min-width="148"
+              :label="query.assetClass === 'stock' ? '标的 / 来源' : '标的（市值 / 来源）'"
+              min-width="156"
               fixed
             >
               <template #default="{ row }">
@@ -670,14 +705,17 @@
                   </el-tag>
                 </div>
                 <div class="cell-sub">
+                  <template v-if="row.mcapUsd">
+                    市值 {{ formatMcap(row.mcapUsd) }} ·
+                  </template>
                   均额 {{ formatVolume(row.volCcy24h) }}
                 </div>
               </template>
             </el-table-column>
 
             <el-table-column
-              label="收盘价 / 24h"
-              min-width="112"
+              label="日线收盘 / 24h"
+              min-width="116"
               align="right"
             >
               <template #default="{ row }">
@@ -687,21 +725,24 @@
             </el-table-column>
 
             <el-table-column
-              label="7因子 / 5因子"
-              width="102"
+              :label="query.assetClass === 'stock' ? '5因子综合分' : '7因子 / AF5核心'"
+              width="118"
               align="right"
             >
               <template #default="{ row }">
                 <b>{{ row.compositeScore !== null ? row.compositeScore.toFixed(1) : '—' }}</b>
-                <div class="cell-sub">
+                <div
+                  v-if="query.assetClass === 'crypto'"
+                  class="cell-sub"
+                >
                   AF5 {{ row.af1118Score !== null ? row.af1118Score.toFixed(1) : '—' }}
                 </div>
               </template>
             </el-table-column>
 
             <el-table-column
-              label="BRK20"
-              width="92"
+              label="BRK20 距前高"
+              width="110"
               align="right"
             >
               <template #default="{ row }">
@@ -713,8 +754,8 @@
             </el-table-column>
 
             <el-table-column
-              label="RM12"
-              width="90"
+              label="RM12 区间迁移"
+              width="112"
               align="right"
             >
               <template #default="{ row }">
@@ -726,8 +767,8 @@
             </el-table-column>
 
             <el-table-column
-              label="SEQ10"
-              width="90"
+              label="SEQ10 影线确认"
+              width="116"
               align="right"
             >
               <template #default="{ row }">
@@ -739,8 +780,8 @@
             </el-table-column>
 
             <el-table-column
-              label="CMF20"
-              width="90"
+              label="CMF20 资金流"
+              width="110"
               align="right"
             >
               <template #default="{ row }">
@@ -752,8 +793,8 @@
             </el-table-column>
 
             <el-table-column
-              label="DTI 20/60"
-              width="92"
+              label="DTI 尾部改善"
+              width="108"
               align="right"
             >
               <template #default="{ row }">
@@ -765,8 +806,9 @@
             </el-table-column>
 
             <el-table-column
-              label="RESMOM20"
-              width="98"
+              v-if="query.assetClass === 'crypto'"
+              label="RESMOM20 残差"
+              width="118"
               align="right"
             >
               <template #default="{ row }">
@@ -778,8 +820,9 @@
             </el-table-column>
 
             <el-table-column
-              label="CARRY3D"
-              width="96"
+              v-if="query.assetClass === 'crypto'"
+              label="CARRY3D 费率反向"
+              width="126"
               align="right"
             >
               <template #default="{ row }">
@@ -791,8 +834,8 @@
             </el-table-column>
 
             <el-table-column
-              label="价格位置"
-              width="120"
+              label="20日价格位置"
+              width="124"
               align="center"
             >
               <template #default="{ row }">
@@ -852,10 +895,18 @@ const query = reactive({
   assetClass: 'crypto',
   exchangeMode: 'fused',
   instType: 'SWAP',
-  limit: 30,
+  limit: 15,
   bars: 300,
   symbols: '',
+  excludeMeme: true,
+  minMarketCapUsd: 3000000000,
 });
+
+const activeFactorMeta = computed(() => (
+  query.assetClass === 'stock'
+    ? factorMeta.filter(m => !m.extension)
+    : factorMeta
+));
 
 const evalOpts = reactive({
   closedOnly: true,
@@ -956,6 +1007,7 @@ function loadDemo() {
     assetClass: query.assetClass,
     exchangeMode: query.exchangeMode,
     instType: query.instType,
+    limit: query.limit,
     bars: query.bars,
   });
   rawCoins.value = result.coins;
@@ -997,7 +1049,10 @@ async function fetchData(forceRefresh = false) {
 function onAssetClassChange() {
   query.symbols = '';
   symbolFilter.value = '';
-  query.limit = query.assetClass === 'stock' ? 20 : 30;
+  query.limit = query.assetClass === 'stock' ? 20 : 15;
+  if (query.assetClass === 'stock' && ['resmom', 'carry', 'af1118'].includes(activeCoinSort.value)) {
+    activeCoinSort.value = 'composite';
+  }
   onQueryChange();
 }
 
@@ -1140,6 +1195,14 @@ function formatVolume(value) {
   if (value >= 1e6) return (value / 1e6).toFixed(1) + 'M';
   if (value >= 1e3) return (value / 1e3).toFixed(0) + 'K';
   return value.toFixed(0);
+}
+
+function formatMcap(value) {
+  if (!Number.isFinite(value) || value <= 0) return '—';
+  if (value >= 1e12) return '$' + (value / 1e12).toFixed(2) + 'T';
+  if (value >= 1e9) return '$' + (value / 1e9).toFixed(1) + 'B';
+  if (value >= 1e6) return '$' + (value / 1e6).toFixed(0) + 'M';
+  return '$' + value.toFixed(0);
 }
 
 let observer = null;
