@@ -2,7 +2,7 @@
 // to power the AF_1118 5-factor live leaderboard module.
 
 const OKX_HOSTS = ['https://www.okx.com', 'https://aws.okx.com'];
-const ALLOWED_BARS = new Set(['1Dutc', '4H', '1H']);
+const ALLOWED_BARS = new Set(['1Dutc', '4H']);
 const STABLE_BASES = new Set(['USDT', 'USDC', 'FDUSD', 'DAI', 'TUSD', 'USDE', 'PYUSD', 'USDG', 'EUR', 'EURT']);
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -224,7 +224,7 @@ export async function handleAlphaFactors(request) {
   const rawBar = url.searchParams.get('bar') || '1Dutc';
   const bar = ALLOWED_BARS.has(rawBar) ? rawBar : '1Dutc';
   const limit = Math.max(5, Math.min(36, Math.round(Number(url.searchParams.get('limit')) || 30)));
-  const bars = Math.max(90, Math.min(200, Math.round(Number(url.searchParams.get('bars')) || 150)));
+  const bars = Math.max(90, Math.min(300, Math.round(Number(url.searchParams.get('bars')) || 300)));
   const refresh = url.searchParams.get('refresh') === '1';
   const symbolsParam = url.searchParams.get('symbols') || '';
   const customSymbols = symbolsParam

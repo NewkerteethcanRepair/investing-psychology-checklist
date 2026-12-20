@@ -35,8 +35,8 @@ function seededRandom(seed) {
   };
 }
 
-export function buildDemoUniverse({ instType = 'SWAP', bar = '1Dutc', bars = 150, now = Date.now() } = {}) {
-  const stepMs = bar === '1H' ? 3600000 : bar === '4H' ? 14400000 : DAY_MS;
+export function buildDemoUniverse({ instType = 'SWAP', bar = '1Dutc', bars = 300, now = Date.now() } = {}) {
+  const stepMs = bar === '4H' ? 14400000 : DAY_MS;
   const endTs = Math.floor(now / stepMs) * stepMs - stepMs;
   const suffix = instType === 'SWAP' ? '-USDT-SWAP' : '-USDT';
 

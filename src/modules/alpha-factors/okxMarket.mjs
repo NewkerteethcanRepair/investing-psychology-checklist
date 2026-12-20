@@ -4,7 +4,7 @@
 
 import { parseOkxCandles, parseOkxFundingHistory } from './factors.mjs';
 
-const CACHE_PREFIX = 'alpha-factors:okx:v2:';
+const CACHE_PREFIX = 'alpha-factors:okx:v3:';
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const OKX_DIRECT_HOSTS = ['https://www.okx.com', 'https://aws.okx.com'];
 const STABLE_BASES = new Set(['USDT', 'USDC', 'FDUSD', 'DAI', 'TUSD', 'USDE', 'PYUSD', 'USDG', 'EUR', 'EURT']);
@@ -224,7 +224,7 @@ export async function loadOkxUniverse({
   instType = 'SWAP',
   bar = '1Dutc',
   limit = 30,
-  bars = 150,
+  bars = 300,
   symbols = '',
   refresh = false,
 } = {}) {

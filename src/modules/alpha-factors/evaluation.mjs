@@ -63,6 +63,119 @@ function sampleStdDev(arr) {
   return Math.sqrt(variance);
 }
 
+// Log-gamma (Lanczos approximation) for exact regularized incomplete beta & Student-t p-values.
+function logGamma(z) {
+  const coeffs = [
+    676.5203681218851,
+    -1259.1392167224028,
+    771.32342877765313,
+    -176.61502916214059,
+    12.507343278686905,
+    -0.13857109526572012,
+    9.9843695780195716e-6,
+    1.5056327351493116e-7,
+  ];
+  if (z < 0.5) {
+    return Math.log(Math.PI / Math.sin(Math.PI * z)) - logGamma(1 - z);
+  }
+  const shifted = z - 1;
+  let x = 0.99999999999980993;
+  for (let i = 0; i < coeffs.length; i++) {
+    x += coeffs[i] / (shifted + i + 1);
+  }
+  const t = shifted + coeffs.length - 0.5;
+  return 0.5 * Math.log(2 * Math.PI) + (shifted + 0.5) * Math.log(t) - t + Math.log(x);
+}
+
+function betaContinuedFraction(a, b, x) {
+  const maxIter = 200;
+  const eps = 3e-12;
+  const fpMin = 1e-30;
+  const qab = a + b;
+  const qap = a + 1;
+  const qam = a - 1;
+  let c = 1;
+  let d = 1 - (qab * x) / qap;
+  if (Math.abs(d) < fpMin) d = fpMin;
+  d = 1 / d;
+  let h = d;
+  for (let m = 1; m <= maxIter; m++) {
+    const m2 = 2 * m;
+    let aa = (m * (b - m) * x) / ((qam + m2) * (a + m2));
+    d = 1 + aa * d;
+    if (Math.abs(d) < fpMin) d = fpMin;
+    c = 1 + aa / c;
+    if (Math.abs(c) < fpMin) c = fpMin;
+    d = 1 / d;
+    h *= d * c;
+    aa = (-(a + m) * (qab + m) * x) / ((a + m2) * (qap + m2));
+    d = 1 + aa * d;
+    if (Math.abs(d) < fpMin) d = fpMin;
+    c = 1 + aa / c;
+    if (Math.abs(c) < fpMin) c = fpMin;
+    d = 1 / d;
+    const del = d * c;
+    h *= del;
+    if (Math.abs(del - 1) < eps) break;
+  }
+  return h;
+}
+
+function regularizedBeta(x, a, b) {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  const bt = Math.exp(logGamma(a + b) - logGamma(a) - logGamma(b) + a * Math.log(x) + b * Math.log(1 - x));
+  if (x < (a + 1) / (a + b + 2)) {
+    return (bt * betaContinuedFraction(a, b, x)) / a;
+  }
+  return 1 - (bt * betaContinuedFraction(b, a, 1 - x)) / b;
+}
+
+export function studentTTwoTailedP(tStat, df) {
+  if (!Number.isFinite(tStat) || !Number.isFinite(df) || df < 1) return null;
+  const absT = Math.abs(tStat);
+  if (absT === 0) return 1;
+  const x = df / (df + absT * absT);
+  return Math.min(1, Math.max(0, regularizedBeta(x, df / 2, 0.5)));
+}
+
+/**
+ * Newey-West (HAC, Bartlett kernel) one-sample t-test for the mean of an IC series
+ * with overlapping forward horizon `horizon` (maxLag = horizon - 1).
+ * Reduces identically to standard Student-t when horizon = 1.
+ */
+export function neweyWestTTest(series, horizon = 1) {
+  const n = series.length;
+  if (n < 3) return { tStat: null, pValue: null, se: null, lags: 0 };
+  const m = mean(series);
+  const u = series.map(v => v - m);
+  const maxLag = Math.max(0, Math.min(n - 2, Math.round(horizon) - 1));
+
+  let gamma0 = 0;
+  for (let t = 0; t < n; t++) gamma0 += u[t] * u[t];
+  gamma0 /= n;
+
+  let lrv = gamma0;
+  for (let lag = 1; lag <= maxLag; lag++) {
+    let gamma = 0;
+    for (let t = lag; t < n; t++) gamma += u[t] * u[t - lag];
+    gamma /= n;
+    const weight = 1 - lag / (maxLag + 1);
+    lrv += 2 * weight * gamma;
+  }
+
+  // Small-sample correction n / (n - 1) matches sample variance identically at maxLag = 0.
+  const adjustedLrv = Math.max(0, (lrv * n) / (n - 1));
+  const se = Math.sqrt(adjustedLrv / n);
+  if (!(se > 1e-12)) {
+    if (Math.abs(m) < 1e-12) return { tStat: 0, pValue: 1, se: 0, lags: maxLag };
+    return { tStat: m > 0 ? 99.99 : -99.99, pValue: 0, se: 0, lags: maxLag };
+  }
+  const tStat = m / se;
+  const pValue = studentTTwoTailedP(tStat, n - 1);
+  return { tStat, pValue, se, lags: maxLag };
+}
+
 // Tie-safe equal-weight mean of the top or bottom `bucketSize` items sorted by `factorVal`.
 // Prevents hidden array-order (e.g., volume) bias when multiple coins share identical factor values.
 function bucketMean(sortedPairs, bucketSize, fromTop = true) {
@@ -97,18 +210,24 @@ function bucketMean(sortedPairs, bucketSize, fromTop = true) {
   return (strictlyInsideSum + slotsLeft * tieMean) / limit;
 }
 
-function classifyFactorStatus(meanIC, avgLsReturn) {
-  if (meanIC === null) return { status: 'nodata', statusLabel: '样本不足' };
-  if (meanIC >= 0.04 && (avgLsReturn === null || avgLsReturn > 0)) {
-    return { status: 'strong', statusLabel: '强势有效' };
+function classifyFactorStatus(meanIC, tStat, pValue, periods, horizon) {
+  const minPeriods = Math.max(10, horizon * 2);
+  if (meanIC === null || periods < minPeriods || tStat === null || pValue === null) {
+    return { status: 'nodata', statusLabel: '样本不足' };
   }
-  if (meanIC >= 0.015) {
-    return { status: 'positive', statusLabel: '偏有效' };
+  if (pValue < 0.05 && tStat >= 1.96 && meanIC > 0) {
+    return { status: 'strong', statusLabel: '显著有效' };
   }
-  if (meanIC > -0.02) {
-    return { status: 'decay', statusLabel: '近期钝化' };
+  if (pValue < 0.05 && tStat <= -1.96 && meanIC < 0) {
+    return { status: 'reversed', statusLabel: '显著反转' };
   }
-  return { status: 'reversed', statusLabel: '反转失效' };
+  if (meanIC >= 0.02 && tStat >= 1.2) {
+    return { status: 'positive', statusLabel: '偏有效·未显著' };
+  }
+  if (meanIC <= -0.02 && tStat <= -1.2) {
+    return { status: 'weak_neg', statusLabel: '偏弱·未显著' };
+  }
+  return { status: 'decay', statusLabel: '不显著' };
 }
 
 /**
@@ -129,9 +248,9 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
   const halfLifeBars = Number.isFinite(Number(options.halfLifeBars)) && Number(options.halfLifeBars) >= 0.5
     ? Number(options.halfLifeBars)
     : 5.0;
-  const horizon = Math.max(1, Math.min(20, Math.round(Number(options.horizon) || 1)));
-  const lookback = Math.max(5, Math.min(90, Math.round(Number(options.lookback) || 30)));
-  const sortBy = ['ic', 'ls', 'top5', 'icir'].includes(options.sortBy) ? options.sortBy : 'ic';
+  const horizon = Math.max(1, Math.min(20, Math.round(Number(options.horizon) || 7)));
+  const lookback = Math.max(5, Math.min(220, Math.round(Number(options.lookback) || 120)));
+  const sortBy = ['ic', 'tstat', 'ls', 'top5', 'icir'].includes(options.sortBy) ? options.sortBy : 'ic';
 
   const prepared = [];
   const tsCounts = new Map();
@@ -282,11 +401,11 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
   // 2. Rolling factor effectiveness over the last `lookback` strictly-confirmed evaluable dates
   const evalEndIndex = evalTimeline.length - 1 - horizon;
   const evalStartIndex = Math.max(0, evalEndIndex - lookback + 1);
-  const recent7Start = Math.max(0, evalEndIndex - 7 + 1);
+  const recent14Start = Math.max(0, evalEndIndex - 14 + 1);
 
   const leaderboard = FACTOR_META.map(meta => {
     const ics = [];
-    const recent7Ics = [];
+    const recent14Ics = [];
     const lsReturns = [];
     const topReturns = [];
     const bottomReturns = [];
@@ -312,7 +431,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
       const ic = spearmanRankIC(pairs.map(p => p.factorVal), pairs.map(p => p.fwdRet));
       if (ic !== null) {
         ics.push(ic);
-        if (t >= recent7Start) recent7Ics.push(ic);
+        if (t >= recent14Start) recent14Ics.push(ic);
       }
 
       pairs.sort((a, b) => b.factorVal - a.factorVal);
@@ -333,27 +452,31 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
     const meanIC = mean(ics);
     const stdIC = sampleStdDev(ics);
     const icir = meanIC !== null && stdIC !== null && stdIC > 1e-12 ? meanIC / stdIC : null;
+    const { tStat, pValue, lags: nwLags } = neweyWestTTest(ics, horizon);
     const icWinRate = ics.length ? ics.filter(x => x > 0).length / ics.length : null;
     const avgLsReturn = mean(lsReturns);
     const avgTopReturn = mean(topReturns);
     const avgBottomReturn = mean(bottomReturns);
     const avgTop5Return = mean(top5Returns);
     const cumLsReturn = lsReturns.length ? cumLsNav - 1 : null;
-    const recent7IC = mean(recent7Ics);
-    const { status, statusLabel } = classifyFactorStatus(meanIC, avgLsReturn);
+    const recent14IC = mean(recent14Ics);
+    const { status, statusLabel } = classifyFactorStatus(meanIC, tStat, pValue, ics.length, horizon);
 
     return {
       ...meta,
       periods: ics.length,
       meanIC,
       icir,
+      tStat,
+      pValue,
+      nwLags,
       icWinRate,
       avgLsReturn,
       cumLsReturn,
       avgTopReturn,
       avgBottomReturn,
       avgTop5Return,
-      recent7IC,
+      recent14IC,
       status,
       statusLabel,
       topSymbols: topSymbolsByFactor[meta.key] || [],
@@ -361,6 +484,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
   });
 
   const metricForSort = item => {
+    if (sortBy === 'tstat') return item.tStat ?? -Infinity;
     if (sortBy === 'ls') return item.avgLsReturn ?? -Infinity;
     if (sortBy === 'top5') return item.avgTop5Return ?? -Infinity;
     if (sortBy === 'icir') return item.icir ?? -Infinity;

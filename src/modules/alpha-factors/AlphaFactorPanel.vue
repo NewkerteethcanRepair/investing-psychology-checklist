@@ -96,10 +96,6 @@
               label="4H"
               value="4H"
             />
-            <el-option
-              label="1H"
-              value="1H"
-            />
           </el-select>
         </div>
 
@@ -132,20 +128,20 @@
             size="small"
           >
             <el-option
-              label="近 7 期"
-              :value="7"
-            />
-            <el-option
-              label="近 14 期"
-              :value="14"
-            />
-            <el-option
               label="近 30 期"
               :value="30"
             />
             <el-option
               label="近 60 期"
               :value="60"
+            />
+            <el-option
+              label="近 120 期"
+              :value="120"
+            />
+            <el-option
+              label="近 180 期"
+              :value="180"
             />
           </el-select>
         </div>
@@ -161,12 +157,12 @@
               :value="1"
             />
             <el-option
-              label="T+3"
-              :value="3"
-            />
-            <el-option
               label="T+5"
               :value="5"
+            />
+            <el-option
+              label="T+7"
+              :value="7"
             />
           </el-select>
         </div>
@@ -271,12 +267,17 @@
           <div class="block-head">
             <div>
               <h3>1. 7 因子实时效果排行榜（近 {{ evalOpts.lookback }} 期 · T+{{ evalOpts.horizon }} 收益）</h3>
-              <small>每日用因子横截面排名检验后续真实涨跌幅；点击任意因子可按该因子排序下方标的。</small>
+              <small>
+                已按 Newey-West 修正重叠自相关（lag={{ Math.max(0, evalOpts.horizon - 1) }}），仅 p &lt; 0.05 且 t ≥ 1.96 标「显著有效」；点击因子行可按该因子排序下方标的。
+              </small>
             </div>
             <el-radio-group
               v-model="evalOpts.sortBy"
               size="small"
             >
+              <el-radio-button value="tstat">
+                按 NW t 值
+              </el-radio-button>
               <el-radio-button value="ic">
                 按 Rank IC
               </el-radio-button>
@@ -287,7 +288,7 @@
                 按 Top 5 收益
               </el-radio-button>
               <el-radio-button value="icir">
-                按稳定性 ICIR
+                按 ICIR
               </el-radio-button>
             </el-radio-group>
           </div>
@@ -346,7 +347,7 @@
 
             <el-table-column
               label="状态"
-              width="96"
+              width="112"
               align="center"
             >
               <template #default="{ row }">
@@ -362,13 +363,28 @@
 
             <el-table-column
               label="滚动 Rank IC"
-              width="126"
+              width="124"
               align="right"
             >
               <template #default="{ row }">
                 <b :class="numTone(row.meanIC)">{{ formatFixed(row.meanIC, 4, true) }}</b>
                 <div class="cell-sub">
-                  近7期 {{ formatFixed(row.recent7IC, 3, true) }}
+                  近14期 {{ formatFixed(row.recent14IC, 3, true) }}
+                </div>
+              </template>
+            </el-table-column>
+
+            <el-table-column
+              label="NW t 值 / p 值"
+              width="128"
+              align="right"
+            >
+              <template #default="{ row }">
+                <b :class="row.pValue !== null && row.pValue < 0.05 ? numTone(row.tStat) : ''">
+                  {{ formatFixed(row.tStat, 2, true) }}
+                </b>
+                <div class="cell-sub">
+                  {{ formatPValue(row.pValue) }}
                 </div>
               </template>
             </el-table-column>
@@ -767,7 +783,7 @@ const query = reactive({
   instType: 'SWAP',
   bar: '1Dutc',
   limit: 30,
-  bars: 150,
+  bars: 300,
   symbols: '',
 });
 
@@ -775,9 +791,9 @@ const evalOpts = reactive({
   closedOnly: true,
   weightRecent: false,
   halfLifeBars: 5.0,
-  horizon: 1,
-  lookback: 30,
-  sortBy: 'ic',
+  horizon: 7,
+  lookback: 120,
+  sortBy: 'tstat',
 });
 
 const activeCoinSort = ref('composite');
@@ -903,8 +919,15 @@ function barLabel(bar) {
 function statusTagType(status) {
   if (status === 'strong') return 'success';
   if (status === 'positive') return 'primary';
+  if (status === 'weak_neg') return 'warning';
   if (status === 'reversed') return 'danger';
   return 'info';
+}
+
+function formatPValue(p) {
+  if (!Number.isFinite(p)) return 'p —';
+  if (p < 0.001) return 'p < 0.001';
+  return 'p = ' + p.toFixed(3);
 }
 
 function rankTagType(pct) {

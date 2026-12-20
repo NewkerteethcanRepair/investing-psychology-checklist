@@ -6,7 +6,12 @@ import {
   parseOkxCandles,
   parseOkxFundingHistory,
 } from '../src/modules/alpha-factors/factors.mjs';
-import { evaluateFactorUniverse, spearmanRankIC } from '../src/modules/alpha-factors/evaluation.mjs';
+import {
+  evaluateFactorUniverse,
+  neweyWestTTest,
+  spearmanRankIC,
+  studentTTwoTailedP,
+} from '../src/modules/alpha-factors/evaluation.mjs';
 import { buildDemoUniverse } from '../src/modules/alpha-factors/demoUniverse.mjs';
 
 const DAY_MS = 86400000;
@@ -179,18 +184,32 @@ attachFundingCarry(shortSeries, fundingRows, DAY_MS);
 // Bar 2 closes at BASE_TS + 3 * DAY_MS = 9 settlements of -0.0002 -> sum = -0.0018 -> carry = +0.0018.
 assert.ok(Math.abs(shortSeries[2].carry - 0.0018) < 1e-12);
 
-// 9. Offline demo universe produces complete 7-factor leaderboard and rankings across all 20 SWAP coins.
-const demo = buildDemoUniverse({ instType: 'SWAP', bar: '1Dutc', bars: 150 });
-const demoEval = evaluateFactorUniverse(demo.coins, { horizon: 1, lookback: 30, sortBy: 'ic' });
+// 9. Offline demo universe (300 bars) produces complete 7-factor leaderboard with T+7 and lookback=120.
+const demo = buildDemoUniverse({ instType: 'SWAP', bar: '1Dutc', bars: 300 });
+const demoEval = evaluateFactorUniverse(demo.coins, { horizon: 7, lookback: 120, sortBy: 'tstat' });
 assert.equal(demoEval.coinCount, 20);
 assert.equal(demoEval.leaderboard.length, 7);
 assert.ok(demoEval.leaderboard.every(f => Number.isFinite(f.meanIC) && f.periods > 0));
+assert.equal(demoEval.leaderboard.find(f => f.key === 'dti').periods, 120);
 assert.ok(demoEval.coins.every(c =>
   Number.isFinite(c.brk) && Number.isFinite(c.rm12) && Number.isFinite(c.seq) &&
   Number.isFinite(c.cmf) && Number.isFinite(c.dti) && Number.isFinite(c.resmom) && Number.isFinite(c.carry)
 ));
 
-// 10. Unconfirmed forming bar (closedOnly=false) must NOT enter historical IC/return evaluation.
+// 10. Exact Student-t p-value & Newey-West overlap deflation tests.
+assert.ok(Math.abs(studentTTwoTailedP(2.262157, 9) - 0.05) < 1e-4);
+assert.ok(Math.abs(studentTTwoTailedP(1.96, 10000) - 0.05) < 5e-4);
+assert.equal(studentTTwoTailedP(0, 30), 1);
+
+// Positively autocorrelated overlapping series (7-bar moving average of alternating shocks).
+const rawShocks = Array.from({ length: 120 }, (_, i) => 0.02 + Math.sin(i * 0.4) * 0.08);
+const nw1 = neweyWestTTest(rawShocks, 1);
+const nw7 = neweyWestTTest(rawShocks, 7);
+assert.ok(nw1.tStat > 0 && nw7.tStat > 0);
+assert.ok(nw7.tStat < nw1.tStat, `Expected Newey-West lag-6 t-stat (${nw7.tStat}) < naive t-stat (${nw1.tStat})`);
+assert.ok(nw7.pValue > nw1.pValue);
+
+// 11. Unconfirmed forming bar (closedOnly=false) must NOT enter historical IC/return evaluation.
 const withFormingBar = demo.coins.map((coin, idx) => {
   const last = coin.candles[coin.candles.length - 1];
   return {
