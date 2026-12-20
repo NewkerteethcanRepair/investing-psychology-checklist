@@ -123,7 +123,14 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       try {
         state.journal = preview ? await demo.previewJournal() : cloud ? journalClient() : localJournal();
         await loadJournal();
-        if (preview) setTab(location.hash === "#orders" ? "orders-view" : "history-view");
+        if (preview) {
+          const initialTab = location.hash === "#orders"
+            ? "orders-view"
+            : location.hash === "#factors"
+              ? "factors-view"
+              : "history-view";
+          setTab(initialTab);
+        }
       } catch (error) {
         if (cloud && error.status === 401) {
           cloudMode(false);

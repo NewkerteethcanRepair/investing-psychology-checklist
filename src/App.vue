@@ -135,6 +135,13 @@
       >
         OKX 统计
       </button>
+      <button
+        class="tab"
+        data-tab="factors-view"
+        type="button"
+      >
+        因子排名
+      </button>
     </nav>
 
     <section
@@ -187,6 +194,7 @@
         :audit="audit"
       />
     </section>
+    <AlphaFactorPanel />
     <div hidden>
       <div id="quick-record" />
       <div id="trade-form-home">
@@ -254,6 +262,7 @@ import TradeHistory from "./components/TradeHistory.vue";
 import useJournal from "./composables/useJournal.js";
 import DecisionReconciliation from "./components/DecisionReconciliation.vue";
 import PsychologyAnalysis from "./components/PsychologyAnalysis.vue";
+import AlphaFactorPanel from "./modules/alpha-factors/AlphaFactorPanel.vue";
 
 const headerLanguageKey = "trading-journal-header-language";
 const headerMessages = {
@@ -294,6 +303,7 @@ export default {
     TradeHistory,
     DecisionReconciliation,
     PsychologyAnalysis,
+    AlphaFactorPanel,
   },
   setup() {
     const accountPanel = ref(null);

@@ -1,0 +1,144 @@
+import assert from 'node:assert/strict';
+import { computeFactorSeries, parseOkxCandles } from '../src/modules/alpha-factors/factors.mjs';
+import { evaluateFactorUniverse, spearmanRankIC } from '../src/modules/alpha-factors/evaluation.mjs';
+import { buildDemoUniverse } from '../src/modules/alpha-factors/demoUniverse.mjs';
+
+const DAY_MS = 86400000;
+const BASE_TS = Date.UTC(2026, 0, 1);
+
+// 1. Parse both full 9-column OKX rows and compact 7-column Worker tuples, respecting confirm flag.
+const parsedFull = parseOkxCandles([
+  [String(BASE_TS + 2 * DAY_MS), '102', '105', '101', '104', '500', '5', '520', '0'],
+  [String(BASE_TS + 1 * DAY_MS), '100', '103', '99', '102', '400', '4', '408', '1'],
+]);
+assert.equal(parsedFull.length, 2);
+assert.equal(parsedFull[0].confirmed, true);
+assert.equal(parsedFull[1].confirmed, false);
+
+const parsedCompact = parseOkxCandles([
+  [String(BASE_TS + 1 * DAY_MS), '100', '103', '99', '102', '400', '1'],
+  [String(BASE_TS + 2 * DAY_MS), '102', '105', '101', '104', '500', '0'],
+]);
+assert.equal(parsedCompact[0].confirmed, true);
+assert.equal(parsedCompact[1].confirmed, false);
+
+// 2. Hand-verified steady uptrend bars: exact checks for BRK20, RM12, CMF20, SEQ10, DTI2060.
+// Every bar i has: low = 100 + i, high = 104 + i, open = 101 + i, close = 103 + i, volume = 100.
+// Check properties:
+// - prevHigh at i=20 is max(high[0..19]) = 123, close[20] = 123 -> brk = 0; at i=21 prevHigh = 124, close = 124 -> brk = 0.
+// - highChange = +1, lowChange = +1, unionWidth = (104+i) - (100+i-1) = 5 -> migrationBar = 1/5 = 0.2 -> rm12 = 0.2 exactly!
+// - CMF20: (2*close - high - low) / (high - low) = (2*(103+i) - (104+i) - (100+i)) / 4 = 2/4 = 0.5 -> cmf = 0.5 exactly!
+// - SEQ10: width = 4, tr = max(4, |104+i - (102+i)|, |100+i - (102+i)|) = 4 -> atrSimple = 4 -> strength = 1;
+//   ibs = (close - low)/4 = 3/4 = 0.75; lower = (open - low)/4 = 1/4 = 0.25; upper = 0.25;
+//   bullRej = 0.25 * 0.75 * 1 = 0.1875; bearRej = 0.25 * 0.25 * 1 = 0.0625;
+//   bullBody = 1 * (2/4) = 0.5; bearBody = 0;
+//   bullSeqBar = 0.1875 * 0.5 = 0.09375; bearSeqBar = 0 -> seq = 10 * 0.09375 = 0.9375 exactly!
+const steadyBars = Array.from({ length: 100 }, (_, i) => ({
+  ts: BASE_TS + i * DAY_MS,
+  open: 101 + i,
+  high: 104 + i,
+  low: 100 + i,
+  close: 103 + i,
+  volume: 100,
+  confirmed: true,
+}));
+
+const steady = computeFactorSeries(steadyBars);
+assert.equal(steady[19].brk, null);
+assert.equal(steady[20].brk, 0);
+assert.equal(steady[11].rm12, null);
+assert.ok(Math.abs(steady[12].rm12 - 0.2) < 1e-12);
+assert.ok(Math.abs(steady[25].cmf - 0.5) < 1e-12);
+assert.ok(Math.abs(steady[30].seq - 0.9375) < 1e-12);
+assert.equal(steady[79].dti, null);
+// All returns are strictly positive, so worst-20% mean loss is clamped to 0 for both windows -> dti = 0.
+assert.equal(steady[80].dti, 0);
+
+// 3. Test DTI 20/60 improvement when earlier 60 bars had sharp drawdowns and recent 20 bars calmed down.
+const calmAfterCrash = [];
+let price = 100;
+for (let i = 0; i < 95; i++) {
+  if (i > 0) {
+    if (i >= 15 && i < 75) {
+      // Alternate -8% crash and +9% bounce during earlier 60-bar window.
+      price *= (i % 5 === 0) ? 0.92 : 1.022;
+    } else {
+      // Calm +0.5% drift in recent 20 bars.
+      price *= 1.005;
+    }
+  }
+  calmAfterCrash.push({
+    ts: BASE_TS + i * DAY_MS,
+    open: price * 0.995,
+    high: price * 1.01,
+    low: price * 0.99,
+    close: price,
+    volume: 500,
+    confirmed: true,
+  });
+}
+const dtiSeries = computeFactorSeries(calmAfterCrash);
+const latestDti = dtiSeries[dtiSeries.length - 1].dti;
+assert.ok(latestDti !== null && latestDti > 1.0, `Expected positive DTI improvement, got ${latestDti}`);
+
+// 4. Test exponential recent weighting (weightRecent = true) keeps constant-series scale identical and emphasizes recent bars.
+const weightedSteady = computeFactorSeries(steadyBars, { weightRecent: true, halfLifeBars: 5 });
+assert.ok(Math.abs(weightedSteady[30].seq - 0.9375) < 1e-12);
+assert.ok(Math.abs(weightedSteady[30].cmf - 0.5) < 1e-12);
+
+const cmfShiftBars = steadyBars.slice(0, 30).map((bar, idx) => (idx >= 25
+  ? { ...bar, close: bar.low } // strong negative flow on last 5 bars
+  : bar));
+const equalCmf = computeFactorSeries(cmfShiftBars, { weightRecent: false })[29].cmf;
+const recentCmf = computeFactorSeries(cmfShiftBars, { weightRecent: true, halfLifeBars: 3 })[29].cmf;
+assert.ok(recentCmf < equalCmf, 'Recent negative flow should pull weighted CMF20 lower than equal-weight CMF20');
+
+// 5. Spearman Rank IC checks (perfect positive, perfect negative, ties).
+assert.ok(Math.abs(spearmanRankIC([1, 2, 3, 4, 5], [10, 20, 30, 40, 50]) - 1) < 1e-12);
+assert.ok(Math.abs(spearmanRankIC([1, 2, 3, 4, 5], [50, 40, 30, 20, 10]) + 1) < 1e-12);
+assert.ok(Math.abs(spearmanRankIC([1, 1, 3, 4], [10, 20, 30, 40]) - 0.9486832980505138) < 1e-9);
+
+// 6. Cross-sectional universe evaluation across 10 synthetic coins with differentiated momentum trends.
+const universe = Array.from({ length: 10 }, (_, idx) => {
+  const drift = (idx - 4.5) * 0.004; // from -1.8%/day to +1.8%/day
+  let p = 100;
+  const candles = Array.from({ length: 120 }, (_, i) => {
+    if (i > 0) p *= Math.exp(drift + ((i % 3 === 0 ? 1 : -0.5) * 0.002));
+    const bullish = drift >= 0;
+    return {
+      ts: BASE_TS + i * DAY_MS,
+      open: bullish ? p * 0.992 : p * 1.008,
+      high: p * 1.015,
+      low: p * 0.985,
+      close: p,
+      volume: 1000 + idx * 100,
+      confirmed: true,
+    };
+  });
+  return {
+    instId: `COIN${idx}-USDT-SWAP`,
+    symbol: `COIN${idx}`,
+    last: p,
+    volCcy24h: (idx + 1) * 1e7,
+    candles,
+  };
+});
+
+const evalResult = evaluateFactorUniverse(universe, { horizon: 1, lookback: 25, sortBy: 'ic' });
+assert.equal(evalResult.coinCount, 10);
+assert.equal(evalResult.leaderboard.length, 5);
+const brkRow = evalResult.leaderboard.find(f => f.key === 'brk');
+assert.ok(brkRow.meanIC > 0.5, `Expected strong positive momentum IC, got ${brkRow.meanIC}`);
+assert.ok(brkRow.avgLsReturn > 0, `Expected positive Long-Short return, got ${brkRow.avgLsReturn}`);
+assert.equal(brkRow.status, 'strong');
+assert.equal(evalResult.coins.find(c => c.symbol === 'COIN9').ranks.brk, 1);
+
+// 7. Offline demo universe produces complete 5-factor leaderboard and rankings across all 20 coins.
+const demo = buildDemoUniverse({ instType: 'SWAP', bar: '1Dutc', bars: 150 });
+const demoEval = evaluateFactorUniverse(demo.coins, { horizon: 1, lookback: 30, sortBy: 'ic' });
+assert.equal(demoEval.coinCount, 20);
+assert.equal(demoEval.leaderboard.length, 5);
+assert.ok(demoEval.leaderboard.every(f => Number.isFinite(f.meanIC) && f.periods === 30));
+assert.ok(demoEval.coins.every(c => Number.isFinite(c.brk) && Number.isFinite(c.rm12) && Number.isFinite(c.seq) && Number.isFinite(c.cmf) && Number.isFinite(c.dti)));
+
+console.log('Alpha factors (AF_1118) math & cross-sectional evaluation passed.');
