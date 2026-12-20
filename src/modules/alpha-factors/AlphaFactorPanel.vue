@@ -8,7 +8,7 @@
       <div class="alpha-head">
         <div class="alpha-head-title">
           <div class="alpha-title-row">
-            <h2>AF_1118 · OKX 5 因子实时排名</h2>
+            <h2>AF_1118+ · OKX 7 因子实时排名</h2>
             <el-tag
               v-if="report.coinCount"
               type="success"
@@ -27,7 +27,7 @@
             </el-tag>
           </div>
           <p class="alpha-subtitle">
-            按你的 Pine Script（BRK20 · RM12 · SEQ10 · CMF20 · DTI 20/60）实时计算 OKX 公开 K 线，并评估当下哪个因子最有效。
+            你的 AF_1118 原 5 因子（BRK20 · RM12 · SEQ10 · CMF20 · DTI 20/60）+ 加密扩展 2 因子（相对 BTC 残差动量 RESMOM20 · 3 日资金费率反向 CARRY3D）。
           </p>
         </div>
         <div class="alpha-head-actions">
@@ -270,7 +270,7 @@
         <section class="alpha-block">
           <div class="block-head">
             <div>
-              <h3>1. 5 因子实时效果排行榜（近 {{ evalOpts.lookback }} 期 · T+{{ evalOpts.horizon }} 收益）</h3>
+              <h3>1. 7 因子实时效果排行榜（近 {{ evalOpts.lookback }} 期 · T+{{ evalOpts.horizon }} 收益）</h3>
               <small>每日用因子横截面排名检验后续真实涨跌幅；点击任意因子可按该因子排序下方标的。</small>
             </div>
             <el-radio-group
@@ -326,7 +326,7 @@
                   <strong>{{ row.name }}</strong>
                   <el-tag
                     size="small"
-                    type="info"
+                    :type="row.extension ? 'warning' : 'info'"
                     effect="plain"
                   >
                     {{ row.category }}
@@ -441,8 +441,8 @@
         >
           <div class="block-head">
             <div>
-              <h3>2. 单币 AF_1118 5 因子透视面板</h3>
-              <small>数值口径与你的 Pine Script 指标一致，同时附上在当前 OKX 币池中的横截面排名。</small>
+              <h3>2. 单币 AF_1118+ 7 因子透视面板</h3>
+              <small>原 5 因子与 Pine Script 一致，叠加相对 BTC 残差动量与 3 日资金费率反向，附全池横截面排名。</small>
             </div>
             <div class="coin-panel-actions">
               <el-select
@@ -513,6 +513,7 @@
                 <small v-if="Number.isFinite(selectedCoin.percentiles[factor.key])">
                   横截面分位 {{ selectedCoin.percentiles[factor.key].toFixed(0) }}%
                 </small>
+                <small v-else-if="factor.swapOnly">仅永续合约提供资金费率</small>
                 <small v-else>K 线不足（需 {{ factor.key === 'dti' ? 81 : 21 }} 根）</small>
               </div>
             </div>
@@ -520,8 +521,11 @@
             <div class="af-card-foot">
               <span>前 20 根低点：<b>{{ formatPrice(selectedCoin.prevLow) }}</b></span>
               <span>前 20 根高点：<b>{{ formatPrice(selectedCoin.prevHigh) }}</b></span>
+              <span v-if="Number.isFinite(selectedCoin.latestFundingRate)">
+                最新 8h 费率：<b :class="numTone(-selectedCoin.latestFundingRate)">{{ formatPct(selectedCoin.latestFundingRate, 4, true) }}</b>
+              </span>
               <span>计算周期 / 研究周期：<b>{{ barLabel(meta.bar) }} / 1D</b></span>
-              <span>5 因子综合分：<b>{{ selectedCoin.compositeScore !== null ? selectedCoin.compositeScore.toFixed(1) : '—' }}</b></span>
+              <span>7 因子综合分：<b>{{ selectedCoin.compositeScore !== null ? selectedCoin.compositeScore.toFixed(1) : '—' }}</b></span>
             </div>
           </div>
         </section>
@@ -537,10 +541,10 @@
               <el-select
                 v-model="activeCoinSort"
                 size="small"
-                style="width: 175px"
+                style="width: 195px"
               >
                 <el-option
-                  label="按 5 因子综合分"
+                  label="按 7 因子综合分"
                   value="composite"
                 />
                 <el-option
@@ -673,6 +677,32 @@
                 <span :class="numTone(row.dti)">{{ formatFixed(row.dti, 4) }}</span>
                 <div class="cell-sub">
                   #{{ row.ranks.dti || '—' }}
+                </div>
+              </template>
+            </el-table-column>
+
+            <el-table-column
+              label="RESMOM20"
+              width="102"
+              align="right"
+            >
+              <template #default="{ row }">
+                <span :class="numTone(row.resmom)">{{ formatFactorValue(row.resmom, 'percent') }}</span>
+                <div class="cell-sub">
+                  #{{ row.ranks.resmom || '—' }}
+                </div>
+              </template>
+            </el-table-column>
+
+            <el-table-column
+              label="CARRY3D"
+              width="100"
+              align="right"
+            >
+              <template #default="{ row }">
+                <span :class="numTone(row.carry)">{{ formatFactorValue(row.carry, 'percent3') }}</span>
+                <div class="cell-sub">
+                  #{{ row.ranks.carry || '—' }}
                 </div>
               </template>
             </el-table-column>
@@ -917,7 +947,14 @@ function formatPct(value, digits = 2, signed = false) {
 
 function formatFactorValue(value, format) {
   if (!Number.isFinite(value)) return 'N/A';
-  if (format === 'percent') return (value * 100).toFixed(2) + '%';
+  if (format === 'percent') {
+    const pct = value * 100;
+    return (pct > 0 ? '+' : '') + pct.toFixed(2) + '%';
+  }
+  if (format === 'percent3') {
+    const pct = value * 100;
+    return (pct > 0 ? '+' : '') + pct.toFixed(3) + '%';
+  }
   return value.toFixed(6);
 }
 
@@ -960,25 +997,26 @@ onBeforeUnmount(() => {
 <style scoped>
 .alpha-panel {
   display: grid;
-  gap: 18px;
+  gap: 22px;
+  padding: 24px 26px;
 }
 .alpha-head {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px 16px;
+  gap: 14px 18px;
 }
 .alpha-head-title {
   display: grid;
-  gap: 4px;
+  gap: 6px;
   min-width: 0;
 }
 .alpha-title-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 8px 10px;
 }
 .alpha-title-row h2 {
   margin: 0;
@@ -988,6 +1026,7 @@ onBeforeUnmount(() => {
   margin: 0;
   font-size: 13.5px;
   color: var(--muted, #57686b);
+  line-height: 1.5;
 }
 .alpha-head-actions {
   display: flex;
@@ -1002,15 +1041,15 @@ onBeforeUnmount(() => {
 .alpha-controls {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
-  gap: 10px 12px;
-  padding: 12px 14px;
+  gap: 12px 14px;
+  padding: 16px 18px;
   border-radius: 12px;
   background: #f5f9f8;
   border: 1px solid #dfeae6;
 }
 .control-item {
   display: grid;
-  gap: 4px;
+  gap: 6px;
   min-width: 0;
 }
 .control-item--wide {
@@ -1023,19 +1062,20 @@ onBeforeUnmount(() => {
 }
 .custom-symbols-row {
   display: flex;
-  gap: 6px;
+  gap: 8px;
 }
 .alpha-switches {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 18px;
+  gap: 12px 20px;
+  padding: 2px 4px;
   font-size: 13px;
 }
 .halflife-control {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   font-size: 12.5px;
   color: var(--muted, #57686b);
 }
@@ -1045,14 +1085,14 @@ onBeforeUnmount(() => {
   color: var(--muted, #57686b);
 }
 .alpha-empty {
-  padding: 28px 18px;
+  padding: 32px 20px;
   text-align: center;
   border-radius: 12px;
   background: #f7fbf9;
   border: 1px dashed #b9d4c9;
   display: grid;
   justify-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 .alpha-empty p {
   margin: 0;
@@ -1061,11 +1101,11 @@ onBeforeUnmount(() => {
 .alpha-empty-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
 }
 .alpha-block {
   display: grid;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
 }
 .block-head {
@@ -1073,10 +1113,10 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 8px 14px;
+  gap: 10px 16px;
 }
 .block-head h3 {
-  margin: 0;
+  margin: 0 0 3px;
   font-size: 16px;
 }
 .block-head small {
@@ -1088,6 +1128,9 @@ onBeforeUnmount(() => {
   border-radius: 10px;
   overflow: hidden;
   border: 1px solid #e1ebe8;
+}
+.alpha-table :deep(.el-table__cell) {
+  padding: 10px 6px;
 }
 .alpha-table :deep(.el-table__row) {
   cursor: pointer;
@@ -1205,6 +1248,10 @@ onBeforeUnmount(() => {
   font-variant-numeric: tabular-nums;
 }
 @media (max-width: 640px) {
+  .alpha-panel {
+    padding: 16px;
+    gap: 16px;
+  }
   .control-item--wide {
     grid-column: span 1;
   }

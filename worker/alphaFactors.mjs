@@ -134,6 +134,86 @@ async function fetchCandlesBatched(targets, bar, bars, preferredHostIndex) {
   return results;
 }
 
+async function fetchFundingBatched(instIds, limitPerCoin = 100) {
+  const funding = {};
+  const batchSize = 6;
+  let hostIndex = 0;
+
+  for (let i = 0; i < instIds.length; i += batchSize) {
+    const slice = instIds.slice(i, i + batchSize);
+    const settled = await Promise.all(slice.map(async instId => {
+      try {
+        const path = `/api/v5/public/funding-rate-history?instId=${encodeURIComponent(instId)}&limit=${limitPerCoin}`;
+        const { data, hostIndex: usedHost } = await fetchOkxJson(path, hostIndex);
+        hostIndex = usedHost;
+        // Compact tuple: [fundingTime, realizedRate]
+        const compact = data.map(r => [r.fundingTime, r.realizedRate ?? r.fundingRate]);
+        return [instId, compact];
+      } catch {
+        return [instId, []];
+      }
+    }));
+    for (const [instId, list] of settled) {
+      if (list.length) funding[instId] = list;
+    }
+    if (i + batchSize < instIds.length) await sleep(80);
+  }
+
+  return funding;
+}
+
+export async function handleAlphaFunding(request) {
+  if (request.method !== 'GET') {
+    return reply({ error: '仅支持 GET 请求。' }, 405);
+  }
+
+  const url = new URL(request.url);
+  const rawIds = (url.searchParams.get('instIds') || '')
+    .split(',')
+    .map(normalizeSymbol)
+    .filter(id => id.endsWith('-USDT-SWAP'));
+  const instIds = [...new Set(rawIds)].slice(0, 36);
+  const refresh = url.searchParams.get('refresh') === '1';
+
+  if (!instIds.length) {
+    return reply({ funding: {}, fetchedAt: new Date().toISOString() });
+  }
+
+  const cacheKeyUrl = new URL(url.origin + url.pathname);
+  cacheKeyUrl.searchParams.set('instIds', [...instIds].sort().join(','));
+  const cacheKey = new Request(cacheKeyUrl.toString(), { method: 'GET' });
+  const cache = typeof caches !== 'undefined' && caches?.default ? caches.default : null;
+
+  if (cache && !refresh) {
+    try {
+      const cached = await cache.match(cacheKey);
+      if (cached) return cached;
+    } catch {
+      // Ignore cache lookup failure
+    }
+  }
+
+  try {
+    const funding = await fetchFundingBatched(instIds, 100);
+    const response = reply({
+      source: 'okx-worker',
+      fetchedAt: new Date().toISOString(),
+      funding,
+    }, 200, { 'Cache-Control': 'public, max-age=600' });
+
+    if (cache) {
+      try {
+        await cache.put(cacheKey, response.clone());
+      } catch {
+        // Ignore cache write error
+      }
+    }
+    return response;
+  } catch (err) {
+    return reply({ error: `OKX 资金费率拉取失败：${err?.message || '请稍后重试'}` }, 502);
+  }
+}
+
 export async function handleAlphaFactors(request) {
   if (request.method !== 'GET') {
     return reply({ error: '仅支持 GET 请求。' }, 405);

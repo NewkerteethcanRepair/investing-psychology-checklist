@@ -2,9 +2,9 @@
 // Uses /api/factors/okx (Cloudflare Worker proxy + cache) first, and falls back
 // to direct OKX public REST calls if the local Worker isn't running.
 
-import { parseOkxCandles } from './factors.mjs';
+import { parseOkxCandles, parseOkxFundingHistory } from './factors.mjs';
 
-const CACHE_PREFIX = 'alpha-factors:okx:v1:';
+const CACHE_PREFIX = 'alpha-factors:okx:v2:';
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const OKX_DIRECT_HOSTS = ['https://www.okx.com', 'https://aws.okx.com'];
 const STABLE_BASES = new Set(['USDT', 'USDC', 'FDUSD', 'DAI', 'TUSD', 'USDE', 'PYUSD', 'USDG', 'EUR', 'EURT']);
@@ -42,8 +42,67 @@ function normalizePayload(payload) {
       candles: Array.isArray(coin.candles) && Array.isArray(coin.candles[0])
         ? parseOkxCandles(coin.candles)
         : (coin.candles || []),
+      fundingHistory: parseOkxFundingHistory(coin.fundingHistory),
     })),
   };
+}
+
+async function fetchDirectFunding(host, instIds) {
+  const funding = {};
+  const swapIds = instIds.filter(id => id.endsWith('-USDT-SWAP'));
+  if (!swapIds.length) return funding;
+  const batchSize = 4;
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+  for (let i = 0; i < swapIds.length; i += batchSize) {
+    const batch = swapIds.slice(i, i + batchSize);
+    const settled = await Promise.all(batch.map(async instId => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const res = await fetch(
+            `${host}/api/v5/public/funding-rate-history?instId=${encodeURIComponent(instId)}&limit=100`
+          );
+          if (res.status === 429 && attempt === 0) {
+            await pause(300);
+            continue;
+          }
+          if (!res.ok) return [instId, []];
+          const json = await res.json();
+          if (json?.code !== '0' || !Array.isArray(json.data)) return [instId, []];
+          return [instId, json.data.map(r => [r.fundingTime, r.realizedRate ?? r.fundingRate])];
+        } catch {
+          return [instId, []];
+        }
+      }
+      return [instId, []];
+    }));
+    for (const [instId, rows] of settled) {
+      if (rows.length) funding[instId] = rows;
+    }
+    if (i + batchSize < swapIds.length) await pause(140);
+  }
+  return funding;
+}
+
+async function attachFundingViaWorker(payload, refresh) {
+  const swapIds = (payload.coins || []).map(c => c.instId).filter(id => id.endsWith('-USDT-SWAP'));
+  if (!swapIds.length) return payload;
+  try {
+    const q = new URLSearchParams({ instIds: swapIds.join(',') });
+    if (refresh) q.set('refresh', '1');
+    const res = await fetch(`/api/factors/okx/funding?${q.toString()}`, { cache: 'no-store' });
+    const json = await res.json().catch(() => null);
+    const fundingMap = res.ok && json?.funding ? json.funding : {};
+    return {
+      ...payload,
+      coins: payload.coins.map(coin => ({
+        ...coin,
+        fundingHistory: fundingMap[coin.instId] || coin.fundingHistory || [],
+      })),
+    };
+  } catch {
+    return payload;
+  }
 }
 
 async function fetchDirectOkx({ instType, bar, limit, bars, symbols }) {
@@ -108,31 +167,44 @@ async function fetchDirectOkx({ instType, bar, limit, bars, symbols }) {
   }
 
   const coins = [];
-  const batchSize = 5;
+  const batchSize = 4;
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   for (let i = 0; i < targets.length; i += batchSize) {
     const batch = targets.slice(i, i + batchSize);
     const settled = await Promise.all(batch.map(async target => {
-      try {
-        const res = await fetch(
-          `${host}/api/v5/market/candles?instId=${encodeURIComponent(target.instId)}&bar=${encodeURIComponent(bar)}&limit=${bars}`
-        );
-        if (!res.ok) return null;
-        const json = await res.json();
-        if (json?.code !== '0' || !Array.isArray(json.data)) return null;
-        return {
-          ...target,
-          candles: json.data.map(r => [r[0], r[1], r[2], r[3], r[4], r[5], r[8] ?? '1']),
-        };
-      } catch {
-        return null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const res = await fetch(
+            `${host}/api/v5/market/candles?instId=${encodeURIComponent(target.instId)}&bar=${encodeURIComponent(bar)}&limit=${bars}`
+          );
+          if (res.status === 429 && attempt === 0) {
+            await pause(300);
+            continue;
+          }
+          if (!res.ok) return null;
+          const json = await res.json();
+          if (json?.code !== '0' || !Array.isArray(json.data)) return null;
+          return {
+            ...target,
+            candles: json.data.map(r => [r[0], r[1], r[2], r[3], r[4], r[5], r[8] ?? '1']),
+          };
+        } catch {
+          return null;
+        }
       }
+      return null;
     }));
     for (const item of settled) {
       if (item && item.candles.length) coins.push(item);
     }
+    if (i + batchSize < targets.length) await pause(140);
   }
 
   if (!coins.length) throw new Error('OKX K 线数据为空');
+
+  const fundingMap = instType === 'SWAP'
+    ? await fetchDirectFunding(host, coins.map(c => c.instId))
+    : {};
 
   return {
     source: 'okx-direct',
@@ -141,7 +213,10 @@ async function fetchDirectOkx({ instType, bar, limit, bars, symbols }) {
     bars,
     fetchedAt: new Date().toISOString(),
     requestedCount: targets.length,
-    coins,
+    coins: coins.map(coin => ({
+      ...coin,
+      fundingHistory: fundingMap[coin.instId] || [],
+    })),
   };
 }
 
@@ -173,8 +248,9 @@ export async function loadOkxUniverse({
     const res = await fetch(`/api/factors/okx?${query.toString()}`, { cache: 'no-store' });
     const json = await res.json().catch(() => null);
     if (res.ok && json && Array.isArray(json.coins) && json.coins.length) {
-      writeCachedUniverse(params, json);
-      return normalizePayload({ ...json, fromLocalCache: false });
+      const enriched = instType === 'SWAP' ? await attachFundingViaWorker(json, refresh) : json;
+      writeCachedUniverse(params, enriched);
+      return normalizePayload({ ...enriched, fromLocalCache: false });
     }
     workerError = new Error(json?.error || `Worker HTTP ${res.status}`);
   } catch (err) {

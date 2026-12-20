@@ -94,6 +94,25 @@ export function buildDemoUniverse({ instType = 'SWAP', bar = '1Dutc', bars = 150
       close = nextClose;
     }
 
+    const fundingHistory = [];
+    if (instType === 'SWAP') {
+      const fundingStep = 8 * 3600000;
+      const fundingCount = 100;
+      const lastFundingTs = Math.floor((endTs + stepMs) / fundingStep) * fundingStep;
+      const baseRate = spec.regime === 'choppy' || spec.regime === 'downtrend'
+        ? 0.00024
+        : spec.regime === 'breakout'
+          ? 0.00014
+          : spec.regime === 'tail_improve' || spec.regime === 'flow'
+            ? -0.00008
+            : 0.00004;
+      for (let f = 0; f < fundingCount; f++) {
+        const ts = lastFundingTs - (fundingCount - 1 - f) * fundingStep;
+        const noise = (rand() - 0.5) * 0.00018;
+        fundingHistory.push({ ts, rate: baseRate + noise });
+      }
+    }
+
     const prevClose = candles.length > 1 ? candles[candles.length - 2].close : close;
     return {
       instId: spec.symbol + suffix,
@@ -102,6 +121,7 @@ export function buildDemoUniverse({ instType = 'SWAP', bar = '1Dutc', bars = 150
       volCcy24h: spec.vol24h,
       change24h: prevClose > 0 ? close / prevClose - 1 : 0,
       candles,
+      fundingHistory,
     };
   });
 

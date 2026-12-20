@@ -47,6 +47,27 @@ export const FACTOR_META = [
     description: '近 20 根最差 20% 跌幅均值相对前 60 根的改善幅度（按前 60 根波动率标准化）。',
     format: 'raw',
   },
+  {
+    key: 'resmom',
+    code: 'RESMOM20',
+    category: '残差动量',
+    name: 'RESMOM20 相对BTC残差',
+    enName: 'RESMOM20 Residual momentum vs BTC',
+    description: '近 20 根对 BTC 回归剔除大盘 Beta 后的纯自身累计超额收益，过滤大盘噪声。',
+    format: 'percent',
+    extension: true,
+  },
+  {
+    key: 'carry',
+    code: 'CARRY3D',
+    category: '衍生品',
+    name: 'CARRY3D 资金费率反向',
+    enName: 'CARRY3D Funding carry (contrarian)',
+    description: '近 3 日累计资金费率取反（正值=空头付费/低拥挤，负值=多头拥挤高付费），仅永续合约。',
+    format: 'percent3',
+    extension: true,
+    swapOnly: true,
+  },
 ];
 
 function strictSum(series, index, length) {
@@ -241,6 +262,8 @@ export function computeFactorSeries(rawCandles, options = {}) {
       low,
       close,
       volume,
+      confirmed: candles[i].confirmed !== false,
+      logRet: logReturns[i],
       prevHigh,
       prevLow,
       rangePosition,
@@ -249,10 +272,118 @@ export function computeFactorSeries(rawCandles, options = {}) {
       seq,
       cmf,
       dti,
+      resmom: null,
+      carry: null,
     };
   }
 
   return out;
+}
+
+/**
+ * Compute 20-bar idiosyncratic residual momentum against a benchmark return map
+ * (typically BTC; falls back to equal-weight universe mean when BTC is absent).
+ * Mutates `point.resmom` in-place on each prepared series point.
+ */
+export function attachResidualMomentum(series, benchmarkLogRetByTs, length = 20) {
+  if (!Array.isArray(series) || !benchmarkLogRetByTs) return;
+  for (let i = 0; i < series.length; i++) {
+    if (i < length) {
+      series[i].resmom = null;
+      continue;
+    }
+    const xs = [];
+    const ys = [];
+    let valid = true;
+    for (let age = 0; age < length; age++) {
+      const point = series[i - age];
+      const y = point.logRet;
+      const x = benchmarkLogRetByTs.get(point.ts);
+      if (!Number.isFinite(y) || !Number.isFinite(x)) {
+        valid = false;
+        break;
+      }
+      xs.push(x);
+      ys.push(y);
+    }
+    if (!valid) {
+      series[i].resmom = null;
+      continue;
+    }
+    let meanX = 0;
+    let meanY = 0;
+    for (let k = 0; k < length; k++) {
+      meanX += xs[k];
+      meanY += ys[k];
+    }
+    meanX /= length;
+    meanY /= length;
+    let cov = 0;
+    let varX = 0;
+    for (let k = 0; k < length; k++) {
+      const dx = xs[k] - meanX;
+      cov += dx * (ys[k] - meanY);
+      varX += dx * dx;
+    }
+    const rawBeta = varX > 1e-12 ? cov / varX : 0;
+    const beta = Math.max(-3, Math.min(5, rawBeta));
+    let residualSum = 0;
+    for (let k = 0; k < length; k++) {
+      residualSum += ys[k] - beta * xs[k];
+    }
+    series[i].resmom = Math.exp(residualSum) - 1;
+  }
+}
+
+/**
+ * Parse OKX /api/v5/public/funding-rate-history rows or compact [ts, rate] tuples.
+ */
+export function parseOkxFundingHistory(rows) {
+  if (!Array.isArray(rows)) return [];
+  const list = [];
+  for (const row of rows) {
+    let ts;
+    let rate;
+    if (Array.isArray(row) && row.length >= 2) {
+      ts = Number(row[0]);
+      rate = Number(row[1]);
+    } else if (row && typeof row === 'object') {
+      ts = Number(row.fundingTime ?? row.ts);
+      rate = Number(row.realizedRate ?? row.fundingRate ?? row.rate);
+    }
+    if (Number.isFinite(ts) && Number.isFinite(rate)) {
+      list.push({ ts, rate });
+    }
+  }
+  return list.sort((a, b) => a.ts - b.ts);
+}
+
+/**
+ * Attach 72h contrarian funding carry (-sum of realized funding rates in the
+ * 72h ending at bar close) to each bar in `series`, with zero look-ahead bias.
+ */
+export function attachFundingCarry(series, fundingHistory, barStepMs = 86400000, windowMs = 72 * 3600000) {
+  if (!Array.isArray(series) || !Array.isArray(fundingHistory) || !fundingHistory.length) return;
+  let right = 0;
+  let left = 0;
+  let sum = 0;
+  const n = fundingHistory.length;
+
+  for (let i = 0; i < series.length; i++) {
+    const closeTs = series[i].ts + barStepMs;
+    const startTs = closeTs - windowMs;
+    while (right < n && fundingHistory[right].ts <= closeTs) {
+      sum += fundingHistory[right].rate;
+      right++;
+    }
+    while (left < right && fundingHistory[left].ts <= startTs) {
+      sum -= fundingHistory[left].rate;
+      left++;
+    }
+    const count = right - left;
+    // Require at least 3 settlements (24h) inside the 72h window for a stable reading.
+    series[i].carry = count >= 3 ? -sum : null;
+  }
 }
 
 /**

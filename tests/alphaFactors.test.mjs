@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
-import { computeFactorSeries, parseOkxCandles } from '../src/modules/alpha-factors/factors.mjs';
+import {
+  attachFundingCarry,
+  attachResidualMomentum,
+  computeFactorSeries,
+  parseOkxCandles,
+  parseOkxFundingHistory,
+} from '../src/modules/alpha-factors/factors.mjs';
 import { evaluateFactorUniverse, spearmanRankIC } from '../src/modules/alpha-factors/evaluation.mjs';
 import { buildDemoUniverse } from '../src/modules/alpha-factors/demoUniverse.mjs';
 
@@ -126,19 +132,102 @@ const universe = Array.from({ length: 10 }, (_, idx) => {
 
 const evalResult = evaluateFactorUniverse(universe, { horizon: 1, lookback: 25, sortBy: 'ic' });
 assert.equal(evalResult.coinCount, 10);
-assert.equal(evalResult.leaderboard.length, 5);
+assert.equal(evalResult.leaderboard.length, 7);
 const brkRow = evalResult.leaderboard.find(f => f.key === 'brk');
 assert.ok(brkRow.meanIC > 0.5, `Expected strong positive momentum IC, got ${brkRow.meanIC}`);
 assert.ok(brkRow.avgLsReturn > 0, `Expected positive Long-Short return, got ${brkRow.avgLsReturn}`);
 assert.equal(brkRow.status, 'strong');
 assert.equal(evalResult.coins.find(c => c.symbol === 'COIN9').ranks.brk, 1);
 
-// 7. Offline demo universe produces complete 5-factor leaderboard and rankings across all 20 coins.
+// 7. Residual momentum vs BTC (RESMOM20): pure 2x beta coin should have ~0 residual; coin with true alpha should be positive.
+const btcBars = [];
+const pureBetaBars = [];
+const alphaBars = [];
+let bPrice = 100;
+let betaPrice = 100;
+let alphaPrice = 100;
+for (let i = 0; i < 30; i++) {
+  const btcRet = i === 0 ? 0 : (i % 2 === 0 ? 0.03 : -0.015);
+  if (i > 0) {
+    bPrice *= Math.exp(btcRet);
+    betaPrice *= Math.exp(2 * btcRet);
+    alphaPrice *= Math.exp(1.5 * btcRet + 0.005);
+  }
+  const makeBar = (p) => ({ ts: BASE_TS + i * DAY_MS, open: p, high: p * 1.01, low: p * 0.99, close: p, volume: 100, confirmed: true });
+  btcBars.push(makeBar(bPrice));
+  pureBetaBars.push(makeBar(betaPrice));
+  alphaBars.push(makeBar(alphaPrice));
+}
+const btcSeries = computeFactorSeries(btcBars);
+const betaSeries = computeFactorSeries(pureBetaBars);
+const alphaSeries = computeFactorSeries(alphaBars);
+const btcRetMap = new Map(btcSeries.filter(p => Number.isFinite(p.logRet)).map(p => [p.ts, p.logRet]));
+attachResidualMomentum(btcSeries, btcRetMap, 20);
+attachResidualMomentum(betaSeries, btcRetMap, 20);
+attachResidualMomentum(alphaSeries, btcRetMap, 20);
+assert.ok(Math.abs(btcSeries[25].resmom) < 1e-12);
+assert.ok(Math.abs(betaSeries[25].resmom) < 1e-12);
+assert.ok(Math.abs(alphaSeries[25].resmom - (Math.exp(20 * 0.005) - 1)) < 1e-12);
+
+// 8. Contrarian funding carry (CARRY3D): 72h sum negated, strictly causal (ignores future settlements).
+const fundingRows = parseOkxFundingHistory(Array.from({ length: 15 }, (_, k) => ({
+  fundingTime: String(BASE_TS + (k + 1) * 8 * 3600000),
+  realizedRate: '-0.0002', // shorts paying longs -> positive carry!
+})));
+const shortSeries = computeFactorSeries(btcBars.slice(0, 6));
+attachFundingCarry(shortSeries, fundingRows, DAY_MS);
+// Bar 2 closes at BASE_TS + 3 * DAY_MS = 9 settlements of -0.0002 -> sum = -0.0018 -> carry = +0.0018.
+assert.ok(Math.abs(shortSeries[2].carry - 0.0018) < 1e-12);
+
+// 9. Offline demo universe produces complete 7-factor leaderboard and rankings across all 20 SWAP coins.
 const demo = buildDemoUniverse({ instType: 'SWAP', bar: '1Dutc', bars: 150 });
 const demoEval = evaluateFactorUniverse(demo.coins, { horizon: 1, lookback: 30, sortBy: 'ic' });
 assert.equal(demoEval.coinCount, 20);
-assert.equal(demoEval.leaderboard.length, 5);
-assert.ok(demoEval.leaderboard.every(f => Number.isFinite(f.meanIC) && f.periods === 30));
-assert.ok(demoEval.coins.every(c => Number.isFinite(c.brk) && Number.isFinite(c.rm12) && Number.isFinite(c.seq) && Number.isFinite(c.cmf) && Number.isFinite(c.dti)));
+assert.equal(demoEval.leaderboard.length, 7);
+assert.ok(demoEval.leaderboard.every(f => Number.isFinite(f.meanIC) && f.periods > 0));
+assert.ok(demoEval.coins.every(c =>
+  Number.isFinite(c.brk) && Number.isFinite(c.rm12) && Number.isFinite(c.seq) &&
+  Number.isFinite(c.cmf) && Number.isFinite(c.dti) && Number.isFinite(c.resmom) && Number.isFinite(c.carry)
+));
 
-console.log('Alpha factors (AF_1118) math & cross-sectional evaluation passed.');
+// 10. Unconfirmed forming bar (closedOnly=false) must NOT enter historical IC/return evaluation.
+const withFormingBar = demo.coins.map((coin, idx) => {
+  const last = coin.candles[coin.candles.length - 1];
+  return {
+    ...coin,
+    candles: [
+      ...coin.candles,
+      {
+        ts: last.ts + DAY_MS,
+        open: last.close,
+        high: last.close * (idx === 0 ? 1.5 : 1.01),
+        low: last.close * 0.99,
+        close: last.close * (idx === 0 ? 1.5 : 0.99),
+        volume: last.volume,
+        confirmed: false,
+      },
+    ],
+  };
+});
+const closedEval = evaluateFactorUniverse(withFormingBar, { closedOnly: true, horizon: 1, lookback: 20 });
+const openEval = evaluateFactorUniverse(withFormingBar, { closedOnly: false, horizon: 1, lookback: 20 });
+assert.deepEqual(
+  closedEval.leaderboard.map(r => [r.key, r.meanIC, r.avgLsReturn]),
+  openEval.leaderboard.map(r => [r.key, r.meanIC, r.avgLsReturn])
+);
+
+// 11. Tie-safe Top/Bottom buckets: when every coin ties at DTI=0, Long-Short spread must be exactly 0.
+const tiedCoins = Array.from({ length: 10 }, (_, idx) => {
+  let p = 100;
+  const candles = Array.from({ length: 100 }, (_, i) => {
+    // Strictly positive returns so DTI=0 for every coin on every bar >= 80, while forward returns differ by idx!
+    if (i > 0) p *= (1 + 0.002 + idx * 0.001);
+    return { ts: BASE_TS + i * DAY_MS, open: p * 0.999, high: p * 1.002, low: p * 0.998, close: p, volume: 100, confirmed: true };
+  });
+  return { instId: `TIE${idx}-USDT-SWAP`, symbol: `TIE${idx}`, last: p, candles };
+});
+const tiedEval = evaluateFactorUniverse(tiedCoins, { horizon: 1, lookback: 10 });
+const tiedDti = tiedEval.leaderboard.find(f => f.key === 'dti');
+assert.ok(Math.abs(tiedDti.avgLsReturn) < 1e-12, `Expected 0 LS spread on all-tied DTI, got ${tiedDti.avgLsReturn}`);
+
+console.log('Alpha factors (AF_1118+) math & cross-sectional evaluation passed.');

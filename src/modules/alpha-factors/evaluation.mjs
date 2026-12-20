@@ -1,7 +1,13 @@
 // Cross-sectional factor ranking & rolling factor effectiveness (Rank IC, ICIR, Long-Short spread).
 // Pure computation module — no DOM or network access.
 
-import { FACTOR_META, computeFactorSeries } from './factors.mjs';
+import {
+  FACTOR_META,
+  attachFundingCarry,
+  attachResidualMomentum,
+  computeFactorSeries,
+  parseOkxFundingHistory,
+} from './factors.mjs';
 
 function averageRanks(values) {
   const n = values.length;
@@ -50,11 +56,45 @@ function mean(arr) {
   return arr.reduce((sum, x) => sum + x, 0) / arr.length;
 }
 
-function stdDev(arr) {
+function sampleStdDev(arr) {
   if (arr.length < 2) return null;
   const m = mean(arr);
-  const variance = arr.reduce((sum, x) => sum + (x - m) * (x - m), 0) / arr.length;
+  const variance = arr.reduce((sum, x) => sum + (x - m) * (x - m), 0) / (arr.length - 1);
   return Math.sqrt(variance);
+}
+
+// Tie-safe equal-weight mean of the top or bottom `bucketSize` items sorted by `factorVal`.
+// Prevents hidden array-order (e.g., volume) bias when multiple coins share identical factor values.
+function bucketMean(sortedPairs, bucketSize, fromTop = true) {
+  const n = sortedPairs.length;
+  if (!n || bucketSize <= 0) return null;
+  const ordered = fromTop ? sortedPairs : [...sortedPairs].reverse();
+  const limit = Math.min(bucketSize, n);
+  const boundaryVal = ordered[limit - 1].factorVal;
+
+  let strictlyInsideSum = 0;
+  let strictlyInsideCount = 0;
+  let tieSum = 0;
+  let tieCount = 0;
+
+  for (let i = 0; i < n; i++) {
+    const { factorVal, fwdRet } = ordered[i];
+    const strictlyBetter = fromTop ? factorVal > boundaryVal : factorVal < boundaryVal;
+    if (strictlyBetter) {
+      strictlyInsideSum += fwdRet;
+      strictlyInsideCount++;
+    } else if (factorVal === boundaryVal) {
+      tieSum += fwdRet;
+      tieCount++;
+    } else {
+      break;
+    }
+  }
+
+  const slotsLeft = limit - strictlyInsideCount;
+  if (slotsLeft <= 0 || tieCount === 0) return strictlyInsideSum / limit;
+  const tieMean = tieSum / tieCount;
+  return (strictlyInsideSum + slotsLeft * tieMean) / limit;
 }
 
 function classifyFactorStatus(meanIC, avgLsReturn) {
@@ -95,6 +135,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
 
   const prepared = [];
   const tsCounts = new Map();
+  const confirmedTsCounts = new Map();
 
   for (const coin of Array.isArray(rawCoins) ? rawCoins : []) {
     const series = computeFactorSeries(coin.candles, { closedOnly, weightRecent, halfLifeBars });
@@ -103,6 +144,9 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
     for (const point of series) {
       byTs.set(point.ts, point);
       tsCounts.set(point.ts, (tsCounts.get(point.ts) || 0) + 1);
+      if (point.confirmed !== false) {
+        confirmedTsCounts.set(point.ts, (confirmedTsCounts.get(point.ts) || 0) + 1);
+      }
     }
     prepared.push({
       instId: coin.instId,
@@ -110,6 +154,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
       last: Number.isFinite(Number(coin.last)) ? Number(coin.last) : series[series.length - 1].close,
       volCcy24h: Number.isFinite(Number(coin.volCcy24h)) ? Number(coin.volCcy24h) : null,
       change24h: Number.isFinite(Number(coin.change24h)) ? Number(coin.change24h) : null,
+      fundingHistory: parseOkxFundingHistory(coin.fundingHistory),
       series,
       byTs,
     });
@@ -126,9 +171,54 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
     };
   }
 
-  // Build aligned timeline of timestamps present in at least 40% of the universe (min 3 coins).
+  // Infer candle step duration robustly (minimum positive diff across recent bars)
+  // so a single missing bar never shifts funding-rate window alignment.
+  let barStepMs = Infinity;
+  for (const coin of prepared) {
+    const len = coin.series.length;
+    const start = Math.max(1, len - 10);
+    for (let i = start; i < len; i++) {
+      const diff = coin.series[i].ts - coin.series[i - 1].ts;
+      if (diff > 0 && diff < barStepMs) barStepMs = diff;
+    }
+  }
+  if (!Number.isFinite(barStepMs)) barStepMs = 86400000;
+
+  // Build benchmark log-return map for RESMOM20: prefer BTC, else equal-weight universe mean.
+  const btcCoin = prepared.find(c => c.symbol === 'BTC');
+  const benchmarkLogRetByTs = new Map();
+  if (btcCoin) {
+    for (const point of btcCoin.series) {
+      if (Number.isFinite(point.logRet)) benchmarkLogRetByTs.set(point.ts, point.logRet);
+    }
+  } else {
+    const retBuckets = new Map();
+    for (const coin of prepared) {
+      for (const point of coin.series) {
+        if (!Number.isFinite(point.logRet)) continue;
+        if (!retBuckets.has(point.ts)) retBuckets.set(point.ts, []);
+        retBuckets.get(point.ts).push(point.logRet);
+      }
+    }
+    for (const [ts, rets] of retBuckets.entries()) {
+      benchmarkLogRetByTs.set(ts, mean(rets));
+    }
+  }
+
+  for (const coin of prepared) {
+    attachResidualMomentum(coin.series, benchmarkLogRetByTs, 20);
+    if (coin.fundingHistory.length) {
+      attachFundingCarry(coin.series, coin.fundingHistory, barStepMs);
+    }
+  }
+
+  // Build aligned timeline for display (latest bar) and strictly-confirmed timeline for historical IC/returns.
   const minCoinsPerDate = Math.max(3, Math.ceil(prepared.length * 0.4));
   const timeline = [...tsCounts.entries()]
+    .filter(([, count]) => count >= minCoinsPerDate)
+    .map(([ts]) => ts)
+    .sort((a, b) => a - b);
+  const evalTimeline = [...confirmedTsCounts.entries()]
     .filter(([, count]) => count >= minCoinsPerDate)
     .map(([ts]) => ts)
     .sort((a, b) => a - b);
@@ -158,6 +248,9 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
       seq: latest.seq,
       cmf: latest.cmf,
       dti: latest.dti,
+      resmom: latest.resmom,
+      carry: latest.carry,
+      latestFundingRate: coin.fundingHistory.length ? coin.fundingHistory[coin.fundingHistory.length - 1].rate : null,
       ranks: {},
       percentiles: {},
       totals: {},
@@ -186,8 +279,8 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
     row.compositeScore = pcts.length ? mean(pcts) : null;
   }
 
-  // 2. Rolling factor effectiveness over the last `lookback` evaluable dates
-  const evalEndIndex = timeline.length - 1 - horizon;
+  // 2. Rolling factor effectiveness over the last `lookback` strictly-confirmed evaluable dates
+  const evalEndIndex = evalTimeline.length - 1 - horizon;
   const evalStartIndex = Math.max(0, evalEndIndex - lookback + 1);
   const recent7Start = Math.max(0, evalEndIndex - 7 + 1);
 
@@ -201,14 +294,14 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
     let cumLsNav = 1.0;
 
     for (let t = evalStartIndex; t <= evalEndIndex; t++) {
-      const tsNow = timeline[t];
-      const tsFwd = timeline[t + horizon];
+      const tsNow = evalTimeline[t];
+      const tsFwd = evalTimeline[t + horizon];
       const pairs = [];
 
       for (const coin of prepared) {
         const pNow = coin.byTs.get(tsNow);
         const pFwd = coin.byTs.get(tsFwd);
-        if (!pNow || !pFwd) continue;
+        if (!pNow || !pFwd || pNow.confirmed === false || pFwd.confirmed === false) continue;
         const factorVal = pNow[meta.key];
         if (!Number.isFinite(factorVal) || !(pNow.close > 0) || !(pFwd.close > 0)) continue;
         const fwdRet = pFwd.close / pNow.close - 1;
@@ -224,13 +317,9 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
 
       pairs.sort((a, b) => b.factorVal - a.factorVal);
       const bucketSize = Math.max(1, Math.floor(pairs.length * 0.2));
-      const topSlice = pairs.slice(0, bucketSize);
-      const bottomSlice = pairs.slice(pairs.length - bucketSize);
-      const top5Slice = pairs.slice(0, Math.min(5, pairs.length));
-
-      const topRet = mean(topSlice.map(p => p.fwdRet));
-      const botRet = mean(bottomSlice.map(p => p.fwdRet));
-      const top5Ret = mean(top5Slice.map(p => p.fwdRet));
+      const topRet = bucketMean(pairs, bucketSize, true);
+      const botRet = bucketMean(pairs, bucketSize, false);
+      const top5Ret = bucketMean(pairs, Math.min(5, pairs.length), true);
       const ls = topRet - botRet;
 
       topReturns.push(topRet);
@@ -242,7 +331,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
     }
 
     const meanIC = mean(ics);
-    const stdIC = stdDev(ics);
+    const stdIC = sampleStdDev(ics);
     const icir = meanIC !== null && stdIC !== null && stdIC > 1e-12 ? meanIC / stdIC : null;
     const icWinRate = ics.length ? ics.filter(x => x > 0).length / ics.length : null;
     const avgLsReturn = mean(lsReturns);
