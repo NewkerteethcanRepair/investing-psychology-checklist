@@ -1,12 +1,24 @@
-// Standalone Cloudflare Worker handlers for OKX + Binance public 1D (UTC) market candles
-// powering the AF_1118 5-factor dual-exchange module.
+// Standalone Cloudflare Worker handlers for OKX + Binance public 1D (UTC) candles & funding history,
+// cleanly separating crypto assets from tokenized stock/equity perpetuals.
 
 const OKX_HOSTS = ['https://www.okx.com', 'https://aws.okx.com'];
 const BINANCE_FUTURES_HOSTS = ['https://fapi.binance.com', 'https://fapi1.binance.com', 'https://fapi2.binance.com'];
 const BINANCE_SPOT_HOSTS = ['https://data-api.binance.vision', 'https://api.binance.com'];
+
 const STABLE_BASES = new Set([
-  'USDT', 'USDC', 'FDUSD', 'DAI', 'TUSD', 'USDE', 'PYUSD', 'USDG', 'EUR', 'EURT', 'BUSD', 'USDP', 'RLUSD',
+  'USDT', 'USDC', 'FDUSD', 'DAI', 'TUSD', 'USDE', 'PYUSD', 'USDG', 'EUR', 'EURT', 'BUSD', 'USDP', 'RLUSD', 'WBTC', 'STETH', 'WETH', 'WEETH', 'WSTETH',
 ]);
+
+// Known tokenized stock / equity / index / TradFi contracts listed on OKX & Binance SWAP.
+const STOCK_EQUITY_LIST = [
+  'NVDA', 'AAPL', 'MSFT', 'AMZN', 'GOOG', 'GOOGL', 'META', 'TSLA', 'AVGO', 'TSM',
+  'NFLX', 'AMD', 'ORCL', 'PLTR', 'MU', 'INTC', 'COIN', 'MSTR', 'HOOD', 'CRCL',
+  'ARM', 'SMCI', 'BABA', 'PDD', 'JD', 'NIO', 'SPY', 'QQQ', 'SPX', 'NDX',
+  'ANTHROPIC', 'OPENAI', 'SPACEX', 'GME', 'AMC', 'UBER', 'DIS', 'JPM', 'WMT', 'COST',
+  'MCD', 'KO', 'RIOT', 'MARA', 'CLSK', 'SNAP',
+];
+const STOCK_EQUITY_SET = new Set(STOCK_EQUITY_LIST);
+const COMMODITY_SET = new Set(['XAU', 'XAG', 'PAXG', 'XAUT', 'WTI', 'USO', 'GLD', 'SLV', 'OIL']);
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -30,7 +42,13 @@ function parseCustomSymbols(param) {
     .filter(Boolean);
 }
 
-// ---------- OKX (1Dutc) ----------
+function matchesAssetClass(base, assetClass) {
+  if (STABLE_BASES.has(base)) return false;
+  if (assetClass === 'stock') return STOCK_EQUITY_SET.has(base);
+  return !STOCK_EQUITY_SET.has(base) && !COMMODITY_SET.has(base);
+}
+
+// ---------- OKX (1Dutc + Funding History) ----------
 
 async function fetchOkxJson(path, preferredHostIndex = 0) {
   const order = preferredHostIndex === 0 ? [0, 1] : [1, 0];
@@ -78,7 +96,7 @@ function toOkxInstId(symbol, instType) {
   return base ? `${base}-USDT` : '';
 }
 
-function selectOkxTickers(tickers, instType, limit, customSymbols) {
+function selectOkxTickers(tickers, instType, assetClass, limit, customSymbols) {
   const suffix = instType === 'SWAP' ? '-USDT-SWAP' : '-USDT';
   const byInstId = new Map();
   const candidates = [];
@@ -97,7 +115,7 @@ function selectOkxTickers(tickers, instType, limit, customSymbols) {
     const change24h = Number.isFinite(open24h) && open24h > 0 ? last / open24h - 1 : null;
     const item = { instId, symbol: base, last, volCcy24h: quoteVol24h, change24h };
     byInstId.set(instId, item);
-    if (!STABLE_BASES.has(base)) candidates.push(item);
+    if (matchesAssetClass(base, assetClass)) candidates.push(item);
   }
 
   if (customSymbols.length) {
@@ -111,6 +129,13 @@ function selectOkxTickers(tickers, instType, limit, customSymbols) {
       if (found) picked.push(found);
     }
     return picked.slice(0, limit);
+  }
+
+  if (assetClass === 'stock') {
+    const rank = new Map(STOCK_EQUITY_LIST.map((s, idx) => [s, idx]));
+    return candidates
+      .sort((a, b) => (rank.get(a.symbol) ?? 999) - (rank.get(b.symbol) ?? 999))
+      .slice(0, limit);
   }
 
   return candidates
@@ -130,7 +155,6 @@ async function fetchOkxCandlesBatched(targets, bars, preferredHostIndex) {
         const path = `/api/v5/market/candles?instId=${encodeURIComponent(target.instId)}&bar=1Dutc&limit=${bars}`;
         const { data, hostIndex: usedHost } = await fetchOkxJson(path, hostIndex);
         hostIndex = usedHost;
-        // Compact tuple: [ts, open, high, low, close, vol, confirm]
         const compact = data.map(r => [r[0], r[1], r[2], r[3], r[4], r[5], r[8] ?? '1']);
         return { ...target, candles: compact };
       } catch {
@@ -151,6 +175,7 @@ export async function handleAlphaFactors(request) {
 
   const url = new URL(request.url);
   const instType = url.searchParams.get('instType') === 'SPOT' ? 'SPOT' : 'SWAP';
+  const assetClass = url.searchParams.get('assetClass') === 'stock' ? 'stock' : 'crypto';
   const limit = Math.max(5, Math.min(36, Math.round(Number(url.searchParams.get('limit')) || 30)));
   const bars = Math.max(90, Math.min(300, Math.round(Number(url.searchParams.get('bars')) || 300)));
   const refresh = url.searchParams.get('refresh') === '1';
@@ -158,6 +183,7 @@ export async function handleAlphaFactors(request) {
 
   const cacheKeyUrl = new URL(url.origin + url.pathname);
   cacheKeyUrl.searchParams.set('instType', instType);
+  cacheKeyUrl.searchParams.set('assetClass', assetClass);
   cacheKeyUrl.searchParams.set('bar', '1Dutc');
   cacheKeyUrl.searchParams.set('limit', String(limit));
   cacheKeyUrl.searchParams.set('bars', String(bars));
@@ -169,13 +195,15 @@ export async function handleAlphaFactors(request) {
     try {
       const cached = await cache.match(cacheKey);
       if (cached) return cached;
-    } catch { /* Ignore cache lookup failure */ }
+    } catch { /* ignore */ }
   }
 
   try {
     const { data: tickers, hostIndex } = await fetchOkxJson(`/api/v5/market/tickers?instType=${instType}`);
-    const targets = selectOkxTickers(tickers, instType, limit, customSymbols);
-    if (!targets.length) return reply({ error: '未在 OKX 找到匹配的 USDT 交易对。' }, 404);
+    const targets = selectOkxTickers(tickers, instType, assetClass, limit, customSymbols);
+    if (!targets.length) {
+      return reply({ error: assetClass === 'stock' ? '未在 OKX 找到匹配的股票合约。' : '未在 OKX 找到匹配的 USDT 交易对。' }, 404);
+    }
 
     const coins = await fetchOkxCandlesBatched(targets, bars, hostIndex);
     if (!coins.length) return reply({ error: 'OKX 日线 K 线拉取失败，请稍后重试。' }, 502);
@@ -184,6 +212,7 @@ export async function handleAlphaFactors(request) {
       exchange: 'okx',
       source: 'okx-worker',
       instType,
+      assetClass,
       bar: '1Dutc',
       bars,
       fetchedAt: new Date().toISOString(),
@@ -192,7 +221,7 @@ export async function handleAlphaFactors(request) {
     });
 
     if (cache) {
-      try { await cache.put(cacheKey, response.clone()); } catch { /* Ignore cache write error */ }
+      try { await cache.put(cacheKey, response.clone()); } catch { /* ignore */ }
     }
     return response;
   } catch (err) {
@@ -200,7 +229,64 @@ export async function handleAlphaFactors(request) {
   }
 }
 
-// ---------- Binance (1d UTC) ----------
+export async function handleOkxFunding(request) {
+  if (request.method !== 'GET') return reply({ error: '仅支持 GET 请求。' }, 405);
+  const url = new URL(request.url);
+  const rawIds = parseCustomSymbols(url.searchParams.get('instIds'))
+    .filter(id => id.endsWith('-USDT-SWAP'));
+  const instIds = [...new Set(rawIds)].slice(0, 36);
+  const refresh = url.searchParams.get('refresh') === '1';
+
+  if (!instIds.length) return reply({ funding: {}, fetchedAt: new Date().toISOString() });
+
+  const cacheKeyUrl = new URL(url.origin + url.pathname);
+  cacheKeyUrl.searchParams.set('instIds', [...instIds].sort().join(','));
+  const cacheKey = new Request(cacheKeyUrl.toString(), { method: 'GET' });
+  const cache = typeof caches !== 'undefined' && caches?.default ? caches.default : null;
+
+  if (cache && !refresh) {
+    try {
+      const cached = await cache.match(cacheKey);
+      if (cached) return cached;
+    } catch { /* ignore */ }
+  }
+
+  try {
+    const funding = {};
+    const batchSize = 6;
+    let hostIndex = 0;
+    for (let i = 0; i < instIds.length; i += batchSize) {
+      const slice = instIds.slice(i, i + batchSize);
+      const settled = await Promise.all(slice.map(async instId => {
+        try {
+          const path = `/api/v5/public/funding-rate-history?instId=${encodeURIComponent(instId)}&limit=100`;
+          const { data, hostIndex: usedHost } = await fetchOkxJson(path, hostIndex);
+          hostIndex = usedHost;
+          return [instId, data.map(r => [r.fundingTime, r.realizedRate ?? r.fundingRate])];
+        } catch {
+          return [instId, []];
+        }
+      }));
+      for (const [instId, rows] of settled) {
+        if (rows.length) funding[instId] = rows;
+      }
+      if (i + batchSize < instIds.length) await sleep(80);
+    }
+    const response = reply({
+      exchange: 'okx',
+      fetchedAt: new Date().toISOString(),
+      funding,
+    }, 200, { 'Cache-Control': 'public, max-age=600' });
+    if (cache) {
+      try { await cache.put(cacheKey, response.clone()); } catch { /* ignore */ }
+    }
+    return response;
+  } catch (err) {
+    return reply({ error: `OKX 资金费率拉取失败：${err?.message || '请稍后重试'}` }, 502);
+  }
+}
+
+// ---------- Binance (1d UTC + Funding History) ----------
 
 async function fetchBinanceJson(hosts, path) {
   let lastError = null;
@@ -238,15 +324,12 @@ function normalizeBinancePair(pair) {
   const rawBase = pair.slice(0, -4);
   if (!rawBase) return null;
   const multMatch = rawBase.match(/^(1000|1000000)([A-Z][A-Z0-9]*)$/);
-  if (multMatch) {
-    return { base: multMatch[2], scale: Number(multMatch[1]) };
-  }
+  if (multMatch) return { base: multMatch[2], scale: Number(multMatch[1]) };
   return { base: rawBase, scale: 1 };
 }
 
-function selectBinanceTickers(tickers, limit, customSymbols) {
+function selectBinanceTickers(tickers, assetClass, limit, customSymbols) {
   const byBase = new Map();
-  const candidates = [];
 
   for (const t of tickers) {
     const pair = String(t.symbol || '');
@@ -269,7 +352,6 @@ function selectBinanceTickers(tickers, limit, customSymbols) {
     if (!existing || item.volCcy24h > existing.volCcy24h) {
       byBase.set(base, item);
     }
-    if (!STABLE_BASES.has(base)) candidates.push(item);
   }
 
   if (customSymbols.length) {
@@ -285,8 +367,14 @@ function selectBinanceTickers(tickers, limit, customSymbols) {
     return picked.slice(0, limit);
   }
 
-  // Deduplicate by base symbol keeping highest quoteVolume pair.
-  const deduped = [...byBase.values()].filter(item => !STABLE_BASES.has(item.symbol));
+  const deduped = [...byBase.values()].filter(item => matchesAssetClass(item.symbol, assetClass));
+  if (assetClass === 'stock') {
+    const rank = new Map(STOCK_EQUITY_LIST.map((s, idx) => [s, idx]));
+    return deduped
+      .sort((a, b) => (rank.get(a.symbol) ?? 999) - (rank.get(b.symbol) ?? 999))
+      .slice(0, limit);
+  }
+
   return deduped
     .sort((a, b) => (b.volCcy24h || 0) - (a.volCcy24h || 0))
     .slice(0, limit);
@@ -305,7 +393,6 @@ async function fetchBinanceCandlesBatched(targets, bars, host, isFutures) {
         const path = `${prefix}?symbol=${encodeURIComponent(target.instId)}&interval=1d&limit=${bars}`;
         const { data } = await fetchBinanceJson([host], path);
         const scale = target.scale || 1;
-        // Compact tuple: [openTime, open, high, low, close, volume, confirm]
         const compact = data.map(r => {
           const closeTime = Number(r[6]);
           const confirmed = Number.isFinite(closeTime) && closeTime <= now ? '1' : '0';
@@ -341,6 +428,7 @@ export async function handleBinanceFactors(request) {
 
   const url = new URL(request.url);
   const instType = url.searchParams.get('instType') === 'SPOT' ? 'SPOT' : 'SWAP';
+  const assetClass = url.searchParams.get('assetClass') === 'stock' ? 'stock' : 'crypto';
   const limit = Math.max(5, Math.min(36, Math.round(Number(url.searchParams.get('limit')) || 30)));
   const bars = Math.max(90, Math.min(300, Math.round(Number(url.searchParams.get('bars')) || 300)));
   const refresh = url.searchParams.get('refresh') === '1';
@@ -348,6 +436,7 @@ export async function handleBinanceFactors(request) {
 
   const cacheKeyUrl = new URL(url.origin + url.pathname);
   cacheKeyUrl.searchParams.set('instType', instType);
+  cacheKeyUrl.searchParams.set('assetClass', assetClass);
   cacheKeyUrl.searchParams.set('bar', '1d');
   cacheKeyUrl.searchParams.set('limit', String(limit));
   cacheKeyUrl.searchParams.set('bars', String(bars));
@@ -359,7 +448,7 @@ export async function handleBinanceFactors(request) {
     try {
       const cached = await cache.match(cacheKey);
       if (cached) return cached;
-    } catch { /* Ignore cache lookup failure */ }
+    } catch { /* ignore */ }
   }
 
   try {
@@ -374,7 +463,6 @@ export async function handleBinanceFactors(request) {
         tickers = res.data;
         usedHost = res.host;
       } catch {
-        // Fallback to Binance global data-api spot endpoint if futures host is geo-blocked (HTTP 451).
         const res = await fetchBinanceJson(BINANCE_SPOT_HOSTS, '/api/v3/ticker/24hr');
         tickers = res.data;
         usedHost = res.host;
@@ -387,8 +475,10 @@ export async function handleBinanceFactors(request) {
       usedHost = res.host;
     }
 
-    const targets = selectBinanceTickers(tickers, limit, customSymbols);
-    if (!targets.length) return reply({ error: '未在 Binance 找到匹配的 USDT 交易对。' }, 404);
+    const targets = selectBinanceTickers(tickers, assetClass, limit, customSymbols);
+    if (!targets.length) {
+      return reply({ error: assetClass === 'stock' ? '未在 Binance 找到匹配的股票合约。' : '未在 Binance 找到匹配的 USDT 交易对。' }, 404);
+    }
 
     const coins = await fetchBinanceCandlesBatched(targets, bars, usedHost, isFutures);
     if (!coins.length) return reply({ error: 'Binance 日线 K 线拉取失败，请稍后重试。' }, 502);
@@ -397,6 +487,7 @@ export async function handleBinanceFactors(request) {
       exchange: 'binance',
       source: 'binance-worker',
       instType: isFutures ? 'SWAP' : 'SPOT',
+      assetClass,
       fallbackSpot,
       bar: '1d',
       bars,
@@ -406,10 +497,67 @@ export async function handleBinanceFactors(request) {
     });
 
     if (cache) {
-      try { await cache.put(cacheKey, response.clone()); } catch { /* Ignore cache write error */ }
+      try { await cache.put(cacheKey, response.clone()); } catch { /* ignore */ }
     }
     return response;
   } catch (err) {
     return reply({ error: `Binance 行情获取失败：${err?.message || '请稍后重试'}` }, 502);
+  }
+}
+
+export async function handleBinanceFunding(request) {
+  if (request.method !== 'GET') return reply({ error: '仅支持 GET 请求。' }, 405);
+  const url = new URL(request.url);
+  const rawPairs = parseCustomSymbols(url.searchParams.get('symbols'))
+    .filter(s => s.endsWith('USDT'));
+  const pairs = [...new Set(rawPairs)].slice(0, 36);
+  const refresh = url.searchParams.get('refresh') === '1';
+
+  if (!pairs.length) return reply({ funding: {}, fetchedAt: new Date().toISOString() });
+
+  const cacheKeyUrl = new URL(url.origin + url.pathname);
+  cacheKeyUrl.searchParams.set('symbols', [...pairs].sort().join(','));
+  const cacheKey = new Request(cacheKeyUrl.toString(), { method: 'GET' });
+  const cache = typeof caches !== 'undefined' && caches?.default ? caches.default : null;
+
+  if (cache && !refresh) {
+    try {
+      const cached = await cache.match(cacheKey);
+      if (cached) return cached;
+    } catch { /* ignore */ }
+  }
+
+  try {
+    const funding = {};
+    const batchSize = 6;
+    for (let i = 0; i < pairs.length; i += batchSize) {
+      const slice = pairs.slice(i, i + batchSize);
+      const settled = await Promise.all(slice.map(async pair => {
+        try {
+          const { data } = await fetchBinanceJson(
+            BINANCE_FUTURES_HOSTS,
+            `/fapi/v1/fundingRate?symbol=${encodeURIComponent(pair)}&limit=100`
+          );
+          return [pair, data.map(r => [String(r.fundingTime), String(r.fundingRate)])];
+        } catch {
+          return [pair, []];
+        }
+      }));
+      for (const [pair, rows] of settled) {
+        if (rows.length) funding[pair] = rows;
+      }
+      if (i + batchSize < pairs.length) await sleep(80);
+    }
+    const response = reply({
+      exchange: 'binance',
+      fetchedAt: new Date().toISOString(),
+      funding,
+    }, 200, { 'Cache-Control': 'public, max-age=600' });
+    if (cache) {
+      try { await cache.put(cacheKey, response.clone()); } catch { /* ignore */ }
+    }
+    return response;
+  } catch (err) {
+    return reply({ error: `Binance 资金费率拉取失败：${err?.message || '请稍后重试'}` }, 502);
   }
 }

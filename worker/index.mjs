@@ -1,6 +1,11 @@
 import { auth, sessionUser } from './auth.mjs';
 import { commit, load, validChange } from './journal.mjs';
-import { handleAlphaFactors, handleBinanceFactors } from './alphaFactors.mjs';
+import {
+  handleAlphaFactors,
+  handleBinanceFactors,
+  handleBinanceFunding,
+  handleOkxFunding,
+} from './alphaFactors.mjs';
 
 // 统一返回 JSON。日志含个人数据，no-store 要求浏览器和中间缓存不要保存响应。
 const reply = (body, status = 200) => Response.json(body, {
@@ -16,7 +21,9 @@ export default {
     // request 是本次 HTTP 请求，env 是运行环境提供的配置和资源，env.DB 就是绑定的 D1 数据库。
     const url = new URL(request.url);
     if (url.pathname === '/api/factors/okx') return await handleAlphaFactors(request);
+    if (url.pathname === '/api/factors/okx/funding') return await handleOkxFunding(request);
     if (url.pathname === '/api/factors/binance') return await handleBinanceFactors(request);
+    if (url.pathname === '/api/factors/binance/funding') return await handleBinanceFunding(request);
     if (!env.DB) return error('D1 未配置。', 503);
     try {
       const route = url.pathname.match(/^\/api\/auth\/(login|register|logout|claim)$/);

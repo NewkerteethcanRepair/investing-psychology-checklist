@@ -1,30 +1,49 @@
-// Deterministic offline dual-exchange (OKX + Binance) demo universe (20 mainstream coins x 300 daily bars)
-// with realistic small inter-exchange basis & single-exchange wick noise so dual-exchange fusion
-// and per-exchange comparison can be previewed without network access.
+// Deterministic offline dual-exchange (OKX + Binance) demo universes:
+// 1. Crypto pool (20 major market-cap coins starting with BTC #1, ETH #2, ...)
+// 2. Stock / Equity perpetual pool (15 major US equity perps: NVDA, AAPL, MSFT, TSLA, ...)
+// Strictly separated so crypto and stock cross-sections are never mixed.
 
 const DAY_MS = 86400000;
 
-const DEMO_SPECS = [
-  { symbol: 'SOL', basePrice: 145, vol24h: 2.6e9, drift: 0.0042, vol: 0.036, regime: 'breakout' },
-  { symbol: 'SUI', basePrice: 2.1, vol24h: 1.4e9, drift: 0.0048, vol: 0.044, regime: 'breakout' },
+const CRYPTO_SPECS = [
   { symbol: 'BTC', basePrice: 78000, vol24h: 8.5e9, drift: 0.0024, vol: 0.022, regime: 'calm_trend' },
   { symbol: 'ETH', basePrice: 2950, vol24h: 5.2e9, drift: 0.0018, vol: 0.027, regime: 'calm_trend' },
-  { symbol: 'AAVE', basePrice: 185, vol24h: 4.8e8, drift: 0.0036, vol: 0.035, regime: 'flow' },
-  { symbol: 'LINK', basePrice: 16.5, vol24h: 5.6e8, drift: 0.0030, vol: 0.033, regime: 'flow' },
-  { symbol: 'BNB', basePrice: 590, vol24h: 9.2e8, drift: 0.0020, vol: 0.021, regime: 'tail_improve' },
   { symbol: 'XRP', basePrice: 0.85, vol24h: 1.9e9, drift: 0.0026, vol: 0.038, regime: 'wick_bull' },
+  { symbol: 'BNB', basePrice: 590, vol24h: 9.2e8, drift: 0.0020, vol: 0.021, regime: 'tail_improve' },
+  { symbol: 'SOL', basePrice: 145, vol24h: 2.6e9, drift: 0.0042, vol: 0.036, regime: 'breakout' },
   { symbol: 'DOGE', basePrice: 0.21, vol24h: 2.1e9, drift: 0.0022, vol: 0.048, regime: 'wick_bull' },
-  { symbol: 'AVAX', basePrice: 31, vol24h: 6.1e8, drift: 0.0015, vol: 0.037, regime: 'tail_improve' },
-  { symbol: 'UNI', basePrice: 9.4, vol24h: 3.7e8, drift: 0.0010, vol: 0.034, regime: 'range' },
   { symbol: 'ADA', basePrice: 0.62, vol24h: 6.8e8, drift: 0.0005, vol: 0.032, regime: 'range' },
-  { symbol: 'LTC', basePrice: 82, vol24h: 4.1e8, drift: 0.0004, vol: 0.026, regime: 'tail_improve' },
+  { symbol: 'SUI', basePrice: 2.1, vol24h: 1.4e9, drift: 0.0048, vol: 0.044, regime: 'breakout' },
+  { symbol: 'LINK', basePrice: 16.5, vol24h: 5.6e8, drift: 0.0030, vol: 0.033, regime: 'flow' },
+  { symbol: 'AVAX', basePrice: 31, vol24h: 6.1e8, drift: 0.0015, vol: 0.037, regime: 'tail_improve' },
   { symbol: 'TON', basePrice: 5.4, vol24h: 3.9e8, drift: -0.0002, vol: 0.031, regime: 'range' },
+  { symbol: 'LTC', basePrice: 82, vol24h: 4.1e8, drift: 0.0004, vol: 0.026, regime: 'tail_improve' },
+  { symbol: 'UNI', basePrice: 9.4, vol24h: 3.7e8, drift: 0.0010, vol: 0.034, regime: 'range' },
   { symbol: 'NEAR', basePrice: 4.8, vol24h: 4.4e8, drift: -0.0008, vol: 0.039, regime: 'weak' },
+  { symbol: 'AAVE', basePrice: 185, vol24h: 4.8e8, drift: 0.0036, vol: 0.035, regime: 'flow' },
+  { symbol: 'PEPE', basePrice: 0.000014, vol24h: 1.3e9, drift: -0.0015, vol: 0.054, regime: 'choppy' },
   { symbol: 'APT', basePrice: 8.7, vol24h: 3.5e8, drift: -0.0012, vol: 0.040, regime: 'weak' },
   { symbol: 'ARB', basePrice: 0.78, vol24h: 5.1e8, drift: -0.0018, vol: 0.038, regime: 'downtrend' },
   { symbol: 'OP', basePrice: 1.65, vol24h: 3.8e8, drift: -0.0022, vol: 0.041, regime: 'downtrend' },
   { symbol: 'WIF', basePrice: 2.35, vol24h: 7.4e8, drift: -0.0026, vol: 0.058, regime: 'downtrend' },
-  { symbol: 'PEPE', basePrice: 0.000014, vol24h: 1.3e9, drift: -0.0015, vol: 0.054, regime: 'choppy' },
+];
+
+const STOCK_SPECS = [
+  { symbol: 'NVDA', basePrice: 138, vol24h: 1.8e8, drift: 0.0028, vol: 0.024, regime: 'breakout' },
+  { symbol: 'AAPL', basePrice: 228, vol24h: 1.2e8, drift: 0.0011, vol: 0.013, regime: 'calm_trend' },
+  { symbol: 'MSFT', basePrice: 425, vol24h: 1.1e8, drift: 0.0012, vol: 0.014, regime: 'calm_trend' },
+  { symbol: 'AMZN', basePrice: 205, vol24h: 9.5e7, drift: 0.0016, vol: 0.017, regime: 'flow' },
+  { symbol: 'GOOG', basePrice: 178, vol24h: 8.6e7, drift: 0.0013, vol: 0.016, regime: 'tail_improve' },
+  { symbol: 'META', basePrice: 585, vol24h: 9.2e7, drift: 0.0019, vol: 0.020, regime: 'flow' },
+  { symbol: 'TSLA', basePrice: 260, vol24h: 2.1e8, drift: 0.0022, vol: 0.034, regime: 'wick_bull' },
+  { symbol: 'AVGO', basePrice: 172, vol24h: 6.4e7, drift: 0.0021, vol: 0.022, regime: 'breakout' },
+  { symbol: 'TSM', basePrice: 188, vol24h: 5.8e7, drift: 0.0014, vol: 0.019, regime: 'tail_improve' },
+  { symbol: 'AMD', basePrice: 146, vol24h: 7.4e7, drift: -0.0005, vol: 0.026, regime: 'range' },
+  { symbol: 'PLTR', basePrice: 58, vol24h: 8.2e7, drift: 0.0031, vol: 0.031, regime: 'breakout' },
+  { symbol: 'NFLX', basePrice: 820, vol24h: 4.5e7, drift: 0.0015, vol: 0.018, regime: 'calm_trend' },
+  { symbol: 'COIN', basePrice: 235, vol24h: 1.4e8, drift: 0.0008, vol: 0.039, regime: 'wick_bull' },
+  { symbol: 'MSTR', basePrice: 310, vol24h: 1.9e8, drift: -0.0012, vol: 0.045, regime: 'choppy' },
+  { symbol: 'INTC', basePrice: 23, vol24h: 3.9e7, drift: -0.0019, vol: 0.027, regime: 'downtrend' },
 ];
 
 function seededRandom(seed) {
@@ -35,13 +54,22 @@ function seededRandom(seed) {
   };
 }
 
-export function buildDemoUniverse({ exchangeMode = 'fused', instType = 'SWAP', bars = 300, now = Date.now() } = {}) {
+export function buildDemoUniverse({
+  assetClass = 'crypto',
+  exchangeMode = 'fused',
+  instType = 'SWAP',
+  bars = 300,
+  now = Date.now(),
+} = {}) {
+  const cls = assetClass === 'stock' ? 'stock' : 'crypto';
+  const specs = cls === 'stock' ? STOCK_SPECS : CRYPTO_SPECS;
   const endTs = Math.floor(now / DAY_MS) * DAY_MS - DAY_MS;
   const suffix = instType === 'SWAP' ? '-USDT-SWAP' : '-USDT';
+  const seedBase = cls === 'stock' ? 20269901 : 20261118;
 
-  const coins = DEMO_SPECS.map((spec, coinIndex) => {
-    const rand = seededRandom(20261118 + coinIndex * 7919);
-    const binRand = seededRandom(20261118 + coinIndex * 7919 + 97);
+  const coins = specs.map((spec, idx) => {
+    const rand = seededRandom(seedBase + idx * 7919);
+    const binRand = seededRandom(seedBase + idx * 7919 + 97);
     let close = spec.basePrice;
     const okxCandles = [];
     const binanceCandles = [];
@@ -56,9 +84,9 @@ export function buildDemoUniverse({ exchangeMode = 'fused', instType = 'SWAP', b
       } else if (spec.regime === 'tail_improve' && i >= bars - 20) {
         ret = Math.abs(ret) * 0.45 + 0.002;
       } else if (spec.regime === 'breakout' && i >= bars - 25) {
-        ret += 0.004;
+        ret += 0.0035;
       } else if (spec.regime === 'downtrend' && i >= bars - 30) {
-        ret -= 0.0035;
+        ret -= 0.003;
       }
 
       const open = close;
@@ -82,17 +110,8 @@ export function buildDemoUniverse({ exchangeMode = 'fused', instType = 'SWAP', b
       const baseVol = (spec.vol24h / Math.max(nextClose, 1e-9)) * (0.65 + rand() * 0.8);
       const volBoost = (spec.regime === 'flow' && nextClose > open) ? 1.55 : 1.0;
 
-      okxCandles.push({
-        ts,
-        open,
-        high,
-        low,
-        close: nextClose,
-        volume: baseVol * volBoost,
-        confirmed: true,
-      });
+      okxCandles.push({ ts, open, high, low, close: nextClose, volume: baseVol * volBoost, confirmed: true });
 
-      // Realistic Binance mirror: tiny basis jitter + slightly different wick & deeper volume.
       const basis = 1 + (binRand() - 0.5) * 0.0014;
       const bOpen = open * basis;
       const bClose = nextClose * (1 + (binRand() - 0.5) * 0.0014);
@@ -113,6 +132,31 @@ export function buildDemoUniverse({ exchangeMode = 'fused', instType = 'SWAP', b
       close = nextClose;
     }
 
+    const fundingByExchange = {};
+    if (instType === 'SWAP') {
+      const fundingStep = 8 * 3600000;
+      const fundingCount = 100;
+      const lastFundingTs = Math.floor((endTs + DAY_MS) / fundingStep) * fundingStep;
+      const baseRate = spec.regime === 'choppy' || spec.regime === 'downtrend'
+        ? 0.00024
+        : spec.regime === 'breakout'
+          ? 0.00014
+          : spec.regime === 'tail_improve' || spec.regime === 'flow'
+            ? -0.00008
+            : 0.00004;
+      const okxF = [];
+      const bnF = [];
+      for (let f = 0; f < fundingCount; f++) {
+        const ts = lastFundingTs - (fundingCount - 1 - f) * fundingStep;
+        const r1 = baseRate + (rand() - 0.5) * 0.00016;
+        const r2 = baseRate + (binRand() - 0.5) * 0.00016;
+        okxF.push({ ts, rate: r1 });
+        bnF.push({ ts, rate: r2 });
+      }
+      if (exchangeMode !== 'binance') fundingByExchange.okx = okxF;
+      if (exchangeMode !== 'okx') fundingByExchange.binance = bnF;
+    }
+
     const prevClose = okxCandles.length > 1 ? okxCandles[okxCandles.length - 2].close : close;
     const exchanges = exchangeMode === 'okx'
       ? { okx: okxCandles }
@@ -123,10 +167,16 @@ export function buildDemoUniverse({ exchangeMode = 'fused', instType = 'SWAP', b
     return {
       instId: spec.symbol + suffix,
       symbol: spec.symbol,
+      mcapRank: idx + 1,
       last: close,
-      volCcy24h: spec.vol24h * (exchangeMode === 'fused' ? 2.8 : 1),
+      volCcy24h: spec.vol24h,
+      volByExchange: {
+        ...(exchangeMode !== 'binance' ? { okx: spec.vol24h * 0.7 } : {}),
+        ...(exchangeMode !== 'okx' ? { binance: spec.vol24h * 1.3 } : {}),
+      },
       change24h: prevClose > 0 ? close / prevClose - 1 : 0,
       exchanges,
+      fundingByExchange,
     };
   });
 
@@ -137,8 +187,10 @@ export function buildDemoUniverse({ exchangeMode = 'fused', instType = 'SWAP', b
       : ['okx', 'binance'];
 
   return {
+    assetClass: cls,
     exchangeMode,
     activeExchanges,
+    mcapSource: cls === 'stock' ? 'stock-equity' : 'demo',
     sources: ['demo'],
     warning: '',
     instType,

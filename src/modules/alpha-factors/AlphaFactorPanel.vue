@@ -8,7 +8,7 @@
       <div class="alpha-head">
         <div class="alpha-head-title">
           <div class="alpha-title-row">
-            <h2>AF_1118 · 5 因子日线风格监控</h2>
+            <h2>AF_1118+ · 7 因子双所日线监控</h2>
             <el-tag
               type="info"
               effect="plain"
@@ -22,11 +22,11 @@
               effect="light"
               round
             >
-              {{ report.coinCount }} 标的{{ report.dualExchangeCount ? `（双所融合 ${report.dualExchangeCount}）` : '' }}
+              {{ query.assetClass === 'stock' ? '股票池' : '加密池' }} {{ report.coinCount }} 标的{{ report.dualExchangeCount ? `（双所 ${report.dualExchangeCount}）` : '' }}
             </el-tag>
           </div>
           <p class="alpha-subtitle">
-            严格保持你已验证的 AF_1118 原 5 因子（BRK20 · RM12 · SEQ10 · CMF20 · DTI 20/60），按市值选池并融合 OKX + 币安日线均值消除单所插针偏差。
+            加密货币与股票合约严格独立横截面排名（绝不混排）；OKX 与币安分别独立算因子后取均值（成交量与市值均不累加），含 AF_1118 5 核心 + 残差动量 + 资金费率反向及 Newey-West t/p 检验。
           </p>
         </div>
         <div class="alpha-head-actions">
@@ -59,6 +59,27 @@
             {{ loading ? '拉取双所日线中…' : (guestDemoOnly ? '登录解锁实时数据' : '刷新实时数据') }}
           </el-button>
         </div>
+      </div>
+
+      <!-- Asset Class Isolation Switch -->
+      <div class="asset-class-bar">
+        <el-radio-group
+          v-model="query.assetClass"
+          size="default"
+          @change="onAssetClassChange()"
+        >
+          <el-radio-button value="crypto">
+            加密货币池（按全球市值）
+          </el-radio-button>
+          <el-radio-button value="stock">
+            股票合约池（独立横截面）
+          </el-radio-button>
+        </el-radio-group>
+        <small class="asset-class-note">
+          {{ query.assetClass === 'stock'
+            ? '仅包含 OKX / 币安上线的美股及权益类永续合约（如 NVDA、TSLA、AAPL），残差动量相对股票池均值计算，与加密货币完全隔离。'
+            : '已剔除美股合约、大宗商品及稳定币，严格按全球总市值 Top 20 / 30 / 50 选池，残差动量相对 BTC 计算。' }}
+        </small>
       </div>
 
       <div class="alpha-controls">
@@ -103,29 +124,31 @@
         </div>
 
         <div class="control-item">
-          <label>市值币池</label>
+          <label>{{ query.assetClass === 'stock' ? '股票池数量' : '加密市值池' }}</label>
           <el-select
             v-model="query.limit"
             size="small"
             @change="onQueryChange()"
           >
             <el-option
+              :label="query.assetClass === 'stock' ? '股票前 20' : '市值前 20'"
+              :value="20"
+            />
+            <el-option
+              v-if="query.assetClass === 'crypto'"
               label="市值前 30"
               :value="30"
             />
             <el-option
+              v-if="query.assetClass === 'crypto'"
               label="市值前 50"
               :value="50"
-            />
-            <el-option
-              label="市值前 20"
-              :value="20"
             />
           </el-select>
         </div>
 
         <div class="control-item">
-          <label>风格监控窗口</label>
+          <label>评估窗口</label>
           <el-select
             v-model="evalOpts.lookback"
             size="small"
@@ -171,13 +194,13 @@
         </div>
 
         <div class="control-item control-item--wide">
-          <label>自定义币池（留空默认按市值 Top 30 / 50）</label>
+          <label>自定义标的（留空按当前品类默认池）</label>
           <div class="custom-symbols-row">
             <el-input
               v-model="query.symbols"
               size="small"
               clearable
-              placeholder="如 BTC, ETH, SOL, DOGE, SUI"
+              :placeholder="query.assetClass === 'stock' ? '如 NVDA, TSLA, AAPL, MSFT, COIN' : '如 BTC, ETH, SOL, DOGE, SUI'"
               @keyup.enter="onQueryChange()"
             />
             <el-button
@@ -246,7 +269,7 @@
             size="small"
             @click="loadDemo()"
           >
-            先加载内置双所融合演示 Demo 看看效果 →
+            先加载内置{{ query.assetClass === 'stock' ? '股票合约' : '加密货币' }}演示 Demo 看看效果 →
           </el-button>
         </template>
       </el-alert>
@@ -255,7 +278,7 @@
         v-if="!rawCoins.length && !loading && !error"
         class="alpha-empty"
       >
-        <p>拉取 OKX + 币安日线实时计算，或点击「查看演示 Demo」立即预览 5 因子风格监控与单币透视。</p>
+        <p>拉取 OKX + 币安日线实时计算，或点击「查看演示 Demo」立即预览 7 因子统计检验与单币透视。</p>
         <div class="alpha-empty-actions">
           <el-button
             plain
@@ -273,19 +296,22 @@
       </div>
 
       <template v-if="report.coinCount">
-        <!-- 1. Factor Regime & Health Monitor -->
+        <!-- 1. 7-Factor Statistical & Regime Leaderboard -->
         <section class="alpha-block">
           <div class="block-head">
             <div>
-              <h3>1. AF_1118 当期风格与回撤监控（近 {{ evalOpts.lookback }} 日 · T+{{ evalOpts.horizon }}）</h3>
+              <h3>1. 7 因子风格与统计检验榜（{{ query.assetClass === 'stock' ? '股票合约池' : '加密货币池' }} · 近 {{ evalOpts.lookback }} 日 · T+{{ evalOpts.horizon }}）</h3>
               <small>
-                长期统计显著性由多年回测确立；本面板聚焦近期风格顺逆风、近 30 日动量变化与多空回撤，不以短窗口 p 值否定长期有效因子。
+                已用 Newey-West（lag={{ Math.max(0, evalOpts.horizon - 1) }}）修正重叠自相关；核心 AF_1118 长期有效性由多年回测确立，此处同步展示近 120 日风格强弱、回撤与扩展因子 t/p 校验。
               </small>
             </div>
             <el-radio-group
               v-model="evalOpts.sortBy"
               size="small"
             >
+              <el-radio-button value="tstat">
+                按 NW t 值
+              </el-radio-button>
               <el-radio-button value="ic">
                 按 Rank IC
               </el-radio-button>
@@ -293,7 +319,7 @@
                 按多空收益
               </el-radio-button>
               <el-radio-button value="top5">
-                按 Top 5 收益
+                按 Top 5
               </el-radio-button>
               <el-radio-button value="icir">
                 按 ICIR
@@ -311,7 +337,7 @@
           >
             <el-table-column
               label="排名"
-              width="62"
+              width="60"
               align="center"
             >
               <template #default="{ row }">
@@ -328,17 +354,17 @@
 
             <el-table-column
               label="因子"
-              min-width="185"
+              min-width="195"
             >
               <template #default="{ row }">
                 <div class="factor-name-cell">
                   <strong>{{ row.name }}</strong>
                   <el-tag
                     size="small"
-                    type="info"
+                    :type="row.extension ? 'warning' : 'info'"
                     effect="plain"
                   >
-                    {{ row.category }}
+                    {{ row.extension ? '扩展 · ' + row.category : row.category }}
                   </el-tag>
                   <el-tag
                     v-if="activeCoinSort === row.key"
@@ -354,7 +380,7 @@
             </el-table-column>
 
             <el-table-column
-              label="当期风格"
+              label="当期状态"
               width="98"
               align="center"
             >
@@ -371,13 +397,28 @@
 
             <el-table-column
               label="滚动 Rank IC"
-              width="134"
+              width="124"
               align="right"
             >
               <template #default="{ row }">
                 <b :class="numTone(row.meanIC)">{{ formatFixed(row.meanIC, 4, true) }}</b>
                 <div class="cell-sub">
                   近30日 {{ formatFixed(row.recent30IC, 3, true) }}
+                </div>
+              </template>
+            </el-table-column>
+
+            <el-table-column
+              label="NW t 值 / p 值"
+              width="126"
+              align="right"
+            >
+              <template #default="{ row }">
+                <b :class="row.pValue !== null && row.pValue < 0.05 ? numTone(row.tStat) : ''">
+                  {{ formatFixed(row.tStat, 2, true) }}
+                </b>
+                <div class="cell-sub">
+                  {{ formatPValue(row.pValue) }}（{{ row.periods }}日）
                 </div>
               </template>
             </el-table-column>
@@ -397,7 +438,7 @@
 
             <el-table-column
               label="Top 5 / 后 20%"
-              width="130"
+              width="126"
               align="right"
             >
               <template #default="{ row }">
@@ -409,21 +450,8 @@
             </el-table-column>
 
             <el-table-column
-              label="ICIR / NW t（参考）"
-              width="140"
-              align="right"
-            >
-              <template #default="{ row }">
-                <span>{{ formatFixed(row.icir, 2, true) }} · t {{ formatFixed(row.tStat, 2, true) }}</span>
-                <div class="cell-sub">
-                  正IC {{ formatPct(row.icWinRate, 0) }}（{{ row.periods }}日）
-                </div>
-              </template>
-            </el-table-column>
-
-            <el-table-column
               label="当前最强 Top 3"
-              min-width="146"
+              min-width="144"
             >
               <template #default="{ row }">
                 <div class="top-symbols">
@@ -443,27 +471,27 @@
           </el-table>
         </section>
 
-        <!-- 2. Single-Coin AF_1118 Detail Card with OKX vs Binance Breakdown -->
+        <!-- 2. Single-Asset 7-Factor Detail Card with OKX vs Binance Breakdown -->
         <section
           v-if="selectedCoin"
           class="alpha-block"
         >
           <div class="block-head">
             <div>
-              <h3>2. 单币 AF_1118 5 因子透视面板</h3>
-              <small>双所融合标的展示 OKX 与币安独立计算后的均值，并在下方列出两所各自原始值便于核对插针差异。</small>
+              <h3>2. 单标的 AF_1118+ 7 因子透视面板</h3>
+              <small>双所融合标的展示 OKX 与币安独立计算后的均值，下方列出两所各自读数便于核对插针差异。</small>
             </div>
             <div class="coin-panel-actions">
               <el-select
                 v-model="selectedInstId"
                 size="small"
                 filterable
-                style="width: 175px"
+                style="width: 195px"
               >
                 <el-option
                   v-for="coin in sortedCoins"
                   :key="coin.instId"
-                  :label="`${coin.symbol} (${exchangeBadge(coin.exchanges)})`"
+                  :label="`${coin.mcapRank ? '#' + coin.mcapRank + ' ' : ''}${coin.symbol} (${exchangeBadge(coin.exchanges)})`"
                   :value="coin.instId"
                 />
               </el-select>
@@ -482,6 +510,14 @@
             <div class="af-card-head">
               <div class="af-card-identity">
                 <strong>{{ selectedCoin.symbol }}</strong>
+                <el-tag
+                  v-if="selectedCoin.mcapRank"
+                  size="small"
+                  type="info"
+                  effect="plain"
+                >
+                  {{ query.assetClass === 'stock' ? '池序号' : '市值' }} #{{ selectedCoin.mcapRank }}
+                </el-tag>
                 <el-tag
                   size="small"
                   :type="selectedCoin.dualExchange ? 'success' : 'info'"
@@ -528,9 +564,10 @@
                 <small v-if="Number.isFinite(selectedCoin.percentiles[factor.key])">
                   横截面分位 {{ selectedCoin.percentiles[factor.key].toFixed(0) }}%
                 </small>
+                <small v-else-if="factor.swapOnly">仅永续合约提供资金费率</small>
                 <small v-else>K 线不足（需 {{ factor.key === 'dti' ? 81 : 21 }} 根）</small>
                 <small
-                  v-if="selectedCoin.byExchange.okx && selectedCoin.byExchange.binance"
+                  v-if="selectedCoin.byExchange.okx && selectedCoin.byExchange.binance && factor.key !== 'resmom'"
                   class="exchange-split"
                 >
                   OKX {{ formatFactorCompact(selectedCoin.byExchange.okx[factor.key], factor.format) }} · BN {{ formatFactorCompact(selectedCoin.byExchange.binance[factor.key], factor.format) }}
@@ -541,29 +578,39 @@
             <div class="af-card-foot">
               <span>前 20 日低点：<b>{{ formatPrice(selectedCoin.prevLow) }}</b></span>
               <span>前 20 日高点：<b>{{ formatPrice(selectedCoin.prevHigh) }}</b></span>
-              <span>计算周期：<b>1D（UTC 日线）</b></span>
-              <span>加权口径：<b>{{ evalOpts.weightRecent ? `半衰期 ${evalOpts.halfLifeBars} 日` : '等权研究口径' }}</b></span>
-              <span>5 因子综合分：<b>{{ selectedCoin.compositeScore !== null ? selectedCoin.compositeScore.toFixed(1) : '—' }}</b></span>
+              <span v-if="Number.isFinite(selectedCoin.latestFundingRate)">
+                最新 8h 均费率：<b :class="numTone(-selectedCoin.latestFundingRate)">{{ formatPct(selectedCoin.latestFundingRate, 4, true) }}</b>
+              </span>
+              <span>AF_1118 5因子分：<b>{{ selectedCoin.af1118Score !== null ? selectedCoin.af1118Score.toFixed(1) : '—' }}</b></span>
+              <span>7 因子综合分：<b>{{ selectedCoin.compositeScore !== null ? selectedCoin.compositeScore.toFixed(1) : '—' }}</b></span>
             </div>
           </div>
         </section>
 
-        <!-- 3. Universe Cross-Sectional Coin Ranking Table -->
+        <!-- 3. Universe Cross-Sectional Ranking Table -->
         <section class="alpha-block">
           <div class="block-head">
             <div>
-              <h3>3. 市值币池横截面排名（点击行查看双所明细）</h3>
-              <small>支持按 5 因子综合分或单个因子排序，快速定位高分标的。</small>
+              <h3>3. {{ query.assetClass === 'stock' ? '股票合约池' : '加密货币市值池' }}横截面排名（点击行查看双所明细）</h3>
+              <small>默认按因子综合分排序（非市值序），可通过下拉框切换「按市值序」核对 BTC 等头部标的，成交额为单所均值（不累加）。</small>
             </div>
             <div class="coin-table-tools">
               <el-select
                 v-model="activeCoinSort"
                 size="small"
-                style="width: 185px"
+                style="width: 195px"
               >
                 <el-option
-                  label="按 5 因子综合分"
+                  label="按 7 因子综合分"
                   value="composite"
+                />
+                <el-option
+                  label="按 AF_1118 (仅 5 因子)"
+                  value="af1118"
+                />
+                <el-option
+                  :label="query.assetClass === 'stock' ? '按股票池序号' : '按全球市值排名'"
+                  value="mcap"
                 />
                 <el-option
                   v-for="factor in factorMeta"
@@ -576,7 +623,7 @@
                 v-model="symbolFilter"
                 size="small"
                 clearable
-                placeholder="筛选币种，如 SOL"
+                :placeholder="query.assetClass === 'stock' ? '筛选如 NVDA' : '筛选如 BTC / SOL'"
                 style="width: 150px"
               />
             </div>
@@ -592,7 +639,7 @@
           >
             <el-table-column
               label="#"
-              width="48"
+              width="46"
               align="center"
             >
               <template #default="{ $index }">
@@ -602,12 +649,18 @@
 
             <el-table-column
               label="标的"
-              min-width="126"
+              min-width="148"
               fixed
             >
               <template #default="{ row }">
                 <div class="symbol-cell">
                   <strong>{{ row.symbol }}</strong>
+                  <span
+                    v-if="row.mcapRank"
+                    class="mcap-badge"
+                  >
+                    {{ query.assetClass === 'stock' ? '#' : '市值#' }}{{ row.mcapRank }}
+                  </span>
                   <el-tag
                     size="small"
                     :type="row.dualExchange ? 'success' : 'info'"
@@ -617,14 +670,14 @@
                   </el-tag>
                 </div>
                 <div class="cell-sub">
-                  {{ formatVolume(row.volCcy24h) }}
+                  均额 {{ formatVolume(row.volCcy24h) }}
                 </div>
               </template>
             </el-table-column>
 
             <el-table-column
               label="收盘价 / 24h"
-              min-width="115"
+              min-width="112"
               align="right"
             >
               <template #default="{ row }">
@@ -634,18 +687,21 @@
             </el-table-column>
 
             <el-table-column
-              label="综合分"
-              width="78"
+              label="7因子 / 5因子"
+              width="102"
               align="right"
             >
               <template #default="{ row }">
                 <b>{{ row.compositeScore !== null ? row.compositeScore.toFixed(1) : '—' }}</b>
+                <div class="cell-sub">
+                  AF5 {{ row.af1118Score !== null ? row.af1118Score.toFixed(1) : '—' }}
+                </div>
               </template>
             </el-table-column>
 
             <el-table-column
               label="BRK20"
-              width="98"
+              width="92"
               align="right"
             >
               <template #default="{ row }">
@@ -658,7 +714,7 @@
 
             <el-table-column
               label="RM12"
-              width="98"
+              width="90"
               align="right"
             >
               <template #default="{ row }">
@@ -671,7 +727,7 @@
 
             <el-table-column
               label="SEQ10"
-              width="98"
+              width="90"
               align="right"
             >
               <template #default="{ row }">
@@ -684,7 +740,7 @@
 
             <el-table-column
               label="CMF20"
-              width="98"
+              width="90"
               align="right"
             >
               <template #default="{ row }">
@@ -697,7 +753,7 @@
 
             <el-table-column
               label="DTI 20/60"
-              width="98"
+              width="92"
               align="right"
             >
               <template #default="{ row }">
@@ -709,8 +765,34 @@
             </el-table-column>
 
             <el-table-column
+              label="RESMOM20"
+              width="98"
+              align="right"
+            >
+              <template #default="{ row }">
+                <span :class="numTone(row.resmom)">{{ formatFactorValue(row.resmom, 'percent') }}</span>
+                <div class="cell-sub">
+                  #{{ row.ranks.resmom || '—' }}
+                </div>
+              </template>
+            </el-table-column>
+
+            <el-table-column
+              label="CARRY3D"
+              width="96"
+              align="right"
+            >
+              <template #default="{ row }">
+                <span :class="numTone(row.carry)">{{ formatFactorValue(row.carry, 'percent3') }}</span>
+                <div class="cell-sub">
+                  #{{ row.ranks.carry || '—' }}
+                </div>
+              </template>
+            </el-table-column>
+
+            <el-table-column
               label="价格位置"
-              width="124"
+              width="120"
               align="center"
             >
               <template #default="{ row }">
@@ -767,6 +849,7 @@ const meta = reactive({
 });
 
 const query = reactive({
+  assetClass: 'crypto',
   exchangeMode: 'fused',
   instType: 'SWAP',
   limit: 30,
@@ -780,7 +863,7 @@ const evalOpts = reactive({
   halfLifeBars: 5.0,
   horizon: 7,
   lookback: 120,
-  sortBy: 'ic',
+  sortBy: 'tstat',
 });
 
 const activeCoinSort = ref('composite');
@@ -800,13 +883,21 @@ function isLiveAllowed() {
 
 const guestDemoOnly = ref(!isLiveAllowed());
 
-const report = computed(() => evaluateFactorUniverse(rawCoins.value, evalOpts));
+const report = computed(() => evaluateFactorUniverse(rawCoins.value, {
+  ...evalOpts,
+  assetClass: query.assetClass,
+}));
 
 const sortedCoins = computed(() => {
   const key = activeCoinSort.value;
   return [...report.value.coins].sort((a, b) => {
-    const va = key === 'composite' ? a.compositeScore : a[key];
-    const vb = key === 'composite' ? b.compositeScore : b[key];
+    if (key === 'mcap') {
+      const ra = a.mcapRank ?? 9999;
+      const rb = b.mcapRank ?? 9999;
+      return ra - rb;
+    }
+    const va = key === 'composite' ? a.compositeScore : key === 'af1118' ? a.af1118Score : a[key];
+    const vb = key === 'composite' ? b.compositeScore : key === 'af1118' ? b.af1118Score : b[key];
     const na = Number.isFinite(va) ? va : -Infinity;
     const nb = Number.isFinite(vb) ? vb : -Infinity;
     return nb - na;
@@ -845,19 +936,24 @@ const latestBarLabel = computed(() => {
 });
 
 const sourceLabel = computed(() => {
-  if (meta.source === 'demo') return '演示 Demo（OKX+币安模拟日线）';
+  if (meta.source === 'demo') {
+    return query.assetClass === 'stock' ? '演示 Demo（美股合约日线）' : '演示 Demo（加密双所日线）';
+  }
   const ex = meta.activeExchanges.map(x => (x === 'okx' ? 'OKX' : '币安')).join(' + ') || '实时行情';
-  const mcapTag = meta.mcapSource === 'coingecko' || meta.mcapSource === 'coingecko-cache'
-    ? '市值榜'
-    : meta.mcapSource === 'custom'
-      ? '自定义池'
-      : '主流市值池';
-  return `${ex} · ${mcapTag}${meta.fromLocalCache ? '（本机缓存）' : ''}`;
+  const poolTag = query.assetClass === 'stock'
+    ? '股票合约池'
+    : (meta.mcapSource === 'coingecko' || meta.mcapSource === 'coingecko-cache')
+      ? '全球市值榜'
+      : meta.mcapSource === 'custom'
+        ? '自定义池'
+        : '主流市值池';
+  return `${ex} · ${poolTag}${meta.fromLocalCache ? '（本机缓存）' : ''}`;
 });
 
 function loadDemo() {
   error.value = '';
   const result = buildDemoUniverse({
+    assetClass: query.assetClass,
     exchangeMode: query.exchangeMode,
     instType: query.instType,
     bars: query.bars,
@@ -865,7 +961,7 @@ function loadDemo() {
   rawCoins.value = result.coins;
   meta.source = 'demo';
   meta.activeExchanges = result.activeExchanges;
-  meta.mcapSource = 'demo';
+  meta.mcapSource = result.mcapSource;
   meta.warning = '';
   meta.fetchedAt = result.fetchedAt;
   meta.fromLocalCache = false;
@@ -896,6 +992,13 @@ async function fetchData(forceRefresh = false) {
   } finally {
     loading.value = false;
   }
+}
+
+function onAssetClassChange() {
+  query.symbols = '';
+  symbolFilter.value = '';
+  query.limit = query.assetClass === 'stock' ? 20 : 30;
+  onQueryChange();
 }
 
 function onQueryChange() {
@@ -950,6 +1053,7 @@ function statusTagType(status) {
   if (status === 'strong') return 'success';
   if (status === 'positive') return 'primary';
   if (status === 'headwind') return 'warning';
+  if (status === 'reversed') return 'danger';
   return 'info';
 }
 
@@ -984,6 +1088,12 @@ function formatFixed(value, digits = 4, signed = false) {
   return sign + value.toFixed(digits);
 }
 
+function formatPValue(p) {
+  if (!Number.isFinite(p)) return 'p —';
+  if (p < 0.001) return 'p < 0.001';
+  return 'p = ' + p.toFixed(3);
+}
+
 function formatPct(value, digits = 2, signed = false) {
   if (!Number.isFinite(value)) return '—';
   const pct = value * 100;
@@ -997,6 +1107,10 @@ function formatFactorValue(value, format) {
     const pct = value * 100;
     return (pct > 0 ? '+' : '') + pct.toFixed(2) + '%';
   }
+  if (format === 'percent3') {
+    const pct = value * 100;
+    return (pct > 0 ? '+' : '') + pct.toFixed(3) + '%';
+  }
   return value.toFixed(6);
 }
 
@@ -1005,6 +1119,10 @@ function formatFactorCompact(value, format) {
   if (format === 'percent') {
     const pct = value * 100;
     return (pct > 0 ? '+' : '') + pct.toFixed(1) + '%';
+  }
+  if (format === 'percent3') {
+    const pct = value * 100;
+    return (pct > 0 ? '+' : '') + pct.toFixed(2) + '%';
   }
   return value.toFixed(3);
 }
@@ -1018,10 +1136,10 @@ function formatPrice(value) {
 
 function formatVolume(value) {
   if (!Number.isFinite(value) || value <= 0) return '—';
-  if (value >= 1e9) return (value / 1e9).toFixed(2) + 'B USDT';
-  if (value >= 1e6) return (value / 1e6).toFixed(1) + 'M USDT';
-  if (value >= 1e3) return (value / 1e3).toFixed(0) + 'K USDT';
-  return value.toFixed(0) + ' USDT';
+  if (value >= 1e9) return (value / 1e9).toFixed(2) + 'B';
+  if (value >= 1e6) return (value / 1e6).toFixed(1) + 'M';
+  if (value >= 1e3) return (value / 1e3).toFixed(0) + 'K';
+  return value.toFixed(0);
 }
 
 let observer = null;
@@ -1049,7 +1167,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .alpha-panel {
   display: grid;
-  gap: 22px;
+  gap: 20px;
   padding: 24px 26px;
 }
 .alpha-head {
@@ -1089,6 +1207,22 @@ onBeforeUnmount(() => {
 .alpha-meta-time {
   font-size: 12.5px;
   color: var(--muted, #57686b);
+}
+.asset-class-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: #eff7f4;
+  border: 1px solid #cce2d9;
+}
+.asset-class-note {
+  font-size: 12.5px;
+  color: var(--muted, #57686b);
+  line-height: 1.45;
+  flex: 1 1 280px;
 }
 .alpha-controls {
   display: grid;
@@ -1192,7 +1326,14 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+}
+.mcap-badge {
+  font-size: 11px;
+  color: var(--muted, #57686b);
+  background: #eef4f2;
+  padding: 1px 5px;
+  border-radius: 4px;
 }
 .cell-sub {
   font-size: 11.5px;

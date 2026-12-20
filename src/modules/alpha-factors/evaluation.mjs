@@ -1,10 +1,17 @@
-// Cross-sectional AF_1118 5-factor ranking, multi-exchange fusion (OKX + Binance),
-// and Newey-West overlap-adjusted rolling factor effectiveness (Rank IC, t-stat, p-value, Long-Short).
-// Pure computation module — no DOM or network access.
+// Cross-sectional 7-factor (AF_1118 5 core + RESMOM20 + CARRY3D) dual-exchange (OKX + Binance)
+// ranking and Newey-West overlap-adjusted statistical & regime monitoring engine.
+// Strictly isolates asset classes (crypto vs stock) and never sum-accumulates volumes across exchanges.
 
-import { FACTOR_META, computeFactorSeries } from './factors.mjs';
+import {
+  FACTOR_META,
+  attachResidualMomentum,
+  computeFactorSeries,
+  computeFundingCarryAtTs,
+  parseFundingHistory,
+} from './factors.mjs';
 
-const FACTOR_KEYS = FACTOR_META.map(m => m.key);
+const CORE_KEYS = FACTOR_META.filter(m => !m.extension).map(m => m.key);
+const ALL_KEYS = FACTOR_META.map(m => m.key);
 
 function averageRanks(values) {
   const n = values.length;
@@ -60,7 +67,7 @@ function sampleStdDev(arr) {
   return Math.sqrt(variance);
 }
 
-// Log-gamma (Lanczos approximation) for exact regularized incomplete beta & Student-t p-values.
+// Log-gamma (Lanczos approximation) for exact Student-t two-tailed p-values.
 function logGamma(z) {
   const coeffs = [
     676.5203681218851,
@@ -139,7 +146,6 @@ export function studentTTwoTailedP(tStat, df) {
 /**
  * Newey-West (HAC, Bartlett kernel) one-sample t-test for the mean of an IC series
  * with overlapping forward horizon `horizon` (maxLag = horizon - 1).
- * Reduces identically to standard Student-t when horizon = 1.
  */
 export function neweyWestTTest(series, horizon = 1) {
   const n = series.length;
@@ -161,7 +167,6 @@ export function neweyWestTTest(series, horizon = 1) {
     lrv += 2 * weight * gamma;
   }
 
-  // Small-sample correction n / (n - 1) matches sample variance identically at maxLag = 0.
   const adjustedLrv = Math.max(0, (lrv * n) / (n - 1));
   const se = Math.sqrt(adjustedLrv / n);
   if (!(se > 1e-12)) {
@@ -173,8 +178,6 @@ export function neweyWestTTest(series, horizon = 1) {
   return { tStat, pValue, se, lags: maxLag };
 }
 
-// Tie-safe equal-weight mean of the top or bottom `bucketSize` items sorted by `factorVal`.
-// Prevents hidden array-order (e.g., volume) bias when multiple coins share identical factor values.
 function bucketMean(sortedPairs, bucketSize, fromTop = true) {
   const n = sortedPairs.length;
   if (!n || bucketSize <= 0) return null;
@@ -207,27 +210,26 @@ function bucketMean(sortedPairs, bucketSize, fromTop = true) {
   return (strictlyInsideSum + slotsLeft * tieMean) / limit;
 }
 
-function classifyFactorRegime(meanIC, avgLsReturn, periods, horizon) {
+function classifyFactorState(meanIC, avgLsReturn, tStat, pValue, periods, horizon) {
   const minPeriods = Math.max(10, horizon * 2);
   if (meanIC === null || periods < minPeriods) {
     return { status: 'nodata', statusLabel: '样本不足' };
   }
-  if (meanIC >= 0.03 && (avgLsReturn === null || avgLsReturn > 0)) {
-    return { status: 'strong', statusLabel: '顺风强势' };
+  if (pValue !== null && pValue < 0.05 && tStat >= 1.96 && meanIC > 0) {
+    return { status: 'strong', statusLabel: '显著顺风' };
   }
-  if (meanIC >= 0.015) {
-    return { status: 'positive', statusLabel: '偏强运行' };
+  if (pValue !== null && pValue < 0.05 && tStat <= -1.96 && meanIC < 0) {
+    return { status: 'reversed', statusLabel: '显著逆风' };
   }
-  if (meanIC > -0.02) {
-    return { status: 'neutral', statusLabel: '常规震荡' };
+  if (meanIC >= 0.025 && (avgLsReturn === null || avgLsReturn > 0)) {
+    return { status: 'positive', statusLabel: '顺风偏强' };
   }
-  return { status: 'headwind', statusLabel: '阶段逆风' };
+  if (meanIC <= -0.025) {
+    return { status: 'headwind', statusLabel: '阶段逆风' };
+  }
+  return { status: 'neutral', statusLabel: '常规震荡' };
 }
 
-/**
- * Compute AF_1118 factors independently on each available exchange (avoiding contract vs coin
- * volume unit distortion in CMF20), then fuse by equal-weight mean at every aligned UTC date.
- */
 function buildFusedCoinSeries(coin, factorOptions) {
   const exchangeEntries = [];
   if (coin.exchanges && typeof coin.exchanges === 'object') {
@@ -236,36 +238,31 @@ function buildFusedCoinSeries(coin, factorOptions) {
       const series = computeFactorSeries(rawCandles, factorOptions);
       if (!series.length) continue;
       const byTs = new Map(series.map(p => [p.ts, p]));
-      exchangeEntries.push({ name: exName, series, byTs });
+      const fHist = parseFundingHistory(coin.fundingByExchange?.[exName]);
+      const carryByTs = fHist.length
+        ? computeFundingCarryAtTs(series.map(p => p.ts), fHist, 86400000)
+        : new Map();
+      exchangeEntries.push({ name: exName, series, byTs, carryByTs, fundingHistory: fHist });
     }
   } else if (Array.isArray(coin.candles) && coin.candles.length) {
     const series = computeFactorSeries(coin.candles, factorOptions);
     if (series.length) {
+      const exName = coin.exchange || 'okx';
       const byTs = new Map(series.map(p => [p.ts, p]));
-      exchangeEntries.push({ name: coin.exchange || 'okx', series, byTs });
+      const fHist = parseFundingHistory(coin.fundingHistory || coin.fundingByExchange?.[exName]);
+      const carryByTs = fHist.length
+        ? computeFundingCarryAtTs(series.map(p => p.ts), fHist, 86400000)
+        : new Map();
+      exchangeEntries.push({ name: exName, series, byTs, carryByTs, fundingHistory: fHist });
     }
   }
 
-  if (!exchangeEntries.length) return { series: [], exchangeNames: [] };
-  if (exchangeEntries.length === 1) {
-    const single = exchangeEntries[0];
-    return {
-      exchangeNames: [single.name],
-      series: single.series.map(p => ({
-        ...p,
-        byExchange: {
-          [single.name]: {
-            close: p.close,
-            brk: p.brk,
-            rm12: p.rm12,
-            seq: p.seq,
-            cmf: p.cmf,
-            dti: p.dti,
-          },
-        },
-      })),
-    };
-  }
+  if (!exchangeEntries.length) return { series: [], exchangeNames: [], latestFundingRate: null };
+
+  const latestRates = exchangeEntries
+    .map(ex => (ex.fundingHistory.length ? ex.fundingHistory[ex.fundingHistory.length - 1].rate : null))
+    .filter(Number.isFinite);
+  const latestFundingRate = latestRates.length ? mean(latestRates) : null;
 
   const allTs = new Set();
   for (const ex of exchangeEntries) {
@@ -274,12 +271,16 @@ function buildFusedCoinSeries(coin, factorOptions) {
   const sortedTs = [...allTs].sort((a, b) => a - b);
   const fused = [];
 
-  for (const ts of sortedTs) {
+  for (let idx = 0; idx < sortedTs.length; idx++) {
+    const ts = sortedTs[idx];
     const points = [];
+    const carryVals = [];
     const byExchange = {};
     for (const ex of exchangeEntries) {
       const p = ex.byTs.get(ts);
       if (!p) continue;
+      const exCarry = ex.carryByTs.has(ts) ? ex.carryByTs.get(ts) : null;
+      if (Number.isFinite(exCarry)) carryVals.push(exCarry);
       points.push(p);
       byExchange[ex.name] = {
         close: p.close,
@@ -288,6 +289,7 @@ function buildFusedCoinSeries(coin, factorOptions) {
         seq: p.seq,
         cmf: p.cmf,
         dti: p.dti,
+        carry: exCarry,
       };
     }
     if (!points.length) continue;
@@ -304,18 +306,24 @@ function buildFusedCoinSeries(coin, factorOptions) {
       else rangePosition = 'inside';
     }
 
+    const prevFused = fused.length ? fused[fused.length - 1] : null;
+    const logRet = prevFused && prevFused.close > 0 && close > 0 ? Math.log(close / prevFused.close) : null;
+
     const row = {
       ts,
       close,
+      logRet,
       prevHigh,
       prevLow,
       rangePosition,
       confirmed: points.every(p => p.confirmed !== false),
       exchangeCount: points.length,
       byExchange,
+      resmom: null,
+      carry: carryVals.length ? mean(carryVals) : null,
     };
 
-    for (const key of FACTOR_KEYS) {
+    for (const key of CORE_KEYS) {
       const vals = points.map(p => p[key]).filter(Number.isFinite);
       row[key] = vals.length ? mean(vals) : null;
     }
@@ -326,22 +334,16 @@ function buildFusedCoinSeries(coin, factorOptions) {
   return {
     series: fused,
     exchangeNames: exchangeEntries.map(ex => ex.name),
+    latestFundingRate,
   };
 }
 
 /**
- * Evaluate the AF_1118 5 factors across a single- or dual-exchange universe.
- *
- * @param {Array<{instId?: string, symbol: string, last?: number, volCcy24h?: number, change24h?: number, candles?: Array, exchanges?: {okx?: Array, binance?: Array}}>} rawCoins
- * @param {object} options
- * @param {boolean} [options.closedOnly=true]
- * @param {boolean} [options.weightRecent=false]
- * @param {number} [options.halfLifeBars=5]
- * @param {number} [options.horizon=7] Forward return bars (T+1, T+5, T+7)
- * @param {number} [options.lookback=120] Rolling evaluation window in bars
- * @param {string} [options.sortBy='tstat'] 'tstat' | 'ic' | 'ls' | 'top5' | 'icir'
+ * Evaluate the 7 factors (AF_1118 5 core + RESMOM20 + CARRY3D) across a single asset-class universe
+ * (strictly crypto OR stock — never mixed).
  */
 export function evaluateFactorUniverse(rawCoins, options = {}) {
+  const assetClass = options.assetClass === 'stock' ? 'stock' : 'crypto';
   const closedOnly = options.closedOnly !== false;
   const weightRecent = Boolean(options.weightRecent);
   const halfLifeBars = Number.isFinite(Number(options.halfLifeBars)) && Number(options.halfLifeBars) >= 0.5
@@ -349,7 +351,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
     : 5.0;
   const horizon = Math.max(1, Math.min(20, Math.round(Number(options.horizon) || 7)));
   const lookback = Math.max(5, Math.min(220, Math.round(Number(options.lookback) || 120)));
-  const sortBy = ['ic', 'ls', 'top5', 'icir', 'tstat'].includes(options.sortBy) ? options.sortBy : 'ic';
+  const sortBy = ['ic', 'tstat', 'ls', 'top5', 'icir'].includes(options.sortBy) ? options.sortBy : 'ic';
 
   const factorOptions = { closedOnly, weightRecent, halfLifeBars };
   const prepared = [];
@@ -357,7 +359,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
   const confirmedTsCounts = new Map();
 
   for (const coin of Array.isArray(rawCoins) ? rawCoins : []) {
-    const { series, exchangeNames } = buildFusedCoinSeries(coin, factorOptions);
+    const { series, exchangeNames, latestFundingRate } = buildFusedCoinSeries(coin, factorOptions);
     if (!series.length) continue;
     const byTs = new Map();
     for (const point of series) {
@@ -370,10 +372,13 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
     prepared.push({
       instId: coin.instId || coin.symbol,
       symbol: coin.symbol || String(coin.instId || '').split('-')[0],
+      mcapRank: Number.isFinite(coin.mcapRank) ? coin.mcapRank : null,
       last: Number.isFinite(Number(coin.last)) ? Number(coin.last) : series[series.length - 1].close,
       volCcy24h: Number.isFinite(Number(coin.volCcy24h)) ? Number(coin.volCcy24h) : null,
+      volByExchange: coin.volByExchange || {},
       change24h: Number.isFinite(Number(coin.change24h)) ? Number(coin.change24h) : null,
       exchanges: exchangeNames,
+      latestFundingRate,
       series,
       byTs,
     });
@@ -381,6 +386,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
 
   if (!prepared.length) {
     return {
+      assetClass,
       latestTs: null,
       coinCount: 0,
       dualExchangeCount: 0,
@@ -389,6 +395,34 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
       leaderboard: [],
       coins: [],
     };
+  }
+
+  // Build asset-class-appropriate benchmark log-return map for RESMOM20:
+  // Crypto -> BTC (fallback pool mean); Stock -> SPY/QQQ (fallback equal-weight stock pool mean).
+  const benchmarkCoin = assetClass === 'stock'
+    ? (prepared.find(c => c.symbol === 'SPY') || prepared.find(c => c.symbol === 'QQQ') || null)
+    : (prepared.find(c => c.symbol === 'BTC') || null);
+  const benchmarkLogRetByTs = new Map();
+  if (benchmarkCoin) {
+    for (const point of benchmarkCoin.series) {
+      if (Number.isFinite(point.logRet)) benchmarkLogRetByTs.set(point.ts, point.logRet);
+    }
+  } else {
+    const retBuckets = new Map();
+    for (const coin of prepared) {
+      for (const point of coin.series) {
+        if (!Number.isFinite(point.logRet)) continue;
+        if (!retBuckets.has(point.ts)) retBuckets.set(point.ts, []);
+        retBuckets.get(point.ts).push(point.logRet);
+      }
+    }
+    for (const [ts, rets] of retBuckets.entries()) {
+      benchmarkLogRetByTs.set(ts, mean(rets));
+    }
+  }
+
+  for (const coin of prepared) {
+    attachResidualMomentum(coin.series, benchmarkLogRetByTs, 20);
   }
 
   const minCoinsPerDate = Math.max(3, Math.ceil(prepared.length * 0.4));
@@ -403,7 +437,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
 
   const latestTs = timeline.length ? timeline[timeline.length - 1] : prepared[0].series[prepared[0].series.length - 1].ts;
 
-  // 1. Latest cross-section per coin
+  // 1. Latest cross-section per asset
   const coinRows = prepared.map(coin => {
     const latest = coin.byTs.get(latestTs) || coin.series[coin.series.length - 1];
     const idx = coin.series.indexOf(latest);
@@ -412,6 +446,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
     return {
       instId: coin.instId,
       symbol: coin.symbol,
+      mcapRank: coin.mcapRank,
       exchanges: coin.exchanges,
       dualExchange: coin.exchanges.length >= 2,
       byExchange: latest.byExchange || {},
@@ -419,7 +454,9 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
       close: latest.close,
       ts: latest.ts,
       volCcy24h: coin.volCcy24h,
+      volByExchange: coin.volByExchange,
       change24h: coin.change24h ?? barChange,
+      latestFundingRate: coin.latestFundingRate,
       barCount: coin.series.length,
       prevHigh: latest.prevHigh,
       prevLow: latest.prevLow,
@@ -429,9 +466,12 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
       seq: latest.seq,
       cmf: latest.cmf,
       dti: latest.dti,
+      resmom: latest.resmom,
+      carry: latest.carry,
       ranks: {},
       percentiles: {},
       totals: {},
+      af1118Score: null,
       compositeScore: null,
     };
   });
@@ -452,11 +492,13 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
   }
 
   for (const row of coinRows) {
-    const pcts = FACTOR_META.map(m => row.percentiles[m.key]).filter(Number.isFinite);
-    row.compositeScore = pcts.length ? mean(pcts) : null;
+    const corePcts = CORE_KEYS.map(k => row.percentiles[k]).filter(Number.isFinite);
+    const allPcts = ALL_KEYS.map(k => row.percentiles[k]).filter(Number.isFinite);
+    row.af1118Score = corePcts.length ? mean(corePcts) : null;
+    row.compositeScore = allPcts.length ? mean(allPcts) : null;
   }
 
-  // 2. Rolling factor regime & health monitoring over the last `lookback` strictly-confirmed dates
+  // 2. Rolling factor evaluation over the last `lookback` strictly-confirmed dates
   const evalEndIndex = evalTimeline.length - 1 - horizon;
   const evalStartIndex = Math.max(0, evalEndIndex - lookback + 1);
   const recent30Start = Math.max(0, evalEndIndex - 30 + 1);
@@ -520,8 +562,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
     const cumLsReturn = lsReturns.length ? cumLsNav - 1 : null;
     const currentDrawdown = lsReturns.length && peakLsNav > 0 ? cumLsNav / peakLsNav - 1 : null;
     const recent30IC = mean(recent30Ics);
-    const icMomentum = recent30IC !== null && meanIC !== null ? recent30IC - meanIC : null;
-    const { status, statusLabel } = classifyFactorRegime(meanIC, avgLsReturn, ics.length, horizon);
+    const { status, statusLabel } = classifyFactorState(meanIC, avgLsReturn, tStat, pValue, ics.length, horizon);
 
     return {
       ...meta,
@@ -539,7 +580,6 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
       avgBottomReturn,
       avgTop5Return,
       recent30IC,
-      icMomentum,
       status,
       statusLabel,
       topSymbols: topSymbolsByFactor[meta.key] || [],
@@ -560,6 +600,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
   });
 
   return {
+    assetClass,
     latestTs,
     coinCount: coinRows.length,
     dualExchangeCount: coinRows.filter(c => c.dualExchange).length,

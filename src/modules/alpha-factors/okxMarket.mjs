@@ -1,23 +1,33 @@
-// Standalone dual-exchange (OKX + Binance) 1D UTC market data loader
-// for the AF_1118 5-factor module.
-// Uses Worker routes (/api/factors/okx & /api/factors/binance) first,
-// falling back to direct public exchange REST endpoints when local Worker is offline.
+// Standalone dual-exchange (OKX + Binance) 1D UTC market & funding loader
+// with strict separation between Crypto (Market-Cap ranked) and Stock/Equity perpetuals.
+// Volumes and market caps are NEVER sum-accumulated across exchanges.
 
-import { parseBinanceCandles, parseOkxCandles } from './factors.mjs';
+import { parseBinanceCandles, parseFundingHistory, parseOkxCandles } from './factors.mjs';
 
-const CACHE_PREFIX = 'alpha-factors:mcap-dual:v5:';
+const CACHE_PREFIX = 'alpha-factors:split:v6:';
 const CACHE_TTL_MS = 10 * 60 * 1000;
-const MCAP_CACHE_KEY = 'alpha-factors:mcap-rank:v1';
+const MCAP_CACHE_KEY = 'alpha-factors:mcap-rank:v2';
 const MCAP_CACHE_TTL_MS = 60 * 60 * 1000;
 const OKX_DIRECT_HOSTS = ['https://www.okx.com', 'https://aws.okx.com'];
 const BINANCE_FUTURES_HOSTS = ['https://fapi.binance.com', 'https://fapi1.binance.com'];
 const BINANCE_SPOT_HOSTS = ['https://data-api.binance.vision', 'https://api.binance.com'];
+
 const STABLE_BASES = new Set([
   'USDT', 'USDC', 'FDUSD', 'DAI', 'TUSD', 'USDE', 'PYUSD', 'USDG', 'EUR', 'EURT', 'BUSD', 'USDP', 'RLUSD', 'WBTC', 'STETH', 'WETH', 'WEETH', 'WSTETH',
 ]);
 
-// Fallback market-cap-ordered major non-stablecoin crypto universe (used when CoinGecko public API rate-limits).
-const FALLBACK_MCAP_ORDER = [
+export const STOCK_EQUITY_ORDER = [
+  'NVDA', 'AAPL', 'MSFT', 'AMZN', 'GOOG', 'GOOGL', 'META', 'TSLA', 'AVGO', 'TSM',
+  'NFLX', 'AMD', 'ORCL', 'PLTR', 'MU', 'INTC', 'COIN', 'MSTR', 'HOOD', 'CRCL',
+  'ARM', 'SMCI', 'BABA', 'PDD', 'JD', 'NIO', 'SPY', 'QQQ', 'SPX', 'NDX',
+  'ANTHROPIC', 'OPENAI', 'SPACEX', 'GME', 'AMC', 'UBER', 'DIS', 'JPM', 'WMT', 'COST',
+  'MCD', 'KO', 'RIOT', 'MARA', 'CLSK', 'SNAP',
+];
+const STOCK_EQUITY_SET = new Set(STOCK_EQUITY_ORDER);
+const COMMODITY_SET = new Set(['XAU', 'XAG', 'PAXG', 'XAUT', 'WTI', 'USO', 'GLD', 'SLV', 'OIL']);
+
+// Curated global crypto market-cap fallback (strictly excluding stables, wrapped coins, stocks & commodities).
+const FALLBACK_CRYPTO_MCAP_ORDER = [
   'BTC', 'ETH', 'XRP', 'BNB', 'SOL', 'DOGE', 'TRX', 'ADA', 'SUI', 'LINK',
   'XLM', 'AVAX', 'HBAR', 'BCH', 'TON', 'SHIB', 'LTC', 'DOT', 'HYPE', 'UNI',
   'NEAR', 'AAVE', 'PEPE', 'APT', 'ICP', 'ETC', 'POL', 'CRO', 'VET', 'RENDER',
@@ -27,7 +37,45 @@ const FALLBACK_MCAP_ORDER = [
   'PYTH', 'STRK', 'CAKE', 'COMP', 'DYDX',
 ];
 
-async function loadMarketCapUniverse(limit = 30, refresh = false) {
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function isAllowedInClass(symbol, assetClass) {
+  if (!symbol || STABLE_BASES.has(symbol)) return false;
+  if (assetClass === 'stock') return STOCK_EQUITY_SET.has(symbol);
+  return !STOCK_EQUITY_SET.has(symbol) && !COMMODITY_SET.has(symbol);
+}
+
+function cacheKey({ assetClass, exchangeMode, instType, limit, bars, symbols }) {
+  return `${CACHE_PREFIX}${assetClass}:${exchangeMode}:${instType}:1D:${limit}:${bars}:${(symbols || '').trim().toUpperCase()}`;
+}
+
+function readCached(params) {
+  try {
+    const raw = localStorage.getItem(cacheKey(params));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed?.fetchedAt || !Array.isArray(parsed.coins)) return null;
+    if (Date.now() - Date.parse(parsed.fetchedAt) > CACHE_TTL_MS) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeCached(params, payload) {
+  try {
+    localStorage.setItem(cacheKey(params), JSON.stringify(payload));
+  } catch { /* ignore */ }
+}
+
+function parseCustomList(symbols) {
+  return String(symbols || '')
+    .split(/[\s,，、;；]+/)
+    .map(s => s.trim().toUpperCase().replace(/[^A-Z0-9-]/g, ''))
+    .filter(Boolean);
+}
+
+async function loadCryptoMarketCapUniverse(limit = 30, refresh = false) {
   if (!refresh) {
     try {
       const raw = localStorage.getItem(MCAP_CACHE_KEY);
@@ -51,7 +99,7 @@ async function loadMarketCapUniverse(limit = 30, refresh = false) {
         const seen = new Set();
         for (const row of rows) {
           const sym = String(row.symbol || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-          if (!sym || STABLE_BASES.has(sym) || seen.has(sym)) continue;
+          if (!isAllowedInClass(sym, 'crypto') || seen.has(sym)) continue;
           seen.add(sym);
           symbols.push(sym);
         }
@@ -65,44 +113,10 @@ async function loadMarketCapUniverse(limit = 30, refresh = false) {
     }
   } catch { /* fallback below */ }
 
-  return { symbols: FALLBACK_MCAP_ORDER.slice(0, limit), mcapSource: 'mcap-preset' };
+  return { symbols: FALLBACK_CRYPTO_MCAP_ORDER.slice(0, limit), mcapSource: 'mcap-preset' };
 }
 
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-function cacheKey({ exchangeMode, instType, limit, bars, symbols }) {
-  return `${CACHE_PREFIX}${exchangeMode}:${instType}:1D:${limit}:${bars}:${(symbols || '').trim().toUpperCase()}`;
-}
-
-function readCached(params) {
-  try {
-    const raw = localStorage.getItem(cacheKey(params));
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed?.fetchedAt || !Array.isArray(parsed.coins)) return null;
-    if (Date.now() - Date.parse(parsed.fetchedAt) > CACHE_TTL_MS) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-function writeCached(params, payload) {
-  try {
-    localStorage.setItem(cacheKey(params), JSON.stringify(payload));
-  } catch {
-    // Ignore localStorage quota errors
-  }
-}
-
-function parseCustomList(symbols) {
-  return String(symbols || '')
-    .split(/[\s,，、;；]+/)
-    .map(s => s.trim().toUpperCase().replace(/[^A-Z0-9-]/g, ''))
-    .filter(Boolean);
-}
-
-async function fetchDirectOkx({ instType, limit, bars, symbols }) {
+async function fetchDirectOkx({ instType, assetClass, limit, bars, symbols }) {
   const suffix = instType === 'SWAP' ? '-USDT-SWAP' : '-USDT';
   const customList = parseCustomList(symbols);
   let host = OKX_DIRECT_HOSTS[0];
@@ -140,7 +154,7 @@ async function fetchDirectOkx({ instType, limit, bars, symbols }) {
     const change24h = Number.isFinite(open24h) && open24h > 0 ? last / open24h - 1 : null;
     const row = { instId, symbol: base, last, volCcy24h: quoteVol, change24h };
     byInst.set(instId, row);
-    if (!STABLE_BASES.has(base)) pool.push(row);
+    if (isAllowedInClass(base, assetClass)) pool.push(row);
   }
 
   let targets = [];
@@ -193,7 +207,7 @@ async function fetchDirectOkx({ instType, limit, bars, symbols }) {
   }
 
   if (!coins.length) throw new Error('OKX 日线数据为空');
-  return { exchange: 'okx', source: 'okx-direct', instType, coins };
+  return { exchange: 'okx', source: 'okx-direct', instType, host, coins };
 }
 
 function normalizeBinancePair(pair) {
@@ -205,7 +219,7 @@ function normalizeBinancePair(pair) {
   return { base: rawBase, scale: 1 };
 }
 
-async function fetchDirectBinance({ instType, limit, bars, symbols }) {
+async function fetchDirectBinance({ instType, assetClass, limit, bars, symbols }) {
   const customList = parseCustomList(symbols);
   let isFutures = instType === 'SWAP';
   let fallbackSpot = false;
@@ -286,7 +300,7 @@ async function fetchDirectBinance({ instType, limit, bars, symbols }) {
     targets = targets.slice(0, limit);
   } else {
     targets = [...byBase.values()]
-      .filter(r => !STABLE_BASES.has(r.symbol))
+      .filter(r => isAllowedInClass(r.symbol, assetClass))
       .sort((a, b) => (b.volCcy24h || 0) - (a.volCcy24h || 0))
       .slice(0, limit);
   }
@@ -340,12 +354,13 @@ async function fetchDirectBinance({ instType, limit, bars, symbols }) {
   }
 
   if (!coins.length) throw new Error('Binance 日线数据为空');
-  return { exchange: 'binance', source: 'binance-direct', instType: isFutures ? 'SWAP' : 'SPOT', fallbackSpot, coins };
+  return { exchange: 'binance', source: 'binance-direct', instType: isFutures ? 'SWAP' : 'SPOT', fallbackSpot, host, coins };
 }
 
 async function fetchSingleExchange(exchange, params, refresh) {
   const query = new URLSearchParams({
     instType: params.instType,
+    assetClass: params.assetClass,
     limit: String(params.limit),
     bars: String(params.bars),
   });
@@ -376,7 +391,6 @@ async function fetchSingleExchange(exchange, params, refresh) {
 }
 
 async function fetchExchangeChunked(exchange, symbolList, params, refresh) {
-  // Chunk into batches of <= 25 symbols so every Worker invocation stays well under Cloudflare's 50 subrequest limit.
   const chunkSize = 25;
   if (!symbolList.length) {
     return fetchSingleExchange(exchange, params, refresh);
@@ -403,12 +417,68 @@ async function fetchExchangeChunked(exchange, symbolList, params, refresh) {
   return { ...meta, coins: allCoins };
 }
 
-function mergeExchangePayloads(okxPayload, binancePayload, { instType, limit, rankOrder = [] }) {
+async function fetchFundingForExchange(exchange, coins, refresh, directHost = '') {
+  const ids = coins.map(c => c.instId).filter(Boolean);
+  if (!ids.length) return {};
+
+  const chunkSize = 25;
+  const funding = {};
+  const paramKey = exchange === 'okx' ? 'instIds' : 'symbols';
+
+  for (let i = 0; i < ids.length; i += chunkSize) {
+    const chunk = ids.slice(i, i + chunkSize);
+    const q = new URLSearchParams({ [paramKey]: chunk.join(',') });
+    if (refresh) q.set('refresh', '1');
+    let loaded = false;
+    try {
+      const res = await fetch(`/api/factors/${exchange}/funding?${q.toString()}`, { cache: 'no-store' });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.funding) {
+        Object.assign(funding, json.funding);
+        loaded = true;
+      }
+    } catch { /* fallback below */ }
+
+    if (!loaded) {
+      const host = directHost || (exchange === 'okx' ? OKX_DIRECT_HOSTS[0] : BINANCE_FUTURES_HOSTS[0]);
+      const batchSize = 4;
+      for (let j = 0; j < chunk.length; j += batchSize) {
+        const sub = chunk.slice(j, j + batchSize);
+        const settled = await Promise.all(sub.map(async id => {
+          try {
+            const url = exchange === 'okx'
+              ? `${host}/api/v5/public/funding-rate-history?instId=${encodeURIComponent(id)}&limit=100`
+              : `${host}/fapi/v1/fundingRate?symbol=${encodeURIComponent(id)}&limit=100`;
+            const res = await fetch(url);
+            if (!res.ok) return [id, []];
+            const json = await res.json();
+            if (exchange === 'okx' && json?.code === '0' && Array.isArray(json.data)) {
+              return [id, json.data.map(r => [r.fundingTime, r.realizedRate ?? r.fundingRate])];
+            }
+            if (exchange === 'binance' && Array.isArray(json)) {
+              return [id, json.map(r => [String(r.fundingTime), String(r.fundingRate)])];
+            }
+            return [id, []];
+          } catch {
+            return [id, []];
+          }
+        }));
+        for (const [id, rows] of settled) {
+          if (rows.length) funding[id] = rows;
+        }
+        if (j + batchSize < chunk.length) await pause(120);
+      }
+    }
+  }
+  return funding;
+}
+
+function mergeExchangePayloads(okxPayload, binancePayload, { instType, limit, rankOrder = [], okxFunding = {}, binanceFunding = {} }) {
   const suffix = instType === 'SWAP' ? '-USDT-SWAP' : '-USDT';
   const bySymbol = new Map();
   const mcapRank = new Map(rankOrder.map((sym, idx) => [sym, idx + 1]));
 
-  const ingest = (payload, exName) => {
+  const ingest = (payload, exName, fundingMap) => {
     if (!payload?.coins) return;
     for (const coin of payload.coins) {
       const symbol = coin.symbol || String(coin.instId || '').split('-')[0];
@@ -420,20 +490,29 @@ function mergeExchangePayloads(okxPayload, binancePayload, { instType, limit, ra
           mcapRank: mcapRank.get(symbol) ?? null,
           lasts: [],
           changes: [],
-          volCcy24h: 0,
+          vols: [],
+          volByExchange: {},
           exchanges: {},
+          fundingByExchange: {},
         });
       }
       const entry = bySymbol.get(symbol);
       if (Number.isFinite(Number(coin.last))) entry.lasts.push(Number(coin.last));
       if (Number.isFinite(Number(coin.change24h))) entry.changes.push(Number(coin.change24h));
-      if (Number.isFinite(Number(coin.volCcy24h))) entry.volCcy24h += Number(coin.volCcy24h);
+      if (Number.isFinite(Number(coin.volCcy24h)) && Number(coin.volCcy24h) > 0) {
+        entry.vols.push(Number(coin.volCcy24h));
+        entry.volByExchange[exName] = Number(coin.volCcy24h);
+      }
       entry.exchanges[exName] = coin.candles;
+      const fRows = fundingMap[coin.instId];
+      if (Array.isArray(fRows) && fRows.length) {
+        entry.fundingByExchange[exName] = fRows;
+      }
     }
   };
 
-  ingest(okxPayload, 'okx');
-  ingest(binancePayload, 'binance');
+  ingest(okxPayload, 'okx', okxFunding);
+  ingest(binancePayload, 'binance', binanceFunding);
 
   const merged = [...bySymbol.values()].map(entry => ({
     symbol: entry.symbol,
@@ -441,15 +520,17 @@ function mergeExchangePayloads(okxPayload, binancePayload, { instType, limit, ra
     mcapRank: entry.mcapRank,
     last: entry.lasts.length ? entry.lasts.reduce((a, b) => a + b, 0) / entry.lasts.length : null,
     change24h: entry.changes.length ? entry.changes.reduce((a, b) => a + b, 0) / entry.changes.length : null,
-    volCcy24h: entry.volCcy24h,
+    // Average (never sum-accumulated) per-exchange 24h quote volume.
+    volCcy24h: entry.vols.length ? entry.vols.reduce((a, b) => a + b, 0) / entry.vols.length : null,
+    volByExchange: entry.volByExchange,
     exchanges: entry.exchanges,
+    fundingByExchange: entry.fundingByExchange,
   }));
 
-  // Preserve market-cap order first (prioritizing coins present on both exchanges).
   merged.sort((a, b) => {
+    if (a.mcapRank !== null && b.mcapRank !== null) return a.mcapRank - b.mcapRank;
     const dualDiff = Object.keys(b.exchanges).length - Object.keys(a.exchanges).length;
     if (dualDiff !== 0) return dualDiff;
-    if (a.mcapRank !== null && b.mcapRank !== null) return a.mcapRank - b.mcapRank;
     return (b.volCcy24h || 0) - (a.volCcy24h || 0);
   });
 
@@ -468,12 +549,17 @@ function hydrateCachedPayload(payload) {
           exchanges[exName] = raw || [];
         }
       }
-      return { ...coin, exchanges };
+      const fundingByExchange = {};
+      for (const [exName, raw] of Object.entries(coin.fundingByExchange || {})) {
+        fundingByExchange[exName] = parseFundingHistory(raw);
+      }
+      return { ...coin, exchanges, fundingByExchange };
     }),
   };
 }
 
 export async function loadMarketUniverse({
+  assetClass = 'crypto',
   exchangeMode = 'fused',
   instType = 'SWAP',
   limit = 30,
@@ -481,9 +567,10 @@ export async function loadMarketUniverse({
   symbols = '',
   refresh = false,
 } = {}) {
+  const cls = assetClass === 'stock' ? 'stock' : 'crypto';
   const mode = ['fused', 'okx', 'binance'].includes(exchangeMode) ? exchangeMode : 'fused';
-  const clampedLimit = Math.max(5, Math.min(50, Math.round(Number(limit) || 30)));
-  const params = { exchangeMode: mode, instType, limit: clampedLimit, bars, symbols };
+  const clampedLimit = Math.max(5, Math.min(50, Math.round(Number(limit) || (cls === 'stock' ? 20 : 30))));
+  const params = { assetClass: cls, exchangeMode: mode, instType, limit: clampedLimit, bars, symbols };
 
   if (!refresh) {
     const cached = readCached(params);
@@ -494,14 +581,17 @@ export async function loadMarketUniverse({
   let targetSymbols = customList;
   let mcapSource = 'custom';
   if (!customList.length) {
-    // Request a small buffer (+10) by market cap so after filtering exchange coverage we still get full Top 30 / Top 50.
-    const mcap = await loadMarketCapUniverse(Math.min(65, clampedLimit + 10), refresh);
-    targetSymbols = mcap.symbols;
-    mcapSource = mcap.mcapSource;
+    if (cls === 'stock') {
+      targetSymbols = STOCK_EQUITY_ORDER.slice(0, Math.min(STOCK_EQUITY_ORDER.length, clampedLimit + 10));
+      mcapSource = 'stock-equity';
+    } else {
+      const mcap = await loadCryptoMarketCapUniverse(Math.min(65, clampedLimit + 10), refresh);
+      targetSymbols = mcap.symbols;
+      mcapSource = mcap.mcapSource;
+    }
   }
 
-  const fetchParams = { instType, limit: clampedLimit, bars, symbols: '' };
-
+  const fetchParams = { instType, assetClass: cls, limit: clampedLimit, bars, symbols: '' };
   let okxPayload = null;
   let binancePayload = null;
   const warnings = [];
@@ -532,15 +622,33 @@ export async function loadMarketUniverse({
     }
   }
 
+  // Fetch funding history for CARRY3D on SWAP markets (separately per exchange, never summed).
+  let okxFunding = {};
+  let binanceFunding = {};
+  if (instType === 'SWAP') {
+    const [okxF, binF] = await Promise.all([
+      okxPayload ? fetchFundingForExchange('okx', okxPayload.coins, refresh, okxPayload.host) : Promise.resolve({}),
+      binancePayload && !binancePayload.fallbackSpot
+        ? fetchFundingForExchange('binance', binancePayload.coins, refresh, binancePayload.host)
+        : Promise.resolve({}),
+    ]);
+    okxFunding = okxF;
+    binanceFunding = binF;
+  }
+
   const coins = mergeExchangePayloads(okxPayload, binancePayload, {
     instType,
     limit: clampedLimit,
     rankOrder: targetSymbols,
+    okxFunding,
+    binanceFunding,
   });
+
   const activeExchanges = [okxPayload && 'okx', binancePayload && 'binance'].filter(Boolean);
   const sources = [okxPayload?.source, binancePayload?.source].filter(Boolean);
 
   const payload = {
+    assetClass: cls,
     exchangeMode: mode,
     mcapSource,
     activeExchanges,
