@@ -207,24 +207,21 @@ function bucketMean(sortedPairs, bucketSize, fromTop = true) {
   return (strictlyInsideSum + slotsLeft * tieMean) / limit;
 }
 
-function classifyFactorStatus(meanIC, tStat, pValue, periods, horizon) {
+function classifyFactorRegime(meanIC, avgLsReturn, periods, horizon) {
   const minPeriods = Math.max(10, horizon * 2);
-  if (meanIC === null || periods < minPeriods || tStat === null || pValue === null) {
+  if (meanIC === null || periods < minPeriods) {
     return { status: 'nodata', statusLabel: '样本不足' };
   }
-  if (pValue < 0.05 && tStat >= 1.96 && meanIC > 0) {
-    return { status: 'strong', statusLabel: '显著有效' };
+  if (meanIC >= 0.03 && (avgLsReturn === null || avgLsReturn > 0)) {
+    return { status: 'strong', statusLabel: '顺风强势' };
   }
-  if (pValue < 0.05 && tStat <= -1.96 && meanIC < 0) {
-    return { status: 'reversed', statusLabel: '显著反转' };
+  if (meanIC >= 0.015) {
+    return { status: 'positive', statusLabel: '偏强运行' };
   }
-  if (meanIC >= 0.02 && tStat >= 1.2) {
-    return { status: 'positive', statusLabel: '偏有效·未显著' };
+  if (meanIC > -0.02) {
+    return { status: 'neutral', statusLabel: '常规震荡' };
   }
-  if (meanIC <= -0.02 && tStat <= -1.2) {
-    return { status: 'weak_neg', statusLabel: '偏弱·未显著' };
-  }
-  return { status: 'decay', statusLabel: '不显著' };
+  return { status: 'headwind', statusLabel: '阶段逆风' };
 }
 
 /**
@@ -352,7 +349,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
     : 5.0;
   const horizon = Math.max(1, Math.min(20, Math.round(Number(options.horizon) || 7)));
   const lookback = Math.max(5, Math.min(220, Math.round(Number(options.lookback) || 120)));
-  const sortBy = ['tstat', 'ic', 'ls', 'top5', 'icir'].includes(options.sortBy) ? options.sortBy : 'tstat';
+  const sortBy = ['ic', 'ls', 'top5', 'icir', 'tstat'].includes(options.sortBy) ? options.sortBy : 'ic';
 
   const factorOptions = { closedOnly, weightRecent, halfLifeBars };
   const prepared = [];
@@ -459,19 +456,20 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
     row.compositeScore = pcts.length ? mean(pcts) : null;
   }
 
-  // 2. Rolling factor effectiveness over the last `lookback` strictly-confirmed evaluable dates
+  // 2. Rolling factor regime & health monitoring over the last `lookback` strictly-confirmed dates
   const evalEndIndex = evalTimeline.length - 1 - horizon;
   const evalStartIndex = Math.max(0, evalEndIndex - lookback + 1);
-  const recent14Start = Math.max(0, evalEndIndex - 14 + 1);
+  const recent30Start = Math.max(0, evalEndIndex - 30 + 1);
 
   const leaderboard = FACTOR_META.map(meta => {
     const ics = [];
-    const recent14Ics = [];
+    const recent30Ics = [];
     const lsReturns = [];
     const topReturns = [];
     const bottomReturns = [];
     const top5Returns = [];
     let cumLsNav = 1.0;
+    let peakLsNav = 1.0;
 
     for (let t = evalStartIndex; t <= evalEndIndex; t++) {
       const tsNow = evalTimeline[t];
@@ -492,7 +490,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
       const ic = spearmanRankIC(pairs.map(p => p.factorVal), pairs.map(p => p.fwdRet));
       if (ic !== null) {
         ics.push(ic);
-        if (t >= recent14Start) recent14Ics.push(ic);
+        if (t >= recent30Start) recent30Ics.push(ic);
       }
 
       pairs.sort((a, b) => b.factorVal - a.factorVal);
@@ -507,6 +505,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
       top5Returns.push(top5Ret);
       lsReturns.push(ls);
       cumLsNav *= Math.max(0.01, 1 + ls / horizon);
+      if (cumLsNav > peakLsNav) peakLsNav = cumLsNav;
     }
 
     const meanIC = mean(ics);
@@ -519,8 +518,10 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
     const avgBottomReturn = mean(bottomReturns);
     const avgTop5Return = mean(top5Returns);
     const cumLsReturn = lsReturns.length ? cumLsNav - 1 : null;
-    const recent14IC = mean(recent14Ics);
-    const { status, statusLabel } = classifyFactorStatus(meanIC, tStat, pValue, ics.length, horizon);
+    const currentDrawdown = lsReturns.length && peakLsNav > 0 ? cumLsNav / peakLsNav - 1 : null;
+    const recent30IC = mean(recent30Ics);
+    const icMomentum = recent30IC !== null && meanIC !== null ? recent30IC - meanIC : null;
+    const { status, statusLabel } = classifyFactorRegime(meanIC, avgLsReturn, ics.length, horizon);
 
     return {
       ...meta,
@@ -533,10 +534,12 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
       icWinRate,
       avgLsReturn,
       cumLsReturn,
+      currentDrawdown,
       avgTopReturn,
       avgBottomReturn,
       avgTop5Return,
-      recent14IC,
+      recent30IC,
+      icMomentum,
       status,
       statusLabel,
       topSymbols: topSymbolsByFactor[meta.key] || [],

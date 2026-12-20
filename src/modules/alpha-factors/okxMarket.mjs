@@ -5,14 +5,68 @@
 
 import { parseBinanceCandles, parseOkxCandles } from './factors.mjs';
 
-const CACHE_PREFIX = 'alpha-factors:dual:v4:';
+const CACHE_PREFIX = 'alpha-factors:mcap-dual:v5:';
 const CACHE_TTL_MS = 10 * 60 * 1000;
+const MCAP_CACHE_KEY = 'alpha-factors:mcap-rank:v1';
+const MCAP_CACHE_TTL_MS = 60 * 60 * 1000;
 const OKX_DIRECT_HOSTS = ['https://www.okx.com', 'https://aws.okx.com'];
 const BINANCE_FUTURES_HOSTS = ['https://fapi.binance.com', 'https://fapi1.binance.com'];
 const BINANCE_SPOT_HOSTS = ['https://data-api.binance.vision', 'https://api.binance.com'];
 const STABLE_BASES = new Set([
-  'USDT', 'USDC', 'FDUSD', 'DAI', 'TUSD', 'USDE', 'PYUSD', 'USDG', 'EUR', 'EURT', 'BUSD', 'USDP', 'RLUSD',
+  'USDT', 'USDC', 'FDUSD', 'DAI', 'TUSD', 'USDE', 'PYUSD', 'USDG', 'EUR', 'EURT', 'BUSD', 'USDP', 'RLUSD', 'WBTC', 'STETH', 'WETH', 'WEETH', 'WSTETH',
 ]);
+
+// Fallback market-cap-ordered major non-stablecoin crypto universe (used when CoinGecko public API rate-limits).
+const FALLBACK_MCAP_ORDER = [
+  'BTC', 'ETH', 'XRP', 'BNB', 'SOL', 'DOGE', 'TRX', 'ADA', 'SUI', 'LINK',
+  'XLM', 'AVAX', 'HBAR', 'BCH', 'TON', 'SHIB', 'LTC', 'DOT', 'HYPE', 'UNI',
+  'NEAR', 'AAVE', 'PEPE', 'APT', 'ICP', 'ETC', 'POL', 'CRO', 'VET', 'RENDER',
+  'ARB', 'FIL', 'ATOM', 'ALGO', 'OP', 'FET', 'INJ', 'TIA', 'STX', 'IMX',
+  'SEI', 'WLD', 'GRT', 'BONK', 'WIF', 'FLOKI', 'MKR', 'LDO', 'JUP', 'ENA',
+  'ONDO', 'PENDLE', 'RUNE', 'GALA', 'SAND', 'MANA', 'AXS', 'CHZ', 'CRV', 'ENS',
+  'PYTH', 'STRK', 'CAKE', 'COMP', 'DYDX',
+];
+
+async function loadMarketCapUniverse(limit = 30, refresh = false) {
+  if (!refresh) {
+    try {
+      const raw = localStorage.getItem(MCAP_CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.ts && Date.now() - parsed.ts < MCAP_CACHE_TTL_MS && Array.isArray(parsed.symbols) && parsed.symbols.length >= limit) {
+          return { symbols: parsed.symbols.slice(0, limit), mcapSource: parsed.source || 'coingecko-cache' };
+        }
+      }
+    } catch { /* ignore */ }
+  }
+
+  try {
+    const res = await fetch(
+      'https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=100&page=1&sparkline=false'
+    );
+    if (res.ok) {
+      const rows = await res.json();
+      if (Array.isArray(rows) && rows.length) {
+        const symbols = [];
+        const seen = new Set();
+        for (const row of rows) {
+          const sym = String(row.symbol || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+          if (!sym || STABLE_BASES.has(sym) || seen.has(sym)) continue;
+          seen.add(sym);
+          symbols.push(sym);
+        }
+        if (symbols.length >= 20) {
+          try {
+            localStorage.setItem(MCAP_CACHE_KEY, JSON.stringify({ ts: Date.now(), source: 'coingecko', symbols }));
+          } catch { /* ignore */ }
+          return { symbols: symbols.slice(0, limit), mcapSource: 'coingecko' };
+        }
+      }
+    }
+  } catch { /* fallback below */ }
+
+  return { symbols: FALLBACK_MCAP_ORDER.slice(0, limit), mcapSource: 'mcap-preset' };
+}
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -321,9 +375,38 @@ async function fetchSingleExchange(exchange, params, refresh) {
   }
 }
 
-function mergeExchangePayloads(okxPayload, binancePayload, { instType, limit }) {
+async function fetchExchangeChunked(exchange, symbolList, params, refresh) {
+  // Chunk into batches of <= 25 symbols so every Worker invocation stays well under Cloudflare's 50 subrequest limit.
+  const chunkSize = 25;
+  if (!symbolList.length) {
+    return fetchSingleExchange(exchange, params, refresh);
+  }
+  const chunks = [];
+  for (let i = 0; i < symbolList.length; i += chunkSize) {
+    chunks.push(symbolList.slice(i, i + chunkSize));
+  }
+  const settled = await Promise.allSettled(
+    chunks.map(chunk => fetchSingleExchange(exchange, { ...params, limit: chunk.length, symbols: chunk.join(',') }, refresh))
+  );
+  const allCoins = [];
+  let meta = null;
+  let lastError = null;
+  for (const res of settled) {
+    if (res.status === 'fulfilled' && res.value) {
+      meta = meta || res.value;
+      if (Array.isArray(res.value.coins)) allCoins.push(...res.value.coins);
+    } else if (res.status === 'rejected') {
+      lastError = res.reason;
+    }
+  }
+  if (!allCoins.length) throw lastError || new Error(`${exchange.toUpperCase()} 拉取失败`);
+  return { ...meta, coins: allCoins };
+}
+
+function mergeExchangePayloads(okxPayload, binancePayload, { instType, limit, rankOrder = [] }) {
   const suffix = instType === 'SWAP' ? '-USDT-SWAP' : '-USDT';
   const bySymbol = new Map();
+  const mcapRank = new Map(rankOrder.map((sym, idx) => [sym, idx + 1]));
 
   const ingest = (payload, exName) => {
     if (!payload?.coins) return;
@@ -334,6 +417,7 @@ function mergeExchangePayloads(okxPayload, binancePayload, { instType, limit }) 
         bySymbol.set(symbol, {
           symbol,
           instId: `${symbol}${suffix}`,
+          mcapRank: mcapRank.get(symbol) ?? null,
           lasts: [],
           changes: [],
           volCcy24h: 0,
@@ -354,16 +438,18 @@ function mergeExchangePayloads(okxPayload, binancePayload, { instType, limit }) 
   const merged = [...bySymbol.values()].map(entry => ({
     symbol: entry.symbol,
     instId: entry.instId,
+    mcapRank: entry.mcapRank,
     last: entry.lasts.length ? entry.lasts.reduce((a, b) => a + b, 0) / entry.lasts.length : null,
     change24h: entry.changes.length ? entry.changes.reduce((a, b) => a + b, 0) / entry.changes.length : null,
     volCcy24h: entry.volCcy24h,
     exchanges: entry.exchanges,
   }));
 
-  // Prioritize dual-exchange coins first, then sort by combined 24h volume.
+  // Preserve market-cap order first (prioritizing coins present on both exchanges).
   merged.sort((a, b) => {
     const dualDiff = Object.keys(b.exchanges).length - Object.keys(a.exchanges).length;
     if (dualDiff !== 0) return dualDiff;
+    if (a.mcapRank !== null && b.mcapRank !== null) return a.mcapRank - b.mcapRank;
     return (b.volCcy24h || 0) - (a.volCcy24h || 0);
   });
 
@@ -396,16 +482,25 @@ export async function loadMarketUniverse({
   refresh = false,
 } = {}) {
   const mode = ['fused', 'okx', 'binance'].includes(exchangeMode) ? exchangeMode : 'fused';
-  const params = { exchangeMode: mode, instType, limit, bars, symbols };
+  const clampedLimit = Math.max(5, Math.min(50, Math.round(Number(limit) || 30)));
+  const params = { exchangeMode: mode, instType, limit: clampedLimit, bars, symbols };
 
   if (!refresh) {
     const cached = readCached(params);
     if (cached) return hydrateCachedPayload({ ...cached, fromLocalCache: true });
   }
 
-  // In fused mode, request a slightly wider slice per exchange (up to 36) so the dual-exchange intersection is rich.
-  const fetchLimit = mode === 'fused' ? Math.min(36, Math.max(limit, Math.round(limit * 1.2))) : limit;
-  const fetchParams = { instType, limit: fetchLimit, bars, symbols };
+  const customList = parseCustomList(symbols);
+  let targetSymbols = customList;
+  let mcapSource = 'custom';
+  if (!customList.length) {
+    // Request a small buffer (+10) by market cap so after filtering exchange coverage we still get full Top 30 / Top 50.
+    const mcap = await loadMarketCapUniverse(Math.min(65, clampedLimit + 10), refresh);
+    targetSymbols = mcap.symbols;
+    mcapSource = mcap.mcapSource;
+  }
+
+  const fetchParams = { instType, limit: clampedLimit, bars, symbols: '' };
 
   let okxPayload = null;
   let binancePayload = null;
@@ -413,8 +508,8 @@ export async function loadMarketUniverse({
 
   if (mode === 'fused') {
     const [okxRes, binRes] = await Promise.allSettled([
-      fetchSingleExchange('okx', fetchParams, refresh),
-      fetchSingleExchange('binance', fetchParams, refresh),
+      fetchExchangeChunked('okx', targetSymbols, fetchParams, refresh),
+      fetchExchangeChunked('binance', targetSymbols, fetchParams, refresh),
     ]);
     if (okxRes.status === 'fulfilled') okxPayload = okxRes.value;
     else warnings.push(okxRes.reason?.message || 'OKX 拉取失败');
@@ -429,20 +524,25 @@ export async function loadMarketUniverse({
       warnings.push('Binance 合约接口当前地区受限，已自动回退使用 Binance 全球现货日线与 OKX 融合。');
     }
   } else if (mode === 'okx') {
-    okxPayload = await fetchSingleExchange('okx', fetchParams, refresh);
+    okxPayload = await fetchExchangeChunked('okx', targetSymbols, fetchParams, refresh);
   } else {
-    binancePayload = await fetchSingleExchange('binance', fetchParams, refresh);
+    binancePayload = await fetchExchangeChunked('binance', targetSymbols, fetchParams, refresh);
     if (binancePayload?.fallbackSpot) {
       warnings.push('Binance 合约接口当前地区受限，已自动回退使用 Binance 全球现货日线。');
     }
   }
 
-  const coins = mergeExchangePayloads(okxPayload, binancePayload, { instType, limit });
+  const coins = mergeExchangePayloads(okxPayload, binancePayload, {
+    instType,
+    limit: clampedLimit,
+    rankOrder: targetSymbols,
+  });
   const activeExchanges = [okxPayload && 'okx', binancePayload && 'binance'].filter(Boolean);
   const sources = [okxPayload?.source, binancePayload?.source].filter(Boolean);
 
   const payload = {
     exchangeMode: mode,
+    mcapSource,
     activeExchanges,
     sources,
     warning: warnings.join(' '),
