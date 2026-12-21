@@ -357,7 +357,7 @@ export default {
       const isDark = themeMode.value === "dark";
       document.documentElement.classList.toggle("dark", isDark);
       const themeMeta = document.querySelector('meta[name="theme-color"]');
-      if (themeMeta) themeMeta.setAttribute("content", isDark ? "#0e1318" : "#f5f7fa");
+      if (themeMeta) themeMeta.setAttribute("content", isDark ? "#0c0f14" : "#f5f7fa");
     });
 
     function toggleThemeMode() {

@@ -697,10 +697,10 @@ function locate(id) {
   color: var(--neg-ink, #b43c1d);
 }
 .metric-locked {
-  color: var(--green-dark, #14533c);
+  color: var(--pos-ink, #14533c);
 }
 .metric-breakeven {
-  color: var(--green, #1f6f54);
+  color: var(--pos-ink, #1f6f54);
 }
 .metric-unprotected {
   color: var(--surface-warn-ink, #b45309);
@@ -790,7 +790,7 @@ function locate(id) {
   border-color: var(--surface-safe-border, #c8e5d8);
 }
 .risk-kpi--safe b {
-  color: var(--green-dark, #14533c);
+  color: var(--pos-ink, #14533c);
 }
 .risk-alerts {
   display: grid;
