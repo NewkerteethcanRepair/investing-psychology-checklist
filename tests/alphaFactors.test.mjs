@@ -233,4 +233,9 @@ assert.equal(factorDirectionHint({ coin: { compositeScore: 75 } }, '做多'), nu
 assert.ok(factorDirectionHint({ coin: { compositeScore: 81 } }, '做空'));
 assert.equal(factorDirectionHint({ coin: { compositeScore: 25 } }, '做空'), null);
 
+const defaultEval = evaluateFactorUniverse(cryptoDemo.coins, { assetClass: 'crypto' });
+assert.equal(defaultEval.horizon, 5);
+assert.equal(defaultEval.lookback, 180);
+assert.ok(defaultEval.leaderboard.every(r => ['tailwind', 'neutral', 'headwind', 'insufficient'].includes(r.recent30Status)));
+
 console.log('Alpha factors (7-factor dual-exchange crypto/stock split) tests passed.');

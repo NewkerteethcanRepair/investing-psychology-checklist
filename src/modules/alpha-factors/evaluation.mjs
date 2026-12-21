@@ -348,8 +348,8 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
   const halfLifeBars = Number.isFinite(Number(options.halfLifeBars)) && Number(options.halfLifeBars) >= 0.5
     ? Number(options.halfLifeBars)
     : 5.0;
-  const horizon = Math.max(1, Math.min(20, Math.round(Number(options.horizon) || 7)));
-  const lookback = Math.max(5, Math.min(220, Math.round(Number(options.lookback) || 120)));
+  const horizon = Math.max(1, Math.min(20, Math.round(Number(options.horizon) || 5)));
+  const lookback = Math.max(5, Math.min(220, Math.round(Number(options.lookback) || 180)));
   const sortBy = ['ic', 'tstat', 'ls', 'top5', 'icir'].includes(options.sortBy) ? options.sortBy : 'ic';
 
   const factorOptions = { closedOnly, weightRecent, halfLifeBars };
@@ -567,6 +567,13 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
     const cumLsReturn = lsReturns.length ? cumLsNav - 1 : null;
     const currentDrawdown = lsReturns.length && peakLsNav > 0 ? cumLsNav / peakLsNav - 1 : null;
     const recent30IC = mean(recent30Ics);
+    const recent30Regime = recent30IC === null
+      ? { status: 'insufficient', label: '样本不足' }
+      : recent30IC >= 0.05
+        ? { status: 'tailwind', label: '顺风' }
+        : recent30IC <= -0.05
+          ? { status: 'headwind', label: '逆风' }
+          : { status: 'neutral', label: '中性' };
     const { status, statusLabel } = classifyFactorState(meanIC, avgLsReturn, tStat, pValue, ics.length, horizon);
 
     return {
@@ -585,6 +592,8 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
       avgBottomReturn,
       avgTop5Return,
       recent30IC,
+      recent30Status: recent30Regime.status,
+      recent30Label: recent30Regime.label,
       status,
       statusLabel,
       topSymbols: topSymbolsByFactor[meta.key] || [],

@@ -175,26 +175,26 @@
         </div>
 
         <div class="control-item">
-          <label>评估窗口</label>
+          <label>主评估窗口（辅近30日）</label>
           <el-select
             v-model="evalOpts.lookback"
             size="small"
           >
             <el-option
-              label="近 30 日"
-              :value="30"
-            />
-            <el-option
-              label="近 60 日"
-              :value="60"
+              label="近 180 日（推荐）"
+              :value="180"
             />
             <el-option
               label="近 120 日"
               :value="120"
             />
             <el-option
-              label="近 180 日"
-              :value="180"
+              label="近 60 日"
+              :value="60"
+            />
+            <el-option
+              label="近 30 日"
+              :value="30"
             />
           </el-select>
         </div>
@@ -206,16 +206,20 @@
             size="small"
           >
             <el-option
-              label="T+1（次日）"
-              :value="1"
+              label="T+5（5日波段 · 推荐）"
+              :value="5"
             />
             <el-option
-              label="T+5"
-              :value="5"
+              label="T+3（短波段）"
+              :value="3"
             />
             <el-option
               label="T+7（周频）"
               :value="7"
+            />
+            <el-option
+              label="T+1（次日）"
+              :value="1"
             />
           </el-select>
         </div>
@@ -334,9 +338,9 @@
         <section class="alpha-block">
           <div class="block-head">
             <div>
-              <h3>1. {{ activeFactorMeta.length }} 因子风格与统计检验榜（{{ query.assetClass === 'stock' ? '股票合约池 · 纯 AF_1118' : '加密货币蓝筹池' }} · 近 {{ evalOpts.lookback }} 日 · T+{{ evalOpts.horizon }}）</h3>
+              <h3>1. {{ activeFactorMeta.length }} 因子风格与统计检验榜（{{ query.assetClass === 'stock' ? '股票合约池 · 纯 AF_1118' : '加密货币蓝筹池' }} · 主近 {{ evalOpts.lookback }} 日 / 辅近 30 日 · T+{{ evalOpts.horizon }}）</h3>
               <small>
-                已用 Newey-West（lag={{ Math.max(0, evalOpts.horizon - 1) }}）修正重叠自相关；核心 AF_1118 长期有效性由多年回测确立，此处同步展示近 {{ evalOpts.lookback }} 日风格强弱、回撤与 t/p 统计参考。
+                主窗口近 {{ evalOpts.lookback }} 日（T+{{ evalOpts.horizon }}，Newey-West lag={{ Math.max(0, evalOpts.horizon - 1) }}）检验长期有效性，近 30 日 IC 作为当下风格顺逆风辅助参考；下方单标的因子值与综合分为最新已收盘 1D 日线池内等权分位，不依赖 T+N。
               </small>
             </div>
             <el-radio-group
@@ -430,14 +434,17 @@
             </el-table-column>
 
             <el-table-column
-              label="滚动 Rank IC"
-              width="124"
+              label="Rank IC（主 / 近30日辅）"
+              width="148"
               align="right"
             >
               <template #default="{ row }">
                 <b :class="numTone(row.meanIC)">{{ formatFixed(row.meanIC, 4, true) }}</b>
                 <div class="cell-sub">
-                  近30日 {{ formatFixed(row.recent30IC, 3, true) }}
+                  近30日 <span :class="numTone(row.recent30IC)">{{ formatFixed(row.recent30IC, 3, true) }}</span>
+                  <template v-if="row.recent30Label && row.recent30Status !== 'insufficient'">
+                    · {{ row.recent30Label }}
+                  </template>
                 </div>
               </template>
             </el-table-column>
@@ -913,8 +920,8 @@ const evalOpts = reactive({
   closedOnly: true,
   weightRecent: true,
   halfLifeBars: 5.0,
-  horizon: 7,
-  lookback: 120,
+  horizon: 5,
+  lookback: 180,
   sortBy: 'tstat',
 });
 
@@ -943,6 +950,8 @@ watch(
       latestTs: rep.latestTs,
       source,
       fetchedAt,
+      horizon: rep.horizon,
+      lookback: rep.lookback,
     });
   },
   { immediate: true },

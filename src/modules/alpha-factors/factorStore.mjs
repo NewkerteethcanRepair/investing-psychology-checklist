@@ -50,7 +50,14 @@ export function isAlphaLiveAllowed() {
   return Boolean(userControls && !userControls.classList.contains('hidden'));
 }
 
-export function setFactorPool(assetClass, { coins = [], latestTs = null, source = '', fetchedAt = '' } = {}) {
+export function setFactorPool(assetClass, {
+  coins = [],
+  latestTs = null,
+  source = '',
+  fetchedAt = '',
+  horizon = DEFAULT_FACTOR_EVAL_OPTS.horizon,
+  lookback = DEFAULT_FACTOR_EVAL_OPTS.lookback,
+} = {}) {
   const cls = assetClass === 'stock' ? 'stock' : 'crypto';
   if (!Array.isArray(coins) || !coins.length) return;
   factorState[cls] = {
@@ -58,6 +65,8 @@ export function setFactorPool(assetClass, { coins = [], latestTs = null, source 
     coins,
     latestTs,
     source,
+    horizon,
+    lookback,
     fetchedAt: fetchedAt || new Date().toISOString(),
   };
 }

@@ -10,8 +10,8 @@ export const DEFAULT_FACTOR_EVAL_OPTS = Object.freeze({
   closedOnly: true,
   weightRecent: true,
   halfLifeBars: 5.0,
-  horizon: 7,
-  lookback: 120,
+  horizon: 5,
+  lookback: 180,
   sortBy: 'tstat',
 });
 
@@ -95,6 +95,8 @@ export function lookupFactorInPools(pools, rawAsset, { allowDemo = false } = {})
       isDemo,
       fetchedAt: pool.fetchedAt || '',
       latestTs: pool.latestTs || null,
+      horizon: Number.isFinite(pool.horizon) ? pool.horizon : DEFAULT_FACTOR_EVAL_OPTS.horizon,
+      lookback: Number.isFinite(pool.lookback) ? pool.lookback : DEFAULT_FACTOR_EVAL_OPTS.lookback,
       poolSize: pool.coins.length,
       factorMeta: factorMetaForClass(cls),
       coin,

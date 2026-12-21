@@ -19,7 +19,7 @@
           <span
             v-else
             class="factor-strip-label"
-          >{{ item.live ? '日线因子' : '开仓因子快照' }}</span>
+          >{{ item.live ? '1D收盘因子' : '开仓因子快照' }}</span>
 
           <el-tag
             size="small"
@@ -134,11 +134,14 @@
         </div>
 
         <div class="factor-detail-foot">
-          <span v-if="item.barDate">日线基准：{{ item.barDate }} (UTC)</span>
-          <span v-else-if="item.capturedDate">记录于 {{ item.capturedDate }}</span>
-          <span v-if="item.assetClass === 'crypto' && Number.isFinite(item.af1118Score)">
-            AF_1118 5因子分：{{ item.af1118Score.toFixed(1) }}
-          </span>
+          <div class="factor-detail-meta">
+            <span v-if="item.barDate">最新日线：{{ item.barDate }} (UTC 1D收盘)</span>
+            <span v-else-if="item.capturedDate">记录于 {{ item.capturedDate }}</span>
+            <span v-if="item.assetClass === 'crypto' && Number.isFinite(item.af1118Score)">
+              AF_1118 5因子分：{{ item.af1118Score.toFixed(1) }}
+            </span>
+            <span>综合分=池内等权分位（不含 T+N；统计检验按 T+{{ item.horizon }} / {{ item.lookback }}日主 · 近30日辅）</span>
+          </div>
           <el-button
             v-if="item.live"
             link
@@ -241,7 +244,7 @@ const QUICK_KEYS_CRYPTO = ['brk', 'rm12', 'cmf', 'dti', 'carry'];
 const QUICK_KEYS_STOCK = ['brk', 'rm12', 'seq', 'cmf', 'dti'];
 
 function buildItemFromMatch(match, direction, entrySnapshot = null) {
-  const { coin, assetClass, factorMeta, isDemo, latestTs, poolSize } = match;
+  const { coin, assetClass, factorMeta, isDemo, latestTs, poolSize, horizon = 5, lookback = 180 } = match;
   const quickKeys = assetClass === 'stock' ? QUICK_KEYS_STOCK : QUICK_KEYS_CRYPTO;
   const allFactors = factorMeta.map(m => {
     const okxVal = coin.byExchange?.okx && m.key !== 'resmom' && Number.isFinite(coin.byExchange.okx[m.key])
@@ -287,6 +290,8 @@ function buildItemFromMatch(match, direction, entrySnapshot = null) {
     hint: factorDirectionHint(match, direction),
     quickFactors,
     allFactors,
+    horizon,
+    lookback,
     barDate: formatUtcDate(latestTs),
     capturedDate: '',
   };
@@ -330,6 +335,8 @@ function buildItemFromSnapshotOnly(snapshot) {
     hint: null,
     quickFactors,
     allFactors,
+    horizon: 5,
+    lookback: 180,
     barDate: formatUtcDate(snapshot.latestTs),
     capturedDate: formatLocalDate(snapshot.capturedAt),
   };
@@ -530,6 +537,11 @@ const items = computed(() => {
   gap: 6px 12px;
   font-size: 11.5px;
   color: var(--muted, #57686b);
+}
+.factor-detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
 }
 .f-pos {
   color: #13734a;
