@@ -537,7 +537,7 @@ function locate(id) {
 <style scoped>
 .risk-panel {
   background: var(--card, #fff);
-  border: 1px solid #d5e2df;
+  border: 1px solid var(--line, #d5e2df);
   border-radius: 16px;
   padding: 20px 22px;
   margin: 0 0 20px;
@@ -545,7 +545,7 @@ function locate(id) {
   gap: 16px;
   min-width: 0;
   font-size: 14px;
-  box-shadow: 0 2px 10px rgb(20 45 36 / 4%);
+  box-shadow: var(--shadow, 0 2px 10px rgb(20 45 36 / 4%));
 }
 .risk-panel--compact {
   padding: 14px 16px;
@@ -588,8 +588,8 @@ function locate(id) {
   gap: 14px 20px;
   padding: 18px 20px;
   border-radius: 12px;
-  background: #f5faf8;
-  border: 1px dashed #b9d4c9;
+  background: var(--surface-soft, #f5faf8);
+  border: 1px dashed var(--surface-tint-border, #b9d4c9);
 }
 .risk-empty-copy {
   display: grid;
@@ -637,16 +637,16 @@ function locate(id) {
   gap: 12px;
   padding: 14px 16px;
   border-radius: 12px;
-  background: #f7fbf9;
-  border: 1px solid #d5e6df;
+  background: var(--surface-soft, #f7fbf9);
+  border: 1px solid var(--line, #d5e6df);
 }
 .holding-card--warn {
-  background: #fffcf7;
-  border-color: #eed6a8;
+  background: var(--surface-warn, #fffcf7);
+  border-color: var(--surface-warn-border, #eed6a8);
 }
 .holding-card--locked {
-  background: #f2faf6;
-  border-color: #b7dfcc;
+  background: var(--surface-safe, #f2faf6);
+  border-color: var(--surface-safe-border, #b7dfcc);
 }
 .holding-card-head {
   display: flex;
@@ -694,16 +694,16 @@ function locate(id) {
   overflow-wrap: anywhere;
 }
 .metric-risk {
-  color: #b43c1d;
+  color: var(--neg-ink, #b43c1d);
 }
 .metric-locked {
   color: var(--green-dark, #14533c);
 }
 .metric-breakeven {
-  color: #1f6f54;
+  color: var(--green, #1f6f54);
 }
 .metric-unprotected {
-  color: #b45309;
+  color: var(--surface-warn-ink, #b45309);
   font-size: 13.5px;
 }
 .risk-fields {
@@ -722,8 +722,8 @@ function locate(id) {
 .risk-meter {
   padding: 12px 14px;
   border-radius: 10px;
-  background: #f5f9f8;
-  border: 1px solid #dfeae6;
+  background: var(--surface-soft, #f5f9f8);
+  border: 1px solid var(--line-soft, #dfeae6);
   display: grid;
   gap: 8px;
 }
@@ -755,8 +755,8 @@ function locate(id) {
   gap: 4px;
   padding: 12px 14px;
   border-radius: 10px;
-  background: #f4f8f7;
-  border: 1px solid #e1ebe8;
+  background: var(--surface-soft, #f4f8f7);
+  border: 1px solid var(--line-soft, #e1ebe8);
   min-width: 0;
   align-content: start;
 }
@@ -776,18 +776,18 @@ function locate(id) {
   font-size: 14.5px;
 }
 .risk-kpi--warn b {
-  color: #a34317;
+  color: var(--surface-warn-ink, #a34317);
 }
 .risk-kpi--danger {
-  background: #fdf2f0;
-  border-color: #f3c4bc;
+  background: var(--surface-danger, #fdf2f0);
+  border-color: var(--surface-danger-border, #f3c4bc);
 }
 .risk-kpi--danger b {
   color: var(--red, #b42318);
 }
 .risk-kpi--safe {
-  background: #f2faf6;
-  border-color: #c8e5d8;
+  background: var(--surface-safe, #f2faf6);
+  border-color: var(--surface-safe-border, #c8e5d8);
 }
 .risk-kpi--safe b {
   color: var(--green-dark, #14533c);

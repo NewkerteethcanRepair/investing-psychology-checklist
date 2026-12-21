@@ -3,7 +3,20 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#f5f4ef">
+    <meta name="theme-color" content="#f5f7fa">
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('trading-journal-theme');
+          var dark = saved ? saved === 'dark' : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (dark) {
+            document.documentElement.classList.add('dark');
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.setAttribute('content', '#0e1318');
+          }
+        } catch (e) {}
+      })();
+    </script>
     <link rel="icon" type="image/svg+xml" sizes="any" href="<%= BASE_URL %>journal.svg">
     <title>Trading Psychology Journal</title>
   </head>

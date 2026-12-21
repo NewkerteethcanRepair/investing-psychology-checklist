@@ -947,6 +947,7 @@ watch(
     if (!rep?.coins?.length) return;
     setFactorPool(assetClass, {
       coins: rep.coins,
+      leaderboard: rep.leaderboard,
       latestTs: rep.latestTs,
       source,
       fetchedAt,
@@ -1331,8 +1332,8 @@ onBeforeUnmount(() => {
   gap: 10px 16px;
   padding: 12px 16px;
   border-radius: 12px;
-  background: #eff7f4;
-  border: 1px solid #cce2d9;
+  background: var(--surface-tint, #eff7f4);
+  border: 1px solid var(--surface-tint-border, #cce2d9);
 }
 .asset-class-note {
   font-size: 12.5px;
@@ -1346,8 +1347,8 @@ onBeforeUnmount(() => {
   gap: 12px 14px;
   padding: 16px 18px;
   border-radius: 12px;
-  background: #f5f9f8;
-  border: 1px solid #dfeae6;
+  background: var(--surface-soft, #f5f9f8);
+  border: 1px solid var(--line-soft, #dfeae6);
 }
 .control-item {
   display: grid;
@@ -1390,8 +1391,8 @@ onBeforeUnmount(() => {
   padding: 32px 20px;
   text-align: center;
   border-radius: 12px;
-  background: #f7fbf9;
-  border: 1px dashed #b9d4c9;
+  background: var(--surface-soft, #f7fbf9);
+  border: 1px dashed var(--surface-tint-border, #b9d4c9);
   display: grid;
   justify-items: center;
   gap: 12px;
@@ -1429,7 +1430,7 @@ onBeforeUnmount(() => {
   width: 100%;
   border-radius: 10px;
   overflow: hidden;
-  border: 1px solid #e1ebe8;
+  border: 1px solid var(--line-soft, #e1ebe8);
 }
 .alpha-table :deep(.el-table__cell) {
   padding: 10px 6px;
@@ -1447,7 +1448,7 @@ onBeforeUnmount(() => {
 .mcap-badge {
   font-size: 11px;
   color: var(--muted, #57686b);
-  background: #eef4f2;
+  background: var(--surface-subtle, #eef4f2);
   padding: 1px 5px;
   border-radius: 4px;
 }
@@ -1465,10 +1466,10 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 .val-pos {
-  color: var(--green-dark, #14533c);
+  color: var(--pos-ink, #14533c);
 }
 .val-neg {
-  color: var(--red, #b42318);
+  color: var(--neg-ink, #b42318);
 }
 .coin-panel-actions,
 .coin-table-tools {
@@ -1482,8 +1483,8 @@ onBeforeUnmount(() => {
   gap: 14px;
   padding: 16px 18px;
   border-radius: 14px;
-  background: #f4faf7;
-  border: 1px solid #c6e0d5;
+  background: var(--surface-tint, #f4faf7);
+  border: 1px solid var(--surface-tint-border, #c6e0d5);
 }
 .af-card-head {
   display: flex;
@@ -1520,8 +1521,8 @@ onBeforeUnmount(() => {
   gap: 4px;
   padding: 11px 13px;
   border-radius: 10px;
-  background: #fff;
-  border: 1px solid #dbe9e3;
+  background: var(--surface-elevated, #fff);
+  border: 1px solid var(--line-soft, #dbe9e3);
 }
 .af-factor-top {
   display: flex;
@@ -1542,7 +1543,7 @@ onBeforeUnmount(() => {
 }
 .exchange-split {
   padding-top: 3px;
-  border-top: 1px dashed #e1ebe8;
+  border-top: 1px dashed var(--line-soft, #e1ebe8);
   font-variant-numeric: tabular-nums;
 }
 .af-card-foot {
@@ -1550,7 +1551,7 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   gap: 8px 20px;
   padding-top: 8px;
-  border-top: 1px dashed #c6e0d5;
+  border-top: 1px dashed var(--surface-tint-border, #c6e0d5);
   font-size: 12.5px;
   color: var(--muted, #57686b);
 }

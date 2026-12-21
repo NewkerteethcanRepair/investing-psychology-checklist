@@ -52,6 +52,7 @@ export function isAlphaLiveAllowed() {
 
 export function setFactorPool(assetClass, {
   coins = [],
+  leaderboard = [],
   latestTs = null,
   source = '',
   fetchedAt = '',
@@ -63,6 +64,7 @@ export function setFactorPool(assetClass, {
   factorState[cls] = {
     assetClass: cls,
     coins,
+    leaderboard: Array.isArray(leaderboard) ? leaderboard : [],
     latestTs,
     source,
     horizon,
@@ -87,7 +89,10 @@ export function hydrateFactorPoolFromCache(assetClass) {
 
   setFactorPool(cls, {
     coins: evaluated.coins,
+    leaderboard: evaluated.leaderboard,
     latestTs: evaluated.latestTs,
+    horizon: evaluated.horizon,
+    lookback: evaluated.lookback,
     source: (cached.sources || []).join(',') || 'cache',
     fetchedAt: cached.fetchedAt,
   });
@@ -120,7 +125,10 @@ async function ensurePool(assetClass) {
     });
     setFactorPool(cls, {
       coins: evaluated.coins,
+      leaderboard: evaluated.leaderboard,
       latestTs: evaluated.latestTs,
+      horizon: evaluated.horizon,
+      lookback: evaluated.lookback,
       source: 'demo',
       fetchedAt: demo.fetchedAt,
     });
@@ -150,7 +158,10 @@ async function ensurePool(assetClass) {
     if (evaluated.coins.length) {
       setFactorPool(cls, {
         coins: evaluated.coins,
+        leaderboard: evaluated.leaderboard,
         latestTs: evaluated.latestTs,
+        horizon: evaluated.horizon,
+        lookback: evaluated.lookback,
         source: (result.sources || []).join(',') || 'live',
         fetchedAt: result.fetchedAt,
       });

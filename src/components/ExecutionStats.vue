@@ -191,7 +191,7 @@ const days = computed(() => {
 .day small {display:flex;justify-content:space-between;gap:4px}
 .day b {display:block;margin-top:6px}
 .day.positive {background:var(--mint);border-color:transparent}
-.day.negative {background:#fff1ef;border-color:transparent}
+.day.negative {background:var(--surface-danger,#fff1ef);border-color:transparent}
 .method {margin-top:14px;line-height:1.65}
 .method summary {cursor:pointer}
 @container (max-width:720px) {

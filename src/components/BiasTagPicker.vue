@@ -140,8 +140,8 @@ function toggle(key) {
   margin-top: 10px;
   padding: 10px 12px;
   border-radius: 10px;
-  background: #fff;
-  border: 1px solid #d5e5de;
+  background: var(--surface-elevated, #fff);
+  border: 1px solid var(--line, #d5e5de);
   display: grid;
   gap: 8px;
 }

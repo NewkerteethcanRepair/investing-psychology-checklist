@@ -19,36 +19,51 @@
           <p>{{ headerCopy.intro }}</p>
         </div>
       </div>
-      <el-select
-        class="journal-language"
-        size="small"
-        :model-value="headerLanguage"
-        :lang="headerLanguage"
-        :aria-label="headerCopy.pickerLabel"
-        fit-input-width
-        @update:model-value="setHeaderLanguage"
-      >
-        <template #prefix>
-          <span
-            class="journal-language-globe"
-            aria-hidden="true"
-          />
-        </template>
-        <el-option
-          v-for="(copy, language) in headerMessages"
-          :key="language"
-          :label="copy.languageName"
-          :value="language"
+      <div class="journal-header-tools">
+        <el-button
+          class="journal-theme-toggle"
+          size="small"
+          plain
+          :aria-label="themeMode === 'dark' ? headerCopy.switchToLight : headerCopy.switchToDark"
+          @click="toggleThemeMode"
         >
-          <span class="journal-language-option">
-            <span :lang="language">{{ copy.languageName }}</span>
+          <span
+            class="theme-icon"
+            aria-hidden="true"
+          >{{ themeMode === 'dark' ? '☀' : '☾' }}</span>
+          <span>{{ themeMode === 'dark' ? headerCopy.lightLabel : headerCopy.darkLabel }}</span>
+        </el-button>
+        <el-select
+          class="journal-language"
+          size="small"
+          :model-value="headerLanguage"
+          :lang="headerLanguage"
+          :aria-label="headerCopy.pickerLabel"
+          fit-input-width
+          @update:model-value="setHeaderLanguage"
+        >
+          <template #prefix>
             <span
-              v-if="language === headerLanguage"
+              class="journal-language-globe"
               aria-hidden="true"
-            >✓</span>
-          </span>
-        </el-option>
-      </el-select>
+            />
+          </template>
+          <el-option
+            v-for="(copy, language) in headerMessages"
+            :key="language"
+            :label="copy.languageName"
+            :value="language"
+          >
+            <span class="journal-language-option">
+              <span :lang="language">{{ copy.languageName }}</span>
+              <span
+                v-if="language === headerLanguage"
+                aria-hidden="true"
+              >✓</span>
+            </span>
+          </el-option>
+        </el-select>
+      </div>
     </header>
 
     <details
@@ -265,10 +280,15 @@ import PsychologyAnalysis from "./components/PsychologyAnalysis.vue";
 import AlphaFactorPanel from "./modules/alpha-factors/AlphaFactorPanel.vue";
 
 const headerLanguageKey = "trading-journal-header-language";
+const themeModeKey = "trading-journal-theme";
 const headerMessages = {
   en: {
     languageName: "English",
     pickerLabel: "Title language",
+    darkLabel: "Dark",
+    lightLabel: "Light",
+    switchToDark: "Switch to dark mode",
+    switchToLight: "Switch to light mode",
     eyebrow: "Investment psychology · Personal trading journal",
     title: "Trading Psychology Journal",
     intro: "Log the decision, review the close, and separate planned results from emotional cost.",
@@ -276,6 +296,10 @@ const headerMessages = {
   "zh-CN": {
     languageName: "简体中文",
     pickerLabel: "标题语言",
+    darkLabel: "暗黑",
+    lightLabel: "浅色",
+    switchToDark: "切换暗黑模式",
+    switchToLight: "切换浅色模式",
     eyebrow: "投资心理学 · 个人交易日志",
     title: "交易心理清单",
     intro: "先记当下，平仓复盘，看清计划内盈亏与情绪成本。",
@@ -289,6 +313,17 @@ function preferredHeaderLanguage() {
   } catch {
     return "en";
   }
+}
+
+function preferredThemeMode() {
+  try {
+    const saved = localStorage.getItem(themeModeKey);
+    if (saved === "dark" || saved === "light") return saved;
+  } catch { /* ignore */ }
+  if (typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches) {
+    return "dark";
+  }
+  return "light";
 }
 
 export default {
@@ -312,10 +347,28 @@ export default {
     const adjustmentEditor = ref(null);
     const headerLanguage = ref(preferredHeaderLanguage());
     const headerCopy = computed(() => headerMessages[headerLanguage.value]);
+    const themeMode = ref(preferredThemeMode());
 
     watchEffect(() => {
       document.title = headerCopy.value.title;
     });
+
+    watchEffect(() => {
+      const isDark = themeMode.value === "dark";
+      document.documentElement.classList.toggle("dark", isDark);
+      const themeMeta = document.querySelector('meta[name="theme-color"]');
+      if (themeMeta) themeMeta.setAttribute("content", isDark ? "#0e1318" : "#f5f7fa");
+    });
+
+    function toggleThemeMode() {
+      const next = themeMode.value === "dark" ? "light" : "dark";
+      themeMode.value = next;
+      try {
+        localStorage.setItem(themeModeKey, next);
+      } catch {
+        // The switch still works when browser storage is unavailable.
+      }
+    }
 
     function setHeaderLanguage(language) {
       if (!Object.hasOwn(headerMessages, language)) return;
@@ -339,6 +392,8 @@ export default {
       headerLanguage,
       headerCopy,
       headerMessages,
+      themeMode,
+      toggleThemeMode,
       setHeaderLanguage,
     };
   },
@@ -376,6 +431,23 @@ export default {
   margin: 3px 0 0;
   font-size: 13.5px;
   color: var(--muted);
+}
+.journal-header-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: none;
+}
+.journal-theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.theme-icon {
+  font-size: 13px;
+  line-height: 1;
 }
 .journal-language {
   flex: none;

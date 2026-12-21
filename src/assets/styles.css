@@ -2,11 +2,27 @@
   color-scheme: light;
   --ink: #303133;
   --muted: #606266;
-  --paper: #f5f7fa;
+  --paper: #f3f6f5;
   --card: #ffffff;
-  --line: #e4e7ed;
+  --surface-soft: #f5f9f8;
+  --surface-subtle: #eef5f2;
+  --surface-elevated: #ffffff;
+  --surface-input: #ffffff;
+  --surface-tint: #eff7f4;
+  --surface-tint-border: #c6e0d5;
+  --surface-warn: #fffaf0;
+  --surface-warn-border: #eed6a8;
+  --surface-warn-ink: #9a5b08;
+  --surface-danger: #fdf2f0;
+  --surface-danger-border: #f3c4bc;
+  --surface-safe: #f2faf6;
+  --surface-safe-border: #b7dfcc;
+  --line: #dde5e2;
+  --line-soft: #e1ebe8;
   --green: #216b50;
   --green-dark: #174c3a;
+  --pos-ink: #13734a;
+  --neg-ink: #b42318;
   --mint: #e9f3ec;
   --el-color-primary: #216b50;
   --el-color-primary-dark-2: #174c3a;
@@ -20,15 +36,73 @@
   --red: #a6443d;
   --shadow: 0 14px 40px rgba(31, 48, 40, 0.065);
 }
+html.dark {
+  color-scheme: dark;
+  --ink: #e6edf3;
+  --muted: #93a4b3;
+  --paper: #0e1318;
+  --card: #151d24;
+  --surface-soft: #1a242d;
+  --surface-subtle: #202c36;
+  --surface-elevated: #1c2630;
+  --surface-input: #10171e;
+  --surface-tint: #132520;
+  --surface-tint-border: #23493d;
+  --surface-warn: #282115;
+  --surface-warn-border: #5a4420;
+  --surface-warn-ink: #f1bd63;
+  --surface-danger: #2c191b;
+  --surface-danger-border: #612e33;
+  --surface-safe: #132821;
+  --surface-safe-border: #245142;
+  --line: #273440;
+  --line-soft: #22303c;
+  --green: #38b889;
+  --green-dark: #63d7ac;
+  --pos-ink: #4dd49f;
+  --neg-ink: #f27970;
+  --mint: #163028;
+  --amber: #292215;
+  --red: #f27970;
+  --shadow: 0 16px 44px rgba(0, 0, 0, 0.42);
+  --el-color-primary: #34a87e;
+  --el-color-primary-dark-2: #4cc297;
+  --el-color-primary-light-3: #2a8766;
+  --el-color-primary-light-5: #226a51;
+  --el-color-primary-light-7: #1a4f3d;
+  --el-color-primary-light-8: #173f31;
+  --el-color-primary-light-9: #143026;
+  --el-bg-color: #151d24;
+  --el-bg-color-page: #0e1318;
+  --el-bg-color-overlay: #1b252e;
+  --el-fill-color-blank: #151d24;
+  --el-fill-color-light: #1b252e;
+  --el-fill-color-lighter: #182129;
+  --el-fill-color: #202c36;
+  --el-border-color: #2b3a47;
+  --el-border-color-light: #25323e;
+  --el-border-color-lighter: #202c37;
+  --el-text-color-primary: #e6edf3;
+  --el-text-color-regular: #cdd8e2;
+  --el-text-color-secondary: #93a4b3;
+  --el-text-color-placeholder: #6c7f90;
+}
 * {
   box-sizing: border-box;
 }
 body {
   margin: 0;
-  background: var(--paper);
+  min-height: 100vh;
+  background: radial-gradient(circle at 12% 0%, rgba(33, 107, 80, 0.06), transparent 44%), var(--paper);
   color: var(--ink);
   font: 14px/1.55 Inter, ui-sans-serif, system-ui, -apple-system,
     BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+html.dark body {
+  background: radial-gradient(circle at 14% 0%, rgba(56, 184, 137, 0.12), transparent 46%),
+    radial-gradient(circle at 88% 8%, rgba(45, 110, 155, 0.08), transparent 40%),
+    var(--paper);
 }
 button,
 input,
@@ -1233,3 +1307,154 @@ header {
   overflow-wrap: anywhere;
 }
 .exit-comparison > span { color: var(--muted); }
+
+/* Dark mode overrides for legacy global UI surfaces & form controls */
+html.dark .secondary:not(.el-button) {
+  background: var(--surface-subtle);
+  border-color: var(--line);
+  color: var(--ink);
+}
+html.dark .secondary:not(.el-button):hover {
+  background: #283642;
+}
+html.dark .danger:not(.el-button) {
+  background: var(--surface-danger);
+  color: var(--red);
+}
+html.dark .danger:not(.el-button):hover {
+  background: #3a2023;
+}
+html.dark .quiet:not(.el-button):hover {
+  background: var(--surface-soft);
+}
+html.dark .tab.active {
+  background: rgba(56, 184, 137, 0.1);
+}
+html.dark .field input:not(.el-input__inner),
+html.dark .field textarea,
+html.dark .field select,
+html.dark .search,
+html.dark .filters select,
+html.dark .status-control select,
+html.dark .position-row input,
+html.dark .position-row select,
+html.dark .event-edit-form input,
+html.dark .event-edit-form select,
+html.dark .event-edit-form textarea,
+html.dark .analysis-filters input:not(.el-input__inner),
+html.dark .analysis-filters select,
+html.dark .cloud-actions input {
+  background: var(--surface-input);
+  border-color: var(--line);
+  color: var(--ink);
+}
+html.dark .field input:not(.el-input__inner)::placeholder,
+html.dark .field textarea::placeholder {
+  color: #6c7f90;
+}
+html.dark .timing-option,
+html.dark .check,
+html.dark .review-bias-options .bias-option {
+  background: var(--surface-soft);
+  border-color: var(--line);
+  color: var(--ink);
+}
+html.dark .position-row,
+html.dark .event-edit-form,
+html.dark .trade-note,
+html.dark .event-item,
+html.dark .rule-preview,
+html.dark .review-biases,
+html.dark .sizing-preview {
+  background: var(--surface-soft);
+  border-color: var(--line);
+}
+html.dark .plan-estimate,
+html.dark .plan-estimate.estimate-ready,
+html.dark .form-mode-notice {
+  background: var(--mint);
+  border-color: var(--surface-tint-border);
+  color: var(--green-dark);
+}
+html.dark .plan-estimate.estimate-warning,
+html.dark .editing-mode .form-mode-notice,
+html.dark .gate-block-notice,
+html.dark .notice {
+  background: var(--surface-warn);
+  border-color: var(--surface-warn-border);
+  color: var(--surface-warn-ink);
+}
+html.dark .sizing-line--warn {
+  color: var(--surface-warn-ink);
+}
+html.dark .check-invalid,
+html.dark [data-saved][data-state="error"] {
+  background: var(--surface-danger);
+  border-color: var(--surface-danger-border);
+}
+html.dark [data-saved][data-state="success"],
+html.dark .review-bias-badge {
+  border-color: var(--surface-tint-border);
+}
+html.dark [data-saved][data-state="pending"] {
+  background: var(--surface-soft);
+}
+html.dark #decision-dialog {
+  background: var(--card);
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+html.dark #decision-dialog::backdrop {
+  background: rgba(5, 9, 13, 0.72);
+}
+html.dark .analysis-table thead {
+  background: var(--surface-soft);
+  color: var(--muted);
+}
+html.dark .analysis-table tbody tr:hover {
+  background: var(--surface-subtle);
+}
+html.dark .share-bar {
+  background: linear-gradient(to right, #38b889 var(--share), var(--surface-subtle) var(--share));
+}
+html.dark .badge,
+html.dark .record-type-badge.execution,
+html.dark .tag {
+  background: var(--surface-subtle);
+  color: var(--ink);
+}
+html.dark .record-type-badge.decision {
+  background: #172b3d;
+  color: #7cc0f7;
+}
+html.dark .pnl-loss {
+  --pnl-bg: #2a191b;
+  --pnl-border: #5e2c31;
+  --pnl-accent: #f27970;
+}
+html.dark .pnl-gain {
+  --pnl-bg: #132820;
+  --pnl-border: #255243;
+  --pnl-accent: #4dd49f;
+}
+html.dark .archived-review {
+  border-color: var(--surface-tint-border);
+}
+html.dark .reconciliation-return {
+  border-color: var(--surface-tint-border);
+}
+html.dark .trade-card {
+  background: var(--card);
+}
+html.dark .trade-head,
+html.dark .trade-body,
+html.dark .trade-meta,
+html.dark .review-box {
+  border-color: var(--line);
+}
+html.dark .trade-card .quote,
+html.dark .trade-card .psych-box,
+html.dark .trade-card .plan-box,
+html.dark .trade-card .review-box {
+  background: var(--surface-soft);
+}

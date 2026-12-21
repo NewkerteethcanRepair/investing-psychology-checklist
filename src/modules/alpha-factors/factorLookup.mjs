@@ -88,6 +88,34 @@ export function lookupFactorInPools(pools, rawAsset, { allowDemo = false } = {})
     if (isDemo && !allowDemo) continue;
     const coin = pool.coins.find(c => normalizeFactorSymbol(c.symbol) === symbol);
     if (!coin) continue;
+    const factorStats = {};
+    const mainIcs = [];
+    const recent30Ics = [];
+    for (const row of Array.isArray(pool.leaderboard) ? pool.leaderboard : []) {
+      if (!row?.key) continue;
+      factorStats[row.key] = {
+        meanIC: Number.isFinite(row.meanIC) ? row.meanIC : null,
+        recent30IC: Number.isFinite(row.recent30IC) ? row.recent30IC : null,
+        recent30Status: row.recent30Status || 'insufficient',
+        recent30Label: row.recent30Label || '',
+        status: row.status || 'neutral',
+        statusLabel: row.statusLabel || '',
+      };
+      if (Number.isFinite(row.meanIC)) mainIcs.push(row.meanIC);
+      if (Number.isFinite(row.recent30IC)) recent30Ics.push(row.recent30IC);
+    }
+    const avg = list => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : null);
+    const meanICMain = avg(mainIcs);
+    const meanIC30 = avg(recent30Ics);
+    const poolRegime = meanIC30 === null
+      ? null
+      : {
+        meanICMain,
+        meanIC30,
+        status: meanIC30 >= 0.05 ? 'tailwind' : meanIC30 <= -0.05 ? 'headwind' : 'neutral',
+        label: meanIC30 >= 0.05 ? '近30日顺风' : meanIC30 <= -0.05 ? '近30日逆风' : '近30日中性',
+      };
+
     return {
       symbol: coin.symbol,
       assetClass: cls,
@@ -99,6 +127,8 @@ export function lookupFactorInPools(pools, rawAsset, { allowDemo = false } = {})
       lookback: Number.isFinite(pool.lookback) ? pool.lookback : DEFAULT_FACTOR_EVAL_OPTS.lookback,
       poolSize: pool.coins.length,
       factorMeta: factorMetaForClass(cls),
+      factorStats,
+      poolRegime,
       coin,
     };
   }

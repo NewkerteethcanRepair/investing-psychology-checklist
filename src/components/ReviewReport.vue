@@ -219,8 +219,8 @@ function pnlTone(value) {
   grid-template-columns: minmax(0, 1fr);
 }
 .report-card {
-  background: #f8fbfa;
-  border: 1px solid #d5e4de;
+  background: var(--surface-soft, #f8fbfa);
+  border: 1px solid var(--line, #d5e4de);
   border-radius: 14px;
   padding: 16px 18px;
   display: grid;
@@ -282,7 +282,7 @@ function pnlTone(value) {
 .bar-track {
   height: 9px;
   border-radius: 999px;
-  background: #e4eeea;
+  background: var(--surface-subtle, #e4eeea);
   overflow: hidden;
 }
 .bar-fill {
@@ -309,8 +309,8 @@ function pnlTone(value) {
   margin: 0;
   padding: 10px 12px;
   border-radius: 10px;
-  background: #fff;
-  border: 1px solid #dfeae5;
+  background: var(--surface-elevated, #fff);
+  border: 1px solid var(--line-soft, #dfeae5);
   font-size: 13.5px;
   line-height: 1.55;
   color: var(--ink, #172e28);

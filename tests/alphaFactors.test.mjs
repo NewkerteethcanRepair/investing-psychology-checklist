@@ -238,4 +238,21 @@ assert.equal(defaultEval.horizon, 5);
 assert.equal(defaultEval.lookback, 180);
 assert.ok(defaultEval.leaderboard.every(r => ['tailwind', 'neutral', 'headwind', 'insufficient'].includes(r.recent30Status)));
 
+const regimePools = {
+  crypto: {
+    assetClass: 'crypto',
+    source: 'okx,binance',
+    latestTs: defaultEval.latestTs,
+    horizon: defaultEval.horizon,
+    lookback: defaultEval.lookback,
+    coins: defaultEval.coins,
+    leaderboard: defaultEval.leaderboard,
+  },
+  stock: null,
+};
+const btcRegime = lookupFactorInPools(regimePools, 'BTC');
+assert.ok(btcRegime.poolRegime);
+assert.ok(Number.isFinite(btcRegime.poolRegime.meanIC30));
+assert.ok(Number.isFinite(btcRegime.factorStats.brk.recent30IC));
+
 console.log('Alpha factors (7-factor dual-exchange crypto/stock split) tests passed.');

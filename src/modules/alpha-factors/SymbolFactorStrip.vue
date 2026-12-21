@@ -65,6 +65,15 @@
           </el-tag>
 
           <el-tag
+            v-if="item.poolRegime"
+            size="small"
+            :type="regimeTagType(item.poolRegime.status)"
+            effect="plain"
+          >
+            {{ item.poolRegime.label }}
+          </el-tag>
+
+          <el-tag
             v-if="mode === 'holding' && item.hint"
             size="small"
             type="warning"
@@ -130,6 +139,18 @@
             >
               OKX {{ formatFactorCompact(f.okxVal, f.format) }} · BN {{ formatFactorCompact(f.bnVal, f.format) }}
             </small>
+            <small
+              v-if="f.meanIC !== null || f.recent30IC !== null"
+              class="factor-detail-ic"
+            >
+              T+{{ item.horizon }} IC · {{ item.lookback }}日
+              <span :class="numTone(f.meanIC)">{{ formatIC(f.meanIC) }}</span>
+              · 30日
+              <span :class="numTone(f.recent30IC)">{{ formatIC(f.recent30IC) }}</span>
+              <template v-if="f.recent30Label && f.recent30Status !== 'insufficient'">
+                ({{ f.recent30Label }})
+              </template>
+            </small>
           </div>
         </div>
 
@@ -140,7 +161,13 @@
             <span v-if="item.assetClass === 'crypto' && Number.isFinite(item.af1118Score)">
               AF_1118 5因子分：{{ item.af1118Score.toFixed(1) }}
             </span>
-            <span>综合分=池内等权分位（不含 T+N；统计检验按 T+{{ item.horizon }} / {{ item.lookback }}日主 · 近30日辅）</span>
+            <span v-if="item.poolRegime">
+              池均IC(T+{{ item.horizon }})：{{ item.lookback }}日主
+              <b :class="numTone(item.poolRegime.meanICMain)">{{ formatIC(item.poolRegime.meanICMain) }}</b>
+              · 近30日辅
+              <b :class="numTone(item.poolRegime.meanIC30)">{{ formatIC(item.poolRegime.meanIC30) }}</b>（{{ item.poolRegime.label }}）
+            </span>
+            <span>综合分=池内等权分位（不含 T+N）</span>
           </div>
           <el-button
             v-if="item.live"
@@ -240,11 +267,33 @@ function formatDelta(delta) {
   return sign + delta.toFixed(1);
 }
 
+function formatIC(value) {
+  if (!Number.isFinite(value)) return '—';
+  return (value > 0 ? '+' : '') + value.toFixed(2);
+}
+
+function regimeTagType(status) {
+  if (status === 'tailwind') return 'success';
+  if (status === 'headwind') return 'warning';
+  return 'info';
+}
+
 const QUICK_KEYS_CRYPTO = ['brk', 'rm12', 'cmf', 'dti', 'carry'];
 const QUICK_KEYS_STOCK = ['brk', 'rm12', 'seq', 'cmf', 'dti'];
 
 function buildItemFromMatch(match, direction, entrySnapshot = null) {
-  const { coin, assetClass, factorMeta, isDemo, latestTs, poolSize, horizon = 5, lookback = 180 } = match;
+  const {
+    coin,
+    assetClass,
+    factorMeta,
+    factorStats = {},
+    poolRegime = null,
+    isDemo,
+    latestTs,
+    poolSize,
+    horizon = 5,
+    lookback = 180,
+  } = match;
   const quickKeys = assetClass === 'stock' ? QUICK_KEYS_STOCK : QUICK_KEYS_CRYPTO;
   const allFactors = factorMeta.map(m => {
     const okxVal = coin.byExchange?.okx && m.key !== 'resmom' && Number.isFinite(coin.byExchange.okx[m.key])
@@ -253,6 +302,7 @@ function buildItemFromMatch(match, direction, entrySnapshot = null) {
     const bnVal = coin.byExchange?.binance && m.key !== 'resmom' && Number.isFinite(coin.byExchange.binance[m.key])
       ? coin.byExchange.binance[m.key]
       : null;
+    const stats = factorStats[m.key] || {};
     return {
       key: m.key,
       code: m.code,
@@ -264,6 +314,10 @@ function buildItemFromMatch(match, direction, entrySnapshot = null) {
       percentile: coin.percentiles?.[m.key],
       okxVal,
       bnVal,
+      meanIC: Number.isFinite(stats.meanIC) ? stats.meanIC : null,
+      recent30IC: Number.isFinite(stats.recent30IC) ? stats.recent30IC : null,
+      recent30Status: stats.recent30Status || 'insufficient',
+      recent30Label: stats.recent30Label || '',
     };
   });
 
@@ -288,6 +342,7 @@ function buildItemFromMatch(match, direction, entrySnapshot = null) {
     rangePosition: coin.rangePosition || null,
     rangeText: rangeLabel(coin.rangePosition),
     hint: factorDirectionHint(match, direction),
+    poolRegime,
     quickFactors,
     allFactors,
     horizon,
@@ -314,6 +369,10 @@ function buildItemFromSnapshotOnly(snapshot) {
     percentile: snapshot.percentiles?.[m.key],
     okxVal: null,
     bnVal: null,
+    meanIC: null,
+    recent30IC: null,
+    recent30Status: 'insufficient',
+    recent30Label: '',
   }));
 
   const quickFactors = quickKeys
@@ -333,6 +392,7 @@ function buildItemFromSnapshotOnly(snapshot) {
     rangePosition: snapshot.rangePosition || null,
     rangeText: rangeLabel(snapshot.rangePosition),
     hint: null,
+    poolRegime: null,
     quickFactors,
     allFactors,
     horizon: 5,
@@ -414,12 +474,12 @@ const items = computed(() => {
 .factor-strip--entry {
   padding: 10px 12px;
   border-radius: 10px;
-  background: #f5faf8;
-  border: 1px solid #d5e6df;
+  background: var(--surface-soft, #f5faf8);
+  border: 1px solid var(--surface-tint-border, #d5e6df);
 }
 .factor-strip--holding {
   padding-top: 10px;
-  border-top: 1px dashed #d0e2db;
+  border-top: 1px dashed var(--line, #d0e2db);
 }
 .factor-strip-head {
   display: flex;
@@ -463,14 +523,14 @@ const items = computed(() => {
   gap: 4px;
   padding: 2px 7px;
   border-radius: 6px;
-  background: #eef5f2;
-  border: 1px solid #dce9e3;
+  background: var(--surface-subtle, #eef5f2);
+  border: 1px solid var(--line-soft, #dce9e3);
   font-variant-numeric: tabular-nums;
   line-height: 1.4;
 }
 .factor-strip--holding .factor-pill {
-  background: #fff;
-  border-color: #dce9e3;
+  background: var(--surface-elevated, #fff);
+  border-color: var(--line-soft, #dce9e3);
 }
 .factor-pill-code {
   font-size: 11.5px;
@@ -486,9 +546,9 @@ const items = computed(() => {
 }
 .factor-strip-hint {
   font-size: 12px;
-  color: #9a5b08;
-  background: #fff8eb;
-  border: 1px solid #f0d8a8;
+  color: var(--surface-warn-ink, #9a5b08);
+  background: var(--surface-warn, #fff8eb);
+  border: 1px solid var(--surface-warn-border, #f0d8a8);
   border-radius: 7px;
   padding: 5px 9px;
   line-height: 1.45;
@@ -497,7 +557,7 @@ const items = computed(() => {
   display: grid;
   gap: 8px;
   padding-top: 6px;
-  border-top: 1px solid #e1ede8;
+  border-top: 1px solid var(--line-soft, #e1ede8);
 }
 .factor-detail-grid {
   display: grid;
@@ -509,8 +569,8 @@ const items = computed(() => {
   gap: 2px;
   padding: 6px 8px;
   border-radius: 8px;
-  background: #fff;
-  border: 1px solid #e1ede8;
+  background: var(--surface-elevated, #fff);
+  border: 1px solid var(--line-soft, #e1ede8);
   font-variant-numeric: tabular-nums;
 }
 .factor-detail-top {
@@ -529,6 +589,12 @@ const items = computed(() => {
   font-size: 11px;
   color: var(--muted, #57686b);
 }
+.factor-detail-ic {
+  font-size: 10.5px;
+  color: var(--muted, #57686b);
+  padding-top: 2px;
+  border-top: 1px dashed var(--line-soft, #e7f0ec);
+}
 .factor-detail-foot {
   display: flex;
   flex-wrap: wrap;
@@ -544,9 +610,9 @@ const items = computed(() => {
   gap: 4px 10px;
 }
 .f-pos {
-  color: #13734a;
+  color: var(--pos-ink, #13734a);
 }
 .f-neg {
-  color: #b42318;
+  color: var(--neg-ink, #b42318);
 }
 </style>
