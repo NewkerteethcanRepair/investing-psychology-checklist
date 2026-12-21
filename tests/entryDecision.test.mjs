@@ -33,6 +33,12 @@ const closed = buildEntryDecision(opened, {...late, closed: true, occurred: loca
 assert.equal(closed.status, 'closed');
 assert.equal(closed.psychology.decisionCheck.executedAt, input.at);
 assert.match(decisionFormMarkup(), /data-mindset/);
+assert.match(decisionFormMarkup(), /data-factor-preview/);
+const snap = { symbol: 'BTC', assetClass: 'crypto', compositeScore: 78.5, values: { brk: 0.03 } };
+const withSnap = buildEntryDecision(null, { ...input, factorSnapshot: snap }, () => 'snapped').trade;
+assert.deepEqual(withSnap.psychology.decisionCheck.factorSnapshot, snap);
+assert.deepEqual(buildEntryDecision(withSnap, edit).trade.psychology.decisionCheck.factorSnapshot, snap);
+assert.equal(buildEntryDecision(withSnap, { ...edit, asset: 'ETH' }).trade.psychology.decisionCheck.factorSnapshot, undefined);
 const add = {psychology:{decisionCheck:{action:'add', parentTradeId:'first', executedAt: edit.at, positionExit:{stop:'91'}}}};
 assert.match(expectedPnlMarkup(trade, String, [add]), /待重新计算/);
 console.log('Entry plans, edits, backfill timestamps and risk display passed.');

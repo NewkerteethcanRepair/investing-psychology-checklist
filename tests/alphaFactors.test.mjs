@@ -164,4 +164,73 @@ assert.deepEqual(
   openEval.leaderboard.map(r => [r.key, r.meanIC, r.tStat])
 );
 
+// 8. Symbol normalization, pool lookup, demo isolation, snapshots & direction hints
+import {
+  buildFactorSnapshot,
+  classifyFactorAsset,
+  factorDirectionHint,
+  lookupFactorInPools,
+  normalizeFactorSymbol,
+  shouldCaptureFactorSnapshot,
+} from '../src/modules/alpha-factors/factorLookup.mjs';
+
+assert.equal(normalizeFactorSymbol('btc'), 'BTC');
+assert.equal(normalizeFactorSymbol('BTC/USDT'), 'BTC');
+assert.equal(normalizeFactorSymbol('BTC-USDT-SWAP'), 'BTC');
+assert.equal(normalizeFactorSymbol('ETHUSDT'), 'ETH');
+assert.equal(normalizeFactorSymbol('$nvda'), 'NVDA');
+assert.equal(normalizeFactorSymbol('1000PEPE-USDT-SWAP'), 'PEPE');
+assert.equal(normalizeFactorSymbol('贵州茅台'), '');
+assert.equal(normalizeFactorSymbol(''), '');
+
+assert.equal(classifyFactorAsset('NVDA'), 'stock');
+assert.equal(classifyFactorAsset('BTC-USDT-SWAP'), 'crypto');
+assert.equal(classifyFactorAsset('茅台'), '');
+
+const livePools = {
+  crypto: { assetClass: 'crypto', source: 'okx,binance', latestTs: cryptoEval.latestTs, coins: cryptoEval.coins },
+  stock: { assetClass: 'stock', source: 'okx', latestTs: stockEval.latestTs, coins: stockEval.coins },
+};
+const btcMatch = lookupFactorInPools(livePools, 'btc-usdt-swap');
+assert.ok(btcMatch);
+assert.equal(btcMatch.symbol, 'BTC');
+assert.equal(btcMatch.assetClass, 'crypto');
+assert.equal(btcMatch.factorMeta.length, 7);
+
+const nvdaMatch = lookupFactorInPools(livePools, 'nvda');
+assert.ok(nvdaMatch);
+assert.equal(nvdaMatch.symbol, 'NVDA');
+assert.equal(nvdaMatch.assetClass, 'stock');
+assert.equal(nvdaMatch.factorMeta.length, 5);
+
+assert.equal(lookupFactorInPools(livePools, 'SNDK'), null);
+assert.equal(lookupFactorInPools(livePools, '贵州茅台'), null);
+
+const demoPools = {
+  crypto: { assetClass: 'crypto', source: 'demo', latestTs: cryptoEval.latestTs, coins: cryptoEval.coins },
+  stock: null,
+};
+assert.equal(lookupFactorInPools(demoPools, 'BTC'), null);
+const demoMatch = lookupFactorInPools(demoPools, 'BTC', { allowDemo: true });
+assert.ok(demoMatch && demoMatch.isDemo);
+assert.equal(buildFactorSnapshot(demoMatch), null);
+
+const liveSnap = buildFactorSnapshot(btcMatch, '2026-12-21T10:00:00.000Z');
+assert.ok(liveSnap);
+assert.equal(liveSnap.symbol, 'BTC');
+assert.equal(liveSnap.assetClass, 'crypto');
+assert.ok(Number.isFinite(liveSnap.compositeScore));
+assert.ok(Number.isFinite(liveSnap.values.brk));
+
+const nowMs = Date.parse('2026-12-21T10:00:00.000Z');
+assert.equal(shouldCaptureFactorSnapshot({ after: false, now: nowMs }), true);
+assert.equal(shouldCaptureFactorSnapshot({ after: true, occurred: '', now: nowMs }), true);
+assert.equal(shouldCaptureFactorSnapshot({ after: true, occurred: '2026-12-21T08:00:00.000Z', now: nowMs }), true);
+assert.equal(shouldCaptureFactorSnapshot({ after: true, occurred: '2026-12-10T08:00:00.000Z', now: nowMs }), false);
+
+assert.ok(factorDirectionHint({ coin: { compositeScore: 22 } }, '做多'));
+assert.equal(factorDirectionHint({ coin: { compositeScore: 75 } }, '做多'), null);
+assert.ok(factorDirectionHint({ coin: { compositeScore: 81 } }, '做空'));
+assert.equal(factorDirectionHint({ coin: { compositeScore: 25 } }, '做空'), null);
+
 console.log('Alpha factors (7-factor dual-exchange crypto/stock split) tests passed.');

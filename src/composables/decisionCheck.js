@@ -1,5 +1,7 @@
 import MindsetInput from '../components/MindsetInput.vue';
 import EntryWarnings from '../components/EntryWarnings.vue';
+import SymbolFactorStrip from '../modules/alpha-factors/SymbolFactorStrip.vue';
+import { buildFactorSnapshot, lookupLiveFactor, shouldCaptureFactorSnapshot } from '../modules/alpha-factors/factorStore.mjs';
 import { buildEntryWarnings } from './entryWarnings.mjs';
 import {readMindset, mindsetSummary} from './mindset.mjs';
 import {entryMoods} from './journalAnalysis.mjs';
@@ -43,7 +45,22 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
   const {timing, occurred, alreadyClosed} = form.elements;
   const mindHost = form.querySelector('[data-mindset]');
   const warningHost = form.querySelector('[data-entry-warnings]');
+  const factorHost = form.querySelector('[data-factor-preview]');
   let mindset, entryMood, revision = 0;
+  function showFactorPreview() {
+    if (!factorHost) return;
+    const list = changesPosition(action.value) ? [] : symbols().filter(Boolean);
+    render(
+      list.length
+        ? h(SymbolFactorStrip, {
+          mode: 'entry',
+          symbols: list,
+          direction: direction.disabled ? '' : direction.value,
+        })
+        : null,
+      factorHost,
+    );
+  }
   function showWarnings() {
     const warnings = buildEntryWarnings(getTrades(), { mindset, action: action.value, excludeId: recordId });
     render(warnings.length ? h(EntryWarnings, { warnings }) : null, warningHost);
@@ -207,6 +224,7 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
     const enabled = batchMode();
     const names = symbols();
     updateInvestment(names.length);
+    showFactorPreview();
     const count = queued.length + names.length;
     queueEntry.hidden = !enabled;
     asset.maxLength = enabled ? 500 : 80;
@@ -456,7 +474,10 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
     }
     if (event.target === timing) notes.open = timing.value === 'before' || Boolean(thought.value || judgment.value || (!invalidation.disabled && invalidation.value));
     if (event.target === timing || event.target === planOnly) updatePositionFields();
-    if (event.target === direction) updateSizing(true);
+    if (event.target === direction) {
+      updateSizing(true);
+      showFactorPreview();
+    }
     if (event.target === asset) updateBatch(false);
     cache();
   });
@@ -569,6 +590,13 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
     }
     const symbol = names[0];
     const after = timing.value === 'after';
+    const canCaptureFactor = shouldCaptureFactorSnapshot({ after, occurred: occurred.value, at });
+    const captureSnapshot = sym => {
+      if (!canCaptureFactor) return null;
+      const match = lookupLiveFactor(sym, { allowDemo: false });
+      return buildFactorSnapshot(match, at);
+    };
+    const factorSnapshot = !previous || previous.asset !== symbol ? captureSnapshot(symbol) : null;
     const {trade, error} = buildEntryDecision(previous, {
       asset: symbol, action: action.value, direction: direction.disabled ? '' : direction.value,
       thought: thought.value.trim(), judgment: judgment.value.trim(), entryMood, mindset,
@@ -577,7 +605,7 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
       entryPrice: entryPrice.disabled || entryPrice.value === '' ? undefined : entryPrice.valueAsNumber,
       after, closed: alreadyClosed.checked, at, date: after ? eventDate : today(),
       occurred: occurred.value, executedAt: eventTime.toISOString(), confirmingPlan,
-      plan,
+      plan, factorSnapshot,
     }, id);
     if (error) {
       setFeedback(error, 'error');
@@ -585,7 +613,15 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
     }
     const check = trade.psychology.decisionCheck;
     if (batchMode() && (event.submitter === queueEntry || queued.length || names.length > 1)) {
-      const entries = names.map((name, index) => ({...structuredClone(trade), asset: name, id: index ? id() : trade.id}));
+      const entries = names.map((name, index) => {
+        const cloned = {...structuredClone(trade), asset: name, id: index ? id() : trade.id};
+        if (index > 0) {
+          const snap = captureSnapshot(name);
+          if (snap) cloned.psychology.decisionCheck.factorSnapshot = snap;
+          else delete cloned.psychology.decisionCheck.factorSnapshot;
+        }
+        return cloned;
+      });
       const batch = [...queued, ...entries];
       if (event.submitter === queueEntry) {
         const mode = action.value;
@@ -683,6 +719,7 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
     };
     initial();
     restore();
+    showFactorPreview();
     if (position) parentField.value = trade.id;
     else saveDecision.textContent = mode === 'edit' ? '保存修改' : '保存为新一笔';
     dialog.querySelector('h2').textContent = trade.asset + ' · ' + (actions[mode] || '修改或补充');

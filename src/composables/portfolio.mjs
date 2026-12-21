@@ -54,6 +54,7 @@ export function holdingRows(trades) {
       entryPrice,
       stop: String(plan.stop ?? '').trim(),
       takeProfit: String(plan.takeProfit ?? '').trim(),
+      factorSnapshot: check.factorSnapshot || null,
       name: [trade.asset, trade.direction, trade.date].filter(Boolean).join(' '),
       ...exposure,
       ...stopInfo,

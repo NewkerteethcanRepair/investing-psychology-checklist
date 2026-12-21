@@ -69,6 +69,40 @@ function readCached(params) {
   }
 }
 
+export function readLatestCachedUniverse(assetClass = 'crypto') {
+  const cls = assetClass === 'stock' ? 'stock' : 'crypto';
+  const prefix = `${CACHE_PREFIX}${cls}:`;
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    let best = null;
+    let bestTs = -Infinity;
+    const now = Date.now();
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key || !key.startsWith(prefix)) continue;
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      let parsed;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        continue;
+      }
+      const ts = Date.parse(parsed?.fetchedAt || '');
+      if (!Number.isFinite(ts) || now - ts > CACHE_TTL_MS || !Array.isArray(parsed?.coins) || !parsed.coins.length) {
+        continue;
+      }
+      if (ts > bestTs) {
+        bestTs = ts;
+        best = parsed;
+      }
+    }
+    return best ? hydrateCachedPayload({ ...best, fromLocalCache: true }) : null;
+  } catch {
+    return null;
+  }
+}
+
 function writeCached(params, payload) {
   try {
     localStorage.setItem(cacheKey(params), JSON.stringify(payload));

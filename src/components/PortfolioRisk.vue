@@ -161,6 +161,12 @@
                 <b v-else>待补充</b>
               </div>
             </div>
+            <SymbolFactorStrip
+              mode="holding"
+              :asset="row.asset"
+              :direction="row.direction"
+              :entry-snapshot="row.factorSnapshot"
+            />
           </article>
         </div>
       </div>
@@ -385,15 +391,25 @@
 </template>
 
 <script setup>
-import { computed } from 'vue';
+import { computed, watch } from 'vue';
 import { ElAlert, ElButton, ElInput, ElProgress, ElRadioButton, ElRadioGroup, ElTag } from 'element-plus';
 import { summarizePortfolio } from '../composables/portfolio.mjs';
+import SymbolFactorStrip from '../modules/alpha-factors/SymbolFactorStrip.vue';
+import { ensureFactorPoolsForSymbols } from '../modules/alpha-factors/factorStore.mjs';
 
 const props = defineProps({
   portfolio: { type: Object, required: true },
   add: { type: Object, default: null },
   preview: { type: Object, default: null },
 });
+
+watch(
+  () => (!props.add && props.portfolio.ready ? props.portfolio.rows.map(r => r.asset).filter(Boolean) : []),
+  assets => {
+    if (assets.length) ensureFactorPoolsForSymbols(assets);
+  },
+  { immediate: true },
+);
 
 const riskMode = computed(() => (props.portfolio.riskMode === 'equity' ? 'equity' : 'principal'));
 const included = computed(() => !props.add || props.portfolio.rows.some(row => row.id === props.add.parent));

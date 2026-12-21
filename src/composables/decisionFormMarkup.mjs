@@ -11,6 +11,7 @@ export function decisionFormMarkup() {
     <div data-symbol-area>
     <label class="field"><span data-symbol-label>标的</span><input name="asset" required maxlength="80" placeholder="例如 BTC 或 SNDK"></label>
     <small data-batch-note hidden></small>
+    <div class="factor-preview-host" data-factor-preview></div>
     </div>
     <div class="entry-timing">
       <label class="field" data-timing><span>记录时机</span><select name="timing"><option value="after">已开仓 / 补录</option><option value="before">开仓前自检</option></select></label>

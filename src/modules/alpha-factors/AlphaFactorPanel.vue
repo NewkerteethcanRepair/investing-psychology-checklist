@@ -875,6 +875,7 @@ import { FACTOR_META } from './factors.mjs';
 import { evaluateFactorUniverse } from './evaluation.mjs';
 import { loadMarketUniverse } from './okxMarket.mjs';
 import { buildDemoUniverse } from './demoUniverse.mjs';
+import { factorState, isAlphaLiveAllowed, setFactorPool } from './factorStore.mjs';
 
 const factorMeta = FACTOR_META;
 const sectionEl = ref(null);
@@ -920,16 +921,10 @@ const evalOpts = reactive({
 const activeCoinSort = ref('composite');
 const symbolFilter = ref('');
 const selectedInstId = ref('');
+const pendingFocusSymbol = ref('');
 
 function isLiveAllowed() {
-  const host = window.location.hostname;
-  if (host === 'localhost' || host === '127.0.0.1') return true;
-  if (new URLSearchParams(window.location.search).get('demo') === '1') return false;
-  try {
-    if (localStorage.getItem('journal:cloudMode') === '1') return true;
-  } catch { /* ignore */ }
-  const userControls = document.querySelector('#cloud-user-controls');
-  return Boolean(userControls && !userControls.classList.contains('hidden'));
+  return isAlphaLiveAllowed();
 }
 
 const guestDemoOnly = ref(!isLiveAllowed());
@@ -938,6 +933,46 @@ const report = computed(() => evaluateFactorUniverse(rawCoins.value, {
   ...evalOpts,
   assetClass: query.assetClass,
 }));
+
+watch(
+  [report, () => meta.source, () => meta.fetchedAt, () => query.assetClass],
+  ([rep, source, fetchedAt, assetClass]) => {
+    if (!rep?.coins?.length) return;
+    setFactorPool(assetClass, {
+      coins: rep.coins,
+      latestTs: rep.latestTs,
+      source,
+      fetchedAt,
+    });
+  },
+  { immediate: true },
+);
+
+watch(
+  () => factorState.focusRequest,
+  req => {
+    if (!req?.symbol) return;
+    pendingFocusSymbol.value = req.symbol;
+    const targetClass = req.assetClass === 'stock' ? 'stock' : 'crypto';
+    if (query.assetClass !== targetClass) {
+      query.assetClass = targetClass;
+      query.symbols = '';
+      symbolFilter.value = '';
+      query.limit = targetClass === 'stock' ? 20 : 15;
+      if (targetClass === 'stock' && ['resmom', 'carry', 'af1118'].includes(activeCoinSort.value)) {
+        activeCoinSort.value = 'composite';
+      }
+      if (hasLoadedOnce.value) onQueryChange();
+      return;
+    }
+    const found = report.value.coins.find(c => c.symbol === req.symbol);
+    if (found) {
+      selectedInstId.value = found.instId;
+      pendingFocusSymbol.value = '';
+    }
+  },
+  { flush: 'sync' },
+);
 
 const sortedCoins = computed(() => {
   const key = activeCoinSort.value;
@@ -967,7 +1002,16 @@ const selectedCoin = computed(() => {
 });
 
 watch(sortedCoins, list => {
-  if (list.length && !list.some(c => c.instId === selectedInstId.value)) {
+  if (!list.length) return;
+  if (pendingFocusSymbol.value) {
+    const target = list.find(c => c.symbol === pendingFocusSymbol.value);
+    if (target) {
+      selectedInstId.value = target.instId;
+      pendingFocusSymbol.value = '';
+      return;
+    }
+  }
+  if (!list.some(c => c.instId === selectedInstId.value)) {
     selectedInstId.value = list[0].instId;
   }
 });

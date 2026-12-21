@@ -53,3 +53,14 @@ assert.equal(review.positionId,undefined);
 
 const historical = {...btc,date:'2026-09-01',psychology:{...btc.psychology,stage:'after'}};
 assert.deepEqual(positionMatches(historical,[...history,{...position('same',-1920),date:historical.date}]).map(t=>t.id),['same']);
+const withFactorSnap = {
+  ...btc,
+  id: 'with-snap',
+  psychology: {
+    decisionCheck: {
+      ...btc.psychology.decisionCheck,
+      factorSnapshot: { symbol: 'BTC', assetClass: 'crypto', compositeScore: 80.2 },
+    },
+  },
+};
+assert.equal(holdingRows([withFactorSnap])[0].factorSnapshot.compositeScore, 80.2);

@@ -19,6 +19,11 @@ export function buildEntryDecision(previous, input, createId) {
     if (mindsetSummary(input.mindset).length) check.mindset = readMindset(input.mindset);
     else delete check.mindset;
   }
+  if (input.factorSnapshot) {
+    check.factorSnapshot = input.factorSnapshot;
+  } else if (subjectChanged) {
+    delete check.factorSnapshot;
+  }
   if (after) {
     // A minute-precision input should not truncate the original execution timestamp.
     check.executedAt = old?.executedAt && input.occurred === localMinute(new Date(old.executedAt))
