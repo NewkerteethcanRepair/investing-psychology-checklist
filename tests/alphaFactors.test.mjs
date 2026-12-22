@@ -173,7 +173,9 @@ assert.deepEqual(
 // 8. Symbol normalization, pool lookup, demo isolation, snapshots & direction hints
 import {
   DEFAULT_FACTOR_EVAL_OPTS,
+  atrStopPrice,
   buildFactorSnapshot,
+  captureSymbolSnapshot,
   classifyFactorAsset,
   factorDirectionHint,
   lookupFactorInPools,
@@ -366,5 +368,24 @@ assert.equal(readyHint.tagType, 'success');
 assert.match(readyHint.subText, /参考损/);
 assert.ok(readyHint.pullbackZone.includes('~'));
 assert.ok(readyHint.safeLev >= 1 && readyHint.safeLev <= 5);
+
+// Unified symbol snapshot capture helper & ATR stop price helper.
+const unifiedSnap = captureSymbolSnapshot(livePools, { BTC: readyTiming }, 'btc-usdt-swap', {
+  direction: '做多',
+  leverage: 1,
+  after: false,
+  at: '2026-12-22T08:00:00.000Z',
+  now: Date.parse('2026-12-22T08:00:00.000Z'),
+});
+assert.ok(unifiedSnap && unifiedSnap.symbol === 'BTC' && unifiedSnap.timing?.verdict === 'ready');
+assert.equal(
+  captureSymbolSnapshot(livePools, { BTC: readyTiming }, 'btc', {
+    after: true,
+    occurred: '2026-12-01T00:00:00.000Z',
+    now: Date.parse('2026-12-22T08:00:00.000Z'),
+  }),
+  null,
+);
+assert.equal(atrStopPrice({ close: 100, atr14Pct: 0.05 }), 95);
 
 console.log('Alpha factors (7-factor dual-exchange crypto/stock split + MAE + 4H/1H entry timing) tests passed.');

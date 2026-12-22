@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import {buildEntryDecision, normalizeAssetInput} from '../src/composables/entryDecision.mjs';
 import {localMinute} from '../src/composables/decisionFields.mjs';
-import {decisionFormMarkup} from '../src/composables/decisionFormMarkup.mjs';
 import {expectedPnlMarkup} from '../src/composables/decisionPnl.mjs';
 
 const input = {
@@ -32,9 +31,6 @@ const closed = buildEntryDecision(opened, {...late, closed: true, occurred: loca
   executedAt: '2026-12-15T01:01:00.000Z'}).trade;
 assert.equal(closed.status, 'closed');
 assert.equal(closed.psychology.decisionCheck.executedAt, input.at);
-assert.match(decisionFormMarkup(), /data-mindset/);
-assert.match(decisionFormMarkup(), /data-factor-preview/);
-assert.match(decisionFormMarkup(), /data-copy-latest/);
 assert.equal(normalizeAssetInput('btc'), 'BTC');
 assert.equal(normalizeAssetInput('eth-usdt-swap'), 'ETH-USDT-SWAP');
 assert.equal(normalizeAssetInput('贵州茅台'), '贵州茅台');

@@ -1,0 +1,1228 @@
+<template>
+  <form
+    data-decision-check
+    :inert="saving"
+    @submit.prevent="handleSubmit(false)"
+  >
+    <div class="draft-bar">
+      <small
+        data-draft-status
+        role="status"
+      >{{ draftStatus }}</small>
+      <span class="draft-bar-actions">
+        <el-button
+          v-if="showCopyLatest"
+          size="small"
+          plain
+          @click="copyLatestEntry"
+        >
+          复用上一笔
+        </el-button>
+        <el-button
+          v-if="hasUnsavedDraft"
+          size="small"
+          text
+          @click="discardDraft"
+        >
+          放弃草稿
+        </el-button>
+      </span>
+    </div>
+
+    <div
+      v-if="queued.length"
+      class="entry-pending"
+    >
+      <strong>待保存 · {{ queued.length }} 笔</strong>
+      <div
+        v-for="(item, idx) in queued"
+        :key="item.id || idx"
+      >
+        <span>
+          {{ item.asset }} · {{ item.psychology.stage === 'after' ? displayTime(item.psychology.decisionCheck.executedAt) : '开仓前' }} · {{ actions[item.psychology.decisionCheck.action] }} {{ item.direction }} · {{ investmentText(item.psychology.decisionCheck) ? investmentText(item.psychology.decisionCheck) + ' · ' : '' }}{{ item.psychology.decisionCheck.judgment }}
+        </span>
+        <el-button
+          size="small"
+          text
+          @click="dropQueued(idx)"
+        >
+          移除
+        </el-button>
+      </div>
+      <el-button
+        size="small"
+        plain
+        @click="saveQueuedOnly"
+      >
+        保存以上记录
+      </el-button>
+    </div>
+
+    <fieldset
+      v-if="showStageChoice"
+      class="quick-choice stage-choice"
+    >
+      <legend>要记录什么？</legend>
+      <div class="quick-options">
+        <label
+          v-for="(label, key) in visibleActions"
+          :key="key"
+        >
+          <input
+            v-model="form.action"
+            type="radio"
+            name="action"
+            :value="key"
+            :disabled="isActionDisabled(key)"
+            required
+            @change="onActionChange"
+          >
+          {{ label }}
+        </label>
+      </div>
+    </fieldset>
+
+    <div v-if="!isPositionAction">
+      <label class="field">
+        <span data-symbol-label>{{ batchMode ? '标的（可用空格或逗号分隔）' : '标的' }}</span>
+        <input
+          ref="assetInput"
+          v-model="form.asset"
+          name="asset"
+          required
+          :maxlength="batchMode ? 500 : 80"
+          :placeholder="batchMode ? '例如 BTC ETH SOL' : '例如 BTC 或 SNDK'"
+          @input="onFormInput"
+        >
+      </label>
+      <small
+        v-if="batchMode && symbolList.length >= 2"
+        data-batch-note
+      >
+        {{ symbolList.join('、') }} 将共用发生时间、方向、每笔投入金额、杠杆、心理和止盈止损计划。若条件不同，请分开填写。
+      </small>
+      <div
+        class="factor-preview-host"
+        data-factor-preview
+      >
+        <SymbolFactorStrip
+          v-if="symbolList.length"
+          mode="entry"
+          :symbols="symbolList"
+          :direction="isEntry ? form.direction : ''"
+          :leverage="isEntry ? numericOrNull(form.leverage) : null"
+          :entry-price="isEntry ? numericOrNull(form.entryPrice) : null"
+          :stop-price="isEntry ? positiveFloat(form.plan.stop) : null"
+        />
+      </div>
+    </div>
+
+    <div class="entry-timing">
+      <label
+        v-if="!isPositionAction && !isBackfillDialog"
+        class="field"
+        data-timing
+      >
+        <span>记录时机</span>
+        <select
+          v-model="form.timing"
+          name="timing"
+          :disabled="Boolean(recordId) || isPositionAction"
+          @change="onTimingChange"
+        >
+          <option value="after">已开仓 / 补录</option>
+          <option value="before">开仓前自检</option>
+        </select>
+      </label>
+      <label
+        v-if="showTimeField"
+        class="field"
+        data-time
+      >
+        <span>实际发生时间（留空按现在）</span>
+        <input
+          ref="occurredInput"
+          v-model="form.occurred"
+          type="datetime-local"
+          name="occurred"
+          @input="onFormInput"
+        >
+      </label>
+      <el-button
+        v-if="showTimeField"
+        size="small"
+        plain
+        @click="setYesterday"
+      >
+        昨天
+      </el-button>
+      <el-button
+        v-if="showTimeField"
+        size="small"
+        text
+        @click="clearOccurred"
+      >
+        现在
+      </el-button>
+      <label
+        v-if="isAfterEntry"
+        class="check"
+        data-closed
+      >
+        <input
+          v-model="form.alreadyClosed"
+          type="checkbox"
+          name="alreadyClosed"
+          @change="cache"
+        >
+        已平仓
+      </label>
+    </div>
+
+    <div
+      v-if="isEntry"
+      data-entry-instrument
+      class="holding-fields"
+    >
+      <label class="field">
+        <span>方向（选填）</span>
+        <select
+          v-model="form.direction"
+          name="direction"
+          @change="onSizingTrigger"
+        >
+          <option value="">选择方向</option>
+          <option
+            v-for="dir in directionList"
+            :key="dir"
+            :value="dir"
+          >{{ dir }}</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>每笔投入金额（选填，USDT）</span>
+        <input
+          v-model="form.investment"
+          name="investment"
+          type="number"
+          inputmode="decimal"
+          min="0.00000001"
+          step="any"
+          placeholder="现货填本金，合约填保证金"
+          @input="onSizingTrigger"
+        >
+      </label>
+      <label class="field">
+        <span>杠杆倍数（选填）</span>
+        <input
+          v-model="form.leverage"
+          name="leverage"
+          type="number"
+          min="1"
+          step="any"
+          placeholder="留空按 1 倍估算"
+          @input="onSizingTrigger"
+        >
+      </label>
+      <label class="field">
+        <span>入场价（选填）</span>
+        <input
+          ref="entryPriceInput"
+          v-model="form.entryPrice"
+          name="entryPrice"
+          type="number"
+          inputmode="decimal"
+          min="0.0000000001"
+          step="any"
+          placeholder="填了可自动算 SL/TP 盈亏和建议仓位"
+          @input="onSizingTrigger"
+        >
+      </label>
+      <output
+        v-if="investmentPreview"
+        class="investment-preview"
+      >{{ investmentPreview }}</output>
+    </div>
+
+    <div
+      v-if="isEntry"
+      class="holding-fields exit-plan-inputs"
+      data-entry-exits
+    >
+      <label
+        v-for="(cfg, name) in exitPlanFields"
+        :key="name"
+        class="field"
+        :class="cfg[3] || ''"
+      >
+        <span>{{ cfg[0] }}（选填）</span>
+        <input
+          v-model="form.plan[name]"
+          :name="name"
+          maxlength="300"
+          :placeholder="cfg[1]"
+          @input="onPlanFieldInput(name)"
+        >
+      </label>
+    </div>
+
+    <div
+      v-if="isEntry && sizingLines.length"
+      class="sizing-preview"
+      data-sizing-preview
+      aria-live="polite"
+    >
+      <div
+        v-for="(line, idx) in sizingLines"
+        :key="idx"
+        class="sizing-line"
+        :class="{ 'sizing-line--warn': line.warn }"
+      >
+        {{ line.text }}
+      </div>
+    </div>
+
+    <div
+      v-if="isPositionAction"
+      data-position-parent
+    >
+      <label class="field">
+        <span>对应的原交易</span>
+        <select
+          v-model="form.parentTradeId"
+          name="parentTradeId"
+          required
+          @change="onParentChange"
+        >
+          <option value="">{{ parentOptions.length ? '请选择这次操作对应的原交易' : '先记录开仓决策或导入 OKX 仓位' }}</option>
+          <option
+            v-for="item in parentOptions"
+            :key="item.id"
+            :value="item.id"
+          >
+            {{ tradeLabel(item) }}
+          </option>
+        </select>
+      </label>
+      <label class="field">
+        <span data-position-size-label>{{ sizeLabel }}</span>
+        <input
+          ref="changeSizeInput"
+          v-model="form.changeSize"
+          name="changeSize"
+          maxlength="80"
+          :required="changeSizeRequired"
+          placeholder="例如 150 USDT 或 25%"
+          @input="onChangeSizeInput"
+        >
+      </label>
+      <label class="field">
+        <span>原因（选填）</span>
+        <textarea
+          v-model="form.positionReason"
+          name="positionReason"
+          rows="1"
+          maxlength="500"
+          @input="onFormInput"
+        />
+      </label>
+      <label
+        v-if="!editingPosition"
+        class="check"
+        data-position-plan
+      >
+        <input
+          v-model="form.planOnly"
+          type="checkbox"
+          name="planOnly"
+          @change="onPlanOnlyChange"
+        >
+        只记计划，尚未执行
+      </label>
+
+      <AddPositionPlan
+        v-if="form.action === 'add'"
+        :portfolio="portfolio"
+        :editing="editingPosition?.state === 'executed'"
+        :state="addState"
+        @update="onUpdateAdd"
+      />
+
+      <div
+        v-else
+        class="holding-fields"
+      >
+        <label
+          v-for="(cfg, key) in exitPlanFields"
+          :key="key"
+          class="field"
+        >
+          <span>{{ cfg[0] }}（整仓，选填）</span>
+          <input
+            v-model="form.positionExit[key]"
+            :name="'position_' + key"
+            maxlength="300"
+            :placeholder="currentParentPlan[key] ? '当前 ' + currentParentPlan[key] : cfg[1]"
+            @input="onFormInput"
+          >
+        </label>
+      </div>
+    </div>
+
+    <div
+      v-if="!isPositionAction"
+      data-decision-context
+    >
+      <MindsetInput
+        :key="mindsetRevision"
+        :model="form.mindset"
+        :preferences="preferences"
+        :legacy="entryMoods[form.entryMood] || ''"
+        @change="onMindsetChange"
+        @legacy-clear="onLegacyMoodClear"
+      />
+      <details
+        class="entry-notes"
+        :open="notesOpen"
+        @toggle="notesOpen = $event.target.open"
+      >
+        <summary>{{ isAfterEntry ? '入场依据与失效条件（选填）' : '开仓前核对：入场依据与失效条件（选填）' }}</summary>
+        <label class="field">
+          <span>入场依据</span>
+          <textarea
+            v-model="form.judgment"
+            name="judgment"
+            rows="2"
+            maxlength="500"
+            :placeholder="judgmentPlaceholder"
+            @input="onFormInput"
+          />
+        </label>
+        <label
+          v-if="isEntry"
+          class="field"
+          data-invalidation-field
+        >
+          <span>反向证据 / 失效条件</span>
+          <textarea
+            v-model="form.plan.invalidation"
+            name="invalidation"
+            rows="2"
+            maxlength="300"
+            placeholder="什么情况出现说明我看错了、必须认损？"
+            @input="onFormInput"
+          />
+        </label>
+        <label class="field">
+          <span>心里原话 / 备注（选填）</span>
+          <textarea
+            v-model="form.thought"
+            name="thought"
+            rows="2"
+            maxlength="500"
+            placeholder="一句话记当时脑子里的真实念头，例如：刚止损怕踏空。"
+            @input="onFormInput"
+          />
+        </label>
+        <p class="holding-guidance">
+          假设上一笔盈亏为零，我还会现在做同一个动作吗？
+        </p>
+      </details>
+    </div>
+
+    <EntryWarnings
+      v-if="warnings.length"
+      :warnings="warnings"
+    />
+
+    <details
+      v-if="isLegacyAdjust"
+      class="decision-plan"
+      :open="detailsOpen"
+      @toggle="detailsOpen = $event.target.open"
+    >
+      <summary>准备调整？核对原计划与新证据（选填）</summary>
+      <fieldset
+        class="decision-plan-fields"
+        aria-label="计划检查"
+      >
+        <div class="holding-fields">
+          <label
+            v-for="(cfg, name) in legacyAdjustFields"
+            :key="name"
+            class="field"
+          >
+            <span>{{ cfg[0] }}{{ cfg[2] ? '（选填）' : '' }}</span>
+            <input
+              v-model="form.plan[name]"
+              :name="name"
+              maxlength="300"
+              :placeholder="cfg[1]"
+              @input="onFormInput"
+            >
+          </label>
+        </div>
+      </fieldset>
+    </details>
+
+    <div class="quick-options decision-actions">
+      <el-button
+        type="primary"
+        native-type="submit"
+        :loading="saving"
+      >
+        {{ submitLabel }}
+      </el-button>
+      <el-button
+        plain
+        :disabled="saving"
+        @click="saveDraftExplicit"
+      >
+        保存草稿
+      </el-button>
+      <el-button
+        v-if="batchMode"
+        plain
+        :disabled="saving"
+        @click="handleSubmit(true)"
+      >
+        ＋ 再加一笔
+      </el-button>
+      <el-button
+        v-if="showReopenButton"
+        plain
+        :disabled="saving"
+        @click="triggerReopen"
+      >
+        重新开仓
+      </el-button>
+      <el-button
+        v-if="showNewButton"
+        text
+        :disabled="saving"
+        @click="startNewRecord"
+      >
+        新记一条
+      </el-button>
+    </div>
+
+    <small
+      data-draft-confirm
+      role="status"
+    >{{ draftConfirm }}</small>
+    <p
+      role="status"
+      data-saved
+      :data-state="feedbackState || undefined"
+    >
+      {{ feedbackText }}
+    </p>
+  </form>
+</template>
+
+<script setup>
+import { computed, nextTick, reactive, ref } from 'vue';
+import { ElButton } from 'element-plus';
+import MindsetInput from './MindsetInput.vue';
+import EntryWarnings from './EntryWarnings.vue';
+import SymbolFactorStrip from '../modules/alpha-factors/SymbolFactorStrip.vue';
+import AddPositionPlan from './AddPositionPlan.vue';
+import { captureDecisionFactorSnapshot } from '../modules/alpha-factors/factorStore.mjs';
+import { buildEntryWarnings } from '../composables/entryWarnings.mjs';
+import { readMindset } from '../composables/mindset.mjs';
+import { entryMoods } from '../composables/journalAnalysis.mjs';
+import { changesPosition, currentExitPlan, listParentTrades } from '../composables/positionReviews.mjs';
+import { actions, displayTime, exitPlanFields, investmentText, localMinute, planFields } from '../composables/decisionFields.mjs';
+import { tradeDirections } from '../composables/reconciliationReturns.mjs';
+import { currentNotional } from '../composables/addPosition.mjs';
+import { computeEntryPreview } from '../composables/entrySizing.mjs';
+import { normalizeAssetInput } from '../composables/entryDecision.mjs';
+import {
+  buildDecisionSubmission,
+  createEmptyFormValues,
+  duplicateValuesFromTrade,
+  findLatestEntryTrade,
+  hasDraftContent,
+  parseSymbolList,
+  valuesFromTrade,
+} from '../composables/decisionForm.mjs';
+import { notifyError, notifyInfo, notifySaved as notifyLocalSaved, notifyWarning } from '../composables/journalDialogs';
+
+const props = defineProps({
+  portfolio: { type: Object, required: true },
+  preferences: { type: Object, required: true },
+  getTrades: { type: Function, required: true },
+  tradeLabel: { type: Function, required: true },
+  id: { type: Function, required: true },
+  today: { type: Function, required: true },
+  stamp: { type: Function, required: true },
+  save: { type: Function, required: true },
+  saveBatch: { type: Function, required: true },
+  drafts: { type: Object, required: true },
+  dialogMode: { type: Boolean, default: false },
+  reopen: { type: Function, default: null },
+  notifySaved: { type: Function, default: notifyLocalSaved },
+  onCloseDialog: { type: Function, default: null },
+});
+
+const directionList = Object.values(tradeDirections);
+const assetInput = ref(null);
+const occurredInput = ref(null);
+const entryPriceInput = ref(null);
+const changeSizeInput = ref(null);
+
+const form = reactive(createEmptyFormValues('entry'));
+const addState = reactive({ parent: '', leverage: '1', before: '', size: '', plan: {}, edits: {}, planned: false });
+const queued = ref([]);
+const recordId = ref(null);
+const editingPosition = ref(null);
+const draftKey = ref('entry');
+const draftStatus = ref('');
+const draftConfirm = ref('');
+const hasUnsavedDraft = ref(false);
+const feedbackText = ref('');
+const feedbackState = ref('');
+const saving = ref(false);
+const notesOpen = ref(false);
+const detailsOpen = ref(false);
+const mindsetRevision = ref(0);
+const showStageChoice = ref(true);
+const customJudgmentPlaceholder = ref('');
+const customSubmitLabel = ref('');
+const parentsRefreshTick = ref(0);
+
+let autoFilledRisk = false;
+let autoFilledProfit = false;
+let resetDialogFn = null;
+
+const isBackfillDialog = computed(() => draftKey.value === 'backfill');
+const isPositionAction = computed(() => changesPosition(form.action));
+const isEntry = computed(() => form.action === 'entry' || form.action === 'reentry');
+const isLegacyAdjust = computed(() => Boolean(form.action) && !isEntry.value && !isPositionAction.value);
+const legacyAdjustFields = computed(() => (isLegacyAdjust.value ? planFields(form.action) : {}));
+const isAfterEntry = computed(() => !isPositionAction.value && form.timing === 'after');
+const showTimeField = computed(() => (isPositionAction.value ? !form.planOnly && !recordId.value : isAfterEntry.value));
+const batchMode = computed(() => (!props.dialogMode || isBackfillDialog.value) && !recordId.value && !isPositionAction.value);
+const symbolList = computed(() => parseSymbolList(form.asset, batchMode.value));
+
+const visibleActions = computed(() => {
+  if (!isBackfillDialog.value) return actions;
+  return Object.fromEntries(Object.entries(actions).filter(([k]) => !changesPosition(k)));
+});
+
+const parentOptions = computed(() => {
+  void parentsRefreshTick.value;
+  if (!isPositionAction.value) return [];
+  return listParentTrades(props.getTrades(), recordId.value);
+});
+
+const currentParentPlan = computed(() => {
+  void parentsRefreshTick.value;
+  const trades = props.getTrades();
+  const parent = trades.find(t => t.id === form.parentTradeId);
+  if (!parent) return {};
+  return currentExitPlan(parent, trades.filter(t => t.id !== recordId.value));
+});
+
+const changeSizeRequired = computed(() => isPositionAction.value && !form.planOnly && (!editingPosition.value || Boolean(editingPosition.value.size)));
+const sizeLabel = computed(() => {
+  const unit = form.action === 'add' ? '加仓保证金（USDT）或比例' : '数量 / 比例';
+  return (form.planOnly ? '计划' : '实际') + unit + (changeSizeRequired.value ? '' : '（选填）');
+});
+
+const showCopyLatest = computed(() => {
+  void parentsRefreshTick.value;
+  return !props.dialogMode && !recordId.value && !isPositionAction.value && Boolean(findLatestEntryTrade(props.getTrades()));
+});
+
+const showNewButton = computed(() => !props.dialogMode && Boolean(recordId.value));
+const showReopenButton = computed(() => showNewButton.value && !editingPosition.value && typeof props.reopen === 'function');
+
+const judgmentPlaceholder = computed(() => customJudgmentPlaceholder.value || '为什么开这笔单？写下触发信号或核心判断。');
+
+const warnings = computed(() => {
+  void parentsRefreshTick.value;
+  return buildEntryWarnings(props.getTrades(), {
+    mindset: form.mindset,
+    action: form.action,
+    excludeId: recordId.value,
+  });
+});
+
+const investmentPreview = computed(() => {
+  if (!isEntry.value) return '';
+  const inv = Number(form.investment);
+  const lev = form.leverage === '' || form.leverage == null ? 1 : Number(form.leverage);
+  return investmentText({ investment: Number.isFinite(inv) ? inv : NaN, leverage: Number.isFinite(lev) ? lev : 1 }, symbolList.value.length);
+});
+
+const formatAmount = value => Number(value).toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+
+const sizingCalc = computed(() => {
+  if (!isEntry.value) return null;
+  return computeEntryPreview({
+    direction: form.direction,
+    investment: numericOrUndefined(form.investment),
+    leverage: numericOrUndefined(form.leverage),
+    entryPrice: numericOrUndefined(form.entryPrice),
+    stop: form.plan.stop,
+    takeProfit: form.plan.takeProfit,
+    riskAtStop: autoFilledRisk ? '' : form.plan.riskAtStop,
+    profitAtTake: autoFilledProfit ? '' : form.plan.profitAtTake,
+    equity: props.portfolio.equity,
+    singleRiskPct: props.portfolio.singleRiskPct,
+  });
+});
+
+const sizingLines = computed(() => {
+  const calc = sizingCalc.value;
+  if (!calc) return [];
+  const lines = [];
+  for (const w of calc.warnings) lines.push({ text: `⚠️ ${w}`, warn: true });
+  const parts = [];
+  if (calc.stopPct !== null) parts.push(`止损幅度 ${(calc.stopPct * 100).toFixed(2)}%`);
+  if (calc.rr !== null) parts.push(`计划盈亏比 1 : ${Number(calc.rr.toFixed(2))}`);
+  if (calc.riskPctOfEquity !== null) parts.push(`占总权益 ${calc.riskPctOfEquity.toFixed(2)}%`);
+  if (parts.length) lines.push({ text: parts.join(' · '), warn: false });
+  if (calc.inferredStopPrice !== null) {
+    lines.push({ text: `💡 按当前预计亏损推算，${form.direction}止损价约 ${Number(calc.inferredStopPrice.toPrecision(6))}`, warn: false });
+  }
+  if (calc.maxNotional !== null && calc.riskBudget !== null) {
+    lines.push({
+      text: `${calc.exceedsSingleRisk ? '⚠️' : '💡'} 按单笔 ${calc.singleRiskPct}% 预算（${formatAmount(calc.riskBudget)} USDT）：建议名义仓位 ≤ ${formatAmount(calc.maxNotional)} USDT（${calc.leverage}× 保证金 ≤ ${formatAmount(calc.maxMargin)} USDT）${calc.exceedsSingleRisk ? `；当前预计亏损 ${formatAmount(calc.effectiveRisk)} USDT 已超单笔预算` : ''}`,
+      warn: Boolean(calc.exceedsSingleRisk),
+    });
+  } else if (calc.exceedsSingleRisk && calc.riskBudget !== null) {
+    lines.push({
+      text: `⚠️ 当前预计亏损 ${formatAmount(calc.effectiveRisk)} USDT，已超过单笔风险预算 ${formatAmount(calc.riskBudget)} USDT（${calc.singleRiskPct}%）。`,
+      warn: true,
+    });
+  }
+  return lines;
+});
+
+const submitLabel = computed(() => {
+  if (customSubmitLabel.value) return customSubmitLabel.value;
+  if (isPositionAction.value) {
+    return form.planOnly ? '保存计划' : form.action === 'add' ? '保存加仓' : '保存减仓';
+  }
+  if (recordId.value) return '更新这笔记录';
+  const count = queued.value.length + symbolList.value.length;
+  if (batchMode.value) {
+    if (count > 1) return `全部保存（${count} 笔）`;
+    if (isBackfillDialog.value) return '保存补录';
+    return form.timing === 'after' ? '保存记录' : '保存自检';
+  }
+  return '保存当下';
+});
+
+function numericOrNull(v) {
+  if (v === '' || v == null) return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+function numericOrUndefined(v) {
+  const n = numericOrNull(v);
+  return n === null ? undefined : n;
+}
+
+function positiveFloat(v) {
+  const n = parseFloat(v);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function isActionDisabled(key) {
+  if (recordId.value) return key !== form.action;
+  if ((!props.dialogMode || isBackfillDialog.value) && (isBackfillDialog.value || queued.value.length > 0) && changesPosition(key)) {
+    return true;
+  }
+  return false;
+}
+
+function setFeedback(text = '', state = '') {
+  feedbackText.value = text;
+  feedbackState.value = state;
+}
+
+function applyAutoSizing() {
+  if (!isEntry.value) return;
+  const calc = sizingCalc.value;
+  if (!calc) return;
+  if (autoFilledRisk || !String(form.plan.riskAtStop || '').trim()) {
+    if (calc.autoRisk !== null) {
+      form.plan.riskAtStop = `${Number(calc.autoRisk.toFixed(2))} USDT`;
+      autoFilledRisk = true;
+    } else if (autoFilledRisk) {
+      form.plan.riskAtStop = '';
+      autoFilledRisk = false;
+    }
+  }
+  if (autoFilledProfit || !String(form.plan.profitAtTake || '').trim()) {
+    if (calc.autoProfit !== null) {
+      form.plan.profitAtTake = `${Number(calc.autoProfit.toFixed(2))} USDT`;
+      autoFilledProfit = true;
+    } else if (autoFilledProfit) {
+      form.plan.profitAtTake = '';
+      autoFilledProfit = false;
+    }
+  }
+}
+
+function syncAddFromParent(resetEdits = false) {
+  if (form.action !== 'add') return;
+  const trades = props.getTrades();
+  const parent = trades.find(t => t.id === form.parentTradeId);
+  const others = trades.filter(t => t.id !== recordId.value);
+  if (resetEdits || addState.parent !== form.parentTradeId) {
+    addState.parent = form.parentTradeId;
+    addState.edits = {};
+    addState.leverage = String(parent?.psychology?.decisionCheck?.leverage ?? 1);
+    addState.before = parent ? String(currentNotional(parent, others) ?? '') : '';
+  }
+  addState.plan = parent ? currentExitPlan(parent, others) : {};
+  addState.size = String(form.changeSize || '').trim();
+  addState.planned = Boolean(form.planOnly);
+}
+
+function cache() {
+  if (saving.value) return false;
+  draftConfirm.value = '';
+  const values = {
+    action: form.action,
+    asset: form.asset,
+    timing: form.timing,
+    occurred: showTimeField.value && !form.occurred ? localMinute(new Date()) : form.occurred,
+    alreadyClosed: form.alreadyClosed,
+    direction: form.direction,
+    investment: form.investment,
+    leverage: form.leverage,
+    entryPrice: form.entryPrice,
+    thought: form.thought,
+    judgment: form.judgment,
+    parentTradeId: form.parentTradeId,
+    changeSize: form.changeSize,
+    positionReason: form.positionReason,
+    planOnly: form.planOnly,
+    ...form.plan,
+    ...Object.fromEntries(Object.entries(form.positionExit).map(([k, v]) => [`position_${k}`, v])),
+    entryMood: form.entryMood,
+    mindset: readMindset(form.mindset),
+  };
+  if (form.action === 'add') {
+    values.addPlan = { leverage: addState.leverage, before: addState.before, edits: { ...addState.edits } };
+  }
+  const ok = props.drafts.write(draftKey.value, {
+    recordId: recordId.value,
+    values,
+    open: detailsOpen.value,
+    notesOpen: notesOpen.value,
+    queued: queued.value,
+  });
+  draftStatus.value = ok ? `本机草稿已保存 · ${new Date().toLocaleTimeString('zh-CN', { hour12: false })}` : '未缓存，请检查浏览器存储';
+  hasUnsavedDraft.value = true;
+  return ok;
+}
+
+function assignValues(next) {
+  Object.assign(form, next);
+  Object.assign(form.plan, next.plan);
+  Object.assign(form.positionExit, next.positionExit);
+  form.mindset = readMindset(next.mindset);
+  mindsetRevision.value++;
+}
+
+function loadRecord(trade, startingAction = 'entry', parentId = '', sourcePlan = null) {
+  queued.value = [];
+  recordId.value = trade?.id || null;
+  customJudgmentPlaceholder.value = '';
+  customSubmitLabel.value = '';
+  const { values, editingPosition: pos } = valuesFromTrade(trade, startingAction, parentId, sourcePlan);
+  editingPosition.value = pos;
+  assignValues(values);
+  autoFilledRisk = false;
+  autoFilledProfit = false;
+  draftConfirm.value = '';
+  draftStatus.value = '';
+  hasUnsavedDraft.value = false;
+  notesOpen.value = Boolean(trade && (values.thought || values.judgment || values.plan.invalidation));
+  detailsOpen.value = Boolean(isLegacyAdjust.value && trade?.psychology?.decisionCheck?.plan);
+  addState.parent = '';
+  syncAddFromParent(true);
+  const savedAdd = trade?.psychology?.decisionCheck || sourcePlan;
+  if (form.action === 'add' && savedAdd) {
+    addState.leverage = String(savedAdd.leverage ?? addState.leverage);
+    if (savedAdd.beforeNotional) addState.before = String(savedAdd.beforeNotional);
+    addState.edits = { ...(savedAdd.positionExit || {}) };
+    for (const field of savedAdd.autoEstimates || []) delete addState.edits[field];
+  }
+  setFeedback();
+  parentsRefreshTick.value++;
+}
+
+function restore() {
+  draftConfirm.value = '';
+  const draft = props.drafts.read(draftKey.value);
+  if (!draft?.values) return;
+  const v = draft.values;
+  if ((!props.dialogMode || isBackfillDialog.value) && !draft.recordId && Array.isArray(draft.queued)) {
+    queued.value = draft.queued;
+  }
+  if (draft.recordId && draft.recordId !== recordId.value) {
+    const trade = props.getTrades().find(t => t.id === draft.recordId);
+    if (!trade || trade.psychology?.processReview?.archivedAt) return;
+    loadRecord(trade);
+  }
+  if (!recordId.value && Object.hasOwn(actions, v.action)) form.action = v.action;
+  if (!recordId.value) form.timing = v.timing || (changesPosition(v.action) ? 'after' : 'before');
+  for (const key of ['asset', 'occurred', 'direction', 'investment', 'leverage', 'entryPrice', 'thought', 'judgment', 'parentTradeId', 'changeSize', 'positionReason']) {
+    if (Object.hasOwn(v, key)) form[key] = v[key];
+  }
+  form.alreadyClosed = Boolean(v.alreadyClosed);
+  form.planOnly = Boolean(v.planOnly);
+  for (const key of Object.keys(form.plan)) {
+    if (Object.hasOwn(v, key)) form.plan[key] = v[key] ?? '';
+  }
+  for (const key of Object.keys(form.positionExit)) {
+    const k = `position_${key}`;
+    if (Object.hasOwn(v, k)) form.positionExit[key] = v[k] ?? '';
+  }
+  form.mindset = readMindset(v.mindset);
+  form.entryMood = Object.hasOwn(entryMoods, v.entryMood) ? v.entryMood : '';
+  mindsetRevision.value++;
+  if (form.action === 'add') {
+    syncAddFromParent(true);
+    if (v.addPlan) Object.assign(addState, v.addPlan);
+    else addState.edits = { ...form.positionExit };
+  }
+  notesOpen.value = Boolean(draft.notesOpen || form.thought || form.judgment || (isEntry.value && form.plan.invalidation));
+  detailsOpen.value = Boolean(isLegacyAdjust.value && draft.open);
+  hasUnsavedDraft.value = true;
+  draftStatus.value = '已恢复本机草稿';
+}
+
+function onFormInput() {
+  setFeedback();
+  cache();
+}
+
+function onActionChange() {
+  if (form.action === 'add') syncAddFromParent(true);
+  cache();
+}
+
+function onTimingChange() {
+  notesOpen.value = form.timing === 'before' || Boolean(form.thought || form.judgment || (isEntry.value && form.plan.invalidation));
+  cache();
+}
+
+function onSizingTrigger() {
+  setFeedback();
+  applyAutoSizing();
+  cache();
+}
+
+function onPlanFieldInput(name) {
+  setFeedback();
+  if (name === 'riskAtStop') autoFilledRisk = false;
+  else if (name === 'profitAtTake') autoFilledProfit = false;
+  else if (name === 'stop' || name === 'takeProfit') applyAutoSizing();
+  cache();
+}
+
+function onParentChange() {
+  syncAddFromParent(true);
+  cache();
+}
+
+function onChangeSizeInput() {
+  setFeedback();
+  if (form.action === 'add') addState.size = String(form.changeSize || '').trim();
+  cache();
+}
+
+function onPlanOnlyChange() {
+  if (form.action === 'add') addState.planned = Boolean(form.planOnly);
+  cache();
+}
+
+function onUpdateAdd(key, value) {
+  addState[key] = value;
+  cache();
+}
+
+function onMindsetChange(value) {
+  form.mindset = readMindset(value);
+  setFeedback();
+  cache();
+}
+
+function onLegacyMoodClear() {
+  if (!form.entryMood) return;
+  form.entryMood = '';
+  cache();
+}
+
+function setYesterday() {
+  const date = new Date();
+  date.setDate(date.getDate() - 1);
+  form.occurred = localMinute(date).slice(0, 10) + (form.occurred || localMinute(date)).slice(10);
+  cache();
+  occurredInput.value?.focus();
+}
+
+function clearOccurred() {
+  form.occurred = '';
+  cache();
+}
+
+function saveDraftExplicit() {
+  if (saving.value) return;
+  if (!hasDraftContent(form, queued.value)) {
+    draftConfirm.value = '先填一项内容，例如标的或投入金额。';
+    notifyWarning('先填一项内容，例如标的或投入金额。');
+    return;
+  }
+  setFeedback();
+  const ok = cache();
+  draftConfirm.value = ok ? '已保存到「记录决策 → 本机草稿」，可稍后继续填写。' : '保存失败，请确认已允许浏览器存储。';
+  if (ok) notifyLocalSaved('本机草稿已保存');
+  else notifyError('草稿保存失败，请确认已允许浏览器存储。');
+}
+
+function discardDraft() {
+  if (saving.value || !window.confirm('放弃这份未保存的内容？')) return;
+  props.drafts.write(draftKey.value, null);
+  if (props.dialogMode && resetDialogFn) resetDialogFn();
+  else loadRecord(props.getTrades().find(t => t.id === recordId.value) || null, 'entry');
+}
+
+function startNewRecord() {
+  if (saving.value) return;
+  if (hasUnsavedDraft.value && !window.confirm('放弃当前草稿并新记一条？')) return;
+  props.drafts.write(draftKey.value, null);
+  loadRecord(null, 'entry');
+}
+
+function triggerReopen() {
+  const trade = props.getTrades().find(t => t.id === recordId.value);
+  if (trade && props.reopen) props.reopen(trade);
+}
+
+function duplicate(trade, { sourceLabel = '' } = {}) {
+  const next = duplicateValuesFromTrade(trade);
+  if (!next) return false;
+  loadRecord(null, next.action);
+  assignValues(next);
+  notesOpen.value = Boolean(form.thought || form.judgment || (isEntry.value && form.plan.invalidation));
+  cache();
+  const label = sourceLabel || `${form.asset || '该笔'}开仓参数`;
+  setFeedback(`已复制${label}（已清空入场价、止盈止损价与时间，按本次实际调整后保存）。`, 'success');
+  notifyInfo(`已复制${label}`);
+  nextTick(() => (isEntry.value ? entryPriceInput.value : assetInput.value)?.focus({ preventScroll: true }));
+  return true;
+}
+
+function copyLatestEntry() {
+  if (saving.value) return;
+  const latest = findLatestEntryTrade(props.getTrades());
+  if (!latest) {
+    notifyWarning('暂时没有可复用的历史开仓记录。');
+    return;
+  }
+  if (hasUnsavedDraft.value && !window.confirm('用上一笔开仓覆盖当前未保存内容？')) return;
+  duplicate(latest, { sourceLabel: `上一笔（${normalizeAssetInput(latest.asset) || '未命名'}）` });
+}
+
+function prefillSymbol(rawSymbol) {
+  const clean = normalizeAssetInput(rawSymbol);
+  if (!clean) return;
+  if (recordId.value || isPositionAction.value) loadRecord(null, 'entry');
+  form.asset = clean;
+  cache();
+  nextTick(() => assetInput.value?.focus({ preventScroll: true }));
+}
+
+function dropQueued(index) {
+  if (saving.value) return;
+  queued.value.splice(index, 1);
+  if (hasDraftContent(form, queued.value)) cache();
+  else {
+    props.drafts.write(draftKey.value, null);
+    hasUnsavedDraft.value = false;
+    draftStatus.value = '';
+  }
+}
+
+async function persistRecord(payload, previous = null) {
+  draftConfirm.value = '';
+  setFeedback('正在保存…', 'pending');
+  saving.value = true;
+  try {
+    const ok = Array.isArray(payload) ? await props.saveBatch(payload) : await props.save(payload, previous, {});
+    if (ok) {
+      props.drafts.write(draftKey.value, null);
+      draftStatus.value = '';
+      hasUnsavedDraft.value = false;
+      if (props.dialogMode && props.onCloseDialog) props.onCloseDialog();
+    } else {
+      setFeedback('保存失败，请重试。', 'error');
+    }
+    return ok;
+  } finally {
+    saving.value = false;
+  }
+}
+
+async function saveQueuedOnly() {
+  if (saving.value || !queued.value.length) return;
+  const count = queued.value.length;
+  if (!(await persistRecord([...queued.value]))) return;
+  queued.value = [];
+  setFeedback(`已保存 ${count} 笔，当前表单未提交。`, 'success');
+  props.notifySaved(`已保存 ${count} 笔记录`);
+}
+
+async function handleSubmit(queueOnly = false) {
+  if (saving.value) return;
+  const trades = props.getTrades();
+  const previous = recordId.value ? trades.find(t => t.id === recordId.value) : null;
+  if (recordId.value && !previous) {
+    setFeedback('原记录已找不到。你可以点「新记一条」。', 'error');
+    return;
+  }
+
+  const res = buildDecisionSubmission({
+    values: form,
+    addState,
+    previous,
+    trades,
+    batchEnabled: batchMode.value,
+    queued: queued.value,
+    queueOnly,
+    at: props.stamp(),
+    today: props.today(),
+    id: props.id,
+    captureSnapshot: (sym, ctx) => captureDecisionFactorSnapshot(sym, ctx),
+  });
+
+  if (!res.ok) {
+    setFeedback(res.error, 'error');
+    if (res.focus === 'asset') assetInput.value?.focus();
+    else if (res.focus === 'occurred') occurredInput.value?.focus();
+    else if (res.focus === 'changeSize') changeSizeInput.value?.focus();
+    return;
+  }
+
+  if (res.kind === 'queue') {
+    const mode = form.action;
+    const stage = form.timing;
+    const date = form.occurred;
+    loadRecord(null, mode);
+    form.timing = stage;
+    notesOpen.value = stage === 'before';
+    form.occurred = date;
+    queued.value = res.batch;
+    cache();
+    notifyInfo(`已加入待保存列表（共 ${res.batch.length} 笔），点击「全部保存」后正式保存`);
+    nextTick(() => assetInput.value?.focus({ preventScroll: true }));
+    return;
+  }
+
+  if (res.kind === 'batch') {
+    if (!(await persistRecord(res.batch))) return;
+    loadRecord(null, 'entry');
+    setFeedback(res.label, 'success');
+    props.notifySaved(res.label);
+    return;
+  }
+
+  if (res.kind === 'position') {
+    if (!(await persistRecord(res.trade, previous))) return;
+    loadRecord(res.trade);
+    setFeedback(`${res.label}。`, 'success');
+    props.notifySaved(res.label);
+    return;
+  }
+
+  if (!(await persistRecord(res.trade, previous))) return;
+  recordId.value = res.trade.id;
+  form.asset = res.symbol;
+  if (form.timing === 'after' && res.trade.psychology.decisionCheck.executedAt) {
+    form.occurred = localMinute(new Date(res.trade.psychology.decisionCheck.executedAt));
+  }
+  setFeedback(`${res.label}，可以在「决策复盘」回看。`, 'success');
+  props.notifySaved(res.label);
+}
+
+function openBackfill() {
+  draftKey.value = 'backfill';
+  resetDialogFn = () => {
+    loadRecord(null, 'entry');
+    showStageChoice.value = true;
+    customJudgmentPlaceholder.value = '补记开仓时的判断和依据，可以稍后再填。';
+  };
+  resetDialogFn();
+  restore();
+  nextTick(() => assetInput.value?.focus({ preventScroll: true }));
+}
+
+function openForTrade(trade, mode, source = trade) {
+  const position = changesPosition(mode);
+  draftKey.value = `${mode}:${source.id}`;
+  resetDialogFn = () => {
+    loadRecord(mode === 'edit' ? trade : null, mode, trade.id, source !== trade ? source.psychology.decisionCheck : null);
+    showStageChoice.value = false;
+    customJudgmentPlaceholder.value = '写下判断和新出现的证据。';
+    if (mode === 'reentry') {
+      form.asset = normalizeAssetInput(trade.asset || '');
+      form.direction = trade.direction || '';
+      form.leverage = trade.psychology.decisionCheck?.leverage ?? '';
+      customJudgmentPlaceholder.value = '这次出现了什么新信号？上一笔的判断哪里变了？';
+      customSubmitLabel.value = '保存为新一笔';
+    } else if (mode === 'edit') {
+      notesOpen.value = true;
+      if (isLegacyAdjust.value) detailsOpen.value = true;
+      customSubmitLabel.value = '保存修改';
+    }
+  };
+  resetDialogFn();
+  restore();
+  if (position) form.parentTradeId = trade.id;
+  nextTick(() => (position ? changeSizeInput.value : assetInput.value)?.focus({ preventScroll: true }));
+}
+
+function refreshRecord(trade) {
+  if (trade.id === recordId.value && !hasUnsavedDraft.value) loadRecord(trade);
+}
+
+function refreshParents() {
+  parentsRefreshTick.value++;
+  if (form.action === 'add') syncAddFromParent(false);
+}
+
+function refreshSizing() {
+  parentsRefreshTick.value++;
+}
+
+function reset() {
+  loadRecord(null, 'entry');
+}
+
+if (!props.dialogMode) {
+  loadRecord(null, 'entry');
+}
+
+defineExpose({
+  open: openForTrade,
+  openBackfill,
+  duplicate,
+  prefillSymbol,
+  restore,
+  refreshRecord,
+  refreshParents,
+  refreshSizing,
+  reset,
+  isSaving: () => saving.value,
+});
+</script>

@@ -2,9 +2,13 @@
 // shared between AlphaFactorPanel, Trade Entry Decision and Live Portfolio Risk.
 
 import { FACTOR_META } from './factors.mjs';
-import { STOCK_EQUITY_ORDER } from './okxMarket.mjs';
+import { evaluateEntryTiming } from './entryTiming.mjs';
+import {
+  classifyAsset as classifyFactorAsset,
+  normalizeSymbol as normalizeFactorSymbol,
+} from './marketExchange.mjs';
 
-const STOCK_SET = new Set(STOCK_EQUITY_ORDER);
+export { classifyFactorAsset, normalizeFactorSymbol };
 
 export const DEFAULT_FACTOR_EVAL_OPTS = Object.freeze({
   closedOnly: false,
@@ -14,54 +18,6 @@ export const DEFAULT_FACTOR_EVAL_OPTS = Object.freeze({
   lookback: 180,
   sortBy: 'tstat',
 });
-
-/**
- * Normalizes a free-text asset input (e.g. "btc", "BTC/USDT", "BTC-USDT-SWAP",
- * "BTCUSDT", "nvda", "$SOL") into an uppercase ticker base symbol.
- * Returns "" for empty or non-ASCII / non-ticker labels (e.g. Chinese names).
- */
-export function normalizeFactorSymbol(raw) {
-  const trimmed = String(raw || '').trim();
-  if (!trimmed) return '';
-  // Reject strings containing non-ASCII characters (e.g. Chinese stock names or notes).
-  if (/[^\x20-\x7E]/.test(trimmed)) return '';
-  // Take first token if user wrote trailing notes like "BTC perp".
-  const firstToken = trimmed.split(/\s+/)[0] || '';
-  let upper = firstToken.toUpperCase().replace(/^\$+/, '');
-  if (!upper) return '';
-
-  // Strip common exchange pair suffixes: -USDT-SWAP, /USDT:USDT, -USD-SWAP, -PERP, /USDT, -USDT, /USD
-  upper = upper
-    .replace(/[:/](USDT|USDC|USD|BUSD|FDUSD)(?::(USDT|USDC|USD))?$/i, '')
-    .replace(/-(USDT|USDC|USD)-SWAP$/i, '')
-    .replace(/-(USDT|USDC|USD)-PERP$/i, '')
-    .replace(/-(USDT|USDC|USD)$/i, '')
-    .replace(/-SWAP$/i, '')
-    .replace(/-PERP$/i, '');
-
-  // Strip concatenated quote suffixes like BTCUSDT, ETHUSDC, SOLPERP (preserve short tickers like USDT/USD itself)
-  if (/^[A-Z0-9]{2,}USDT$/.test(upper) && upper !== 'USDT') {
-    upper = upper.slice(0, -4);
-  } else if (/^[A-Z0-9]{2,}USDC$/.test(upper) && upper !== 'USDC') {
-    upper = upper.slice(0, -4);
-  } else if (/^[A-Z0-9]{2,}PERP$/.test(upper)) {
-    upper = upper.slice(0, -4);
-  }
-
-  // Strip 1000/1000000 multiplier prefixes (e.g. 1000PEPE -> PEPE)
-  const mult = upper.match(/^(1000|1000000)([A-Z][A-Z0-9]*)$/);
-  if (mult) upper = mult[2];
-
-  // Must look like a clean alphanumeric ticker symbol
-  if (!/^[A-Z][A-Z0-9]{0,11}$/.test(upper)) return '';
-  return upper;
-}
-
-export function classifyFactorAsset(rawSymbol) {
-  const symbol = normalizeFactorSymbol(rawSymbol);
-  if (!symbol) return '';
-  return STOCK_SET.has(symbol) ? 'stock' : 'crypto';
-}
 
 export function factorMetaForClass(assetClass) {
   return assetClass === 'stock'
@@ -266,4 +222,46 @@ export function formatFactorDetailed(value, format) {
     return (pct > 0 ? '+' : '') + pct.toFixed(3) + '%';
   }
   return value.toFixed(4);
+}
+
+export function formatAssetPrice(value) {
+  if (!Number.isFinite(value)) return '—';
+  if (value >= 1000) return value.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+  if (value >= 1) return value.toLocaleString('zh-CN', { maximumFractionDigits: 4 });
+  return value.toPrecision(5);
+}
+
+export function atrStopPrice(coin, ratio = coin?.atr14Pct) {
+  if (!coin || !Number.isFinite(coin.close) || !Number.isFinite(ratio) || ratio <= 0) return null;
+  const stop = coin.close * (1 - ratio);
+  return stop > 0 ? stop : null;
+}
+
+export function captureSymbolSnapshot(pools, timingBySymbol, rawSymbol, {
+  direction = '',
+  leverage = null,
+  entryPrice = null,
+  stopPrice = null,
+  after = false,
+  occurred = '',
+  at = new Date().toISOString(),
+  now = Date.now(),
+  allowDemo = false,
+} = {}) {
+  if (!shouldCaptureFactorSnapshot({ after, occurred, at, now })) return null;
+  const symbol = normalizeFactorSymbol(rawSymbol);
+  if (!symbol) return null;
+  const match = lookupFactorInPools(pools, symbol, { allowDemo });
+  const timing = timingBySymbol?.[symbol] || null;
+  const timingEval = timing
+    ? evaluateEntryTiming(timing, {
+      direction,
+      leverage,
+      entryPrice,
+      stopPrice,
+      atr1dPct: match?.coin?.atr14Pct ?? null,
+      score1d: match?.coin?.compositeScore ?? null,
+    })
+    : null;
+  return buildFactorSnapshot(match, at, timing, timingEval);
 }

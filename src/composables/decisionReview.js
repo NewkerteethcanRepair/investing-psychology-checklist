@@ -3,7 +3,7 @@ import { actions, exitActions, moods, outcomes, signals, risks, planFields, exit
 import { summarizeActualReturns, hasExecuted, canRecordExit } from './reconciliationReturns.mjs';
 import { pnlClass, actualResultMarkup, expectedPnlMarkup } from './decisionPnl.mjs';
 import { executionChoices } from './journalDrafts.mjs';
-import { biasFieldsMarkup, biasTagsMarkup } from './reviewBiases';
+import { biasFieldsMarkup, biasTagsMarkup } from './reviewBiases.mjs';
 import { exitMethodText, exitMotives, legacyExitMethod, legacyExitText } from './exitReview.mjs';
 import { mindsetSummary } from './mindset.mjs';
 import { entryMoods } from './journalAnalysis.mjs';

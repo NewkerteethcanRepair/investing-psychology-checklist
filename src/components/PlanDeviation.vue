@@ -99,6 +99,7 @@ import {journalDates} from '../composables/journalDates';
 import {executionChoices} from '../composables/journalDrafts.mjs';
 import {outcomes} from '../composables/decisionFields.mjs';
 import {planDeviation} from '../composables/planDeviation.mjs';
+import {journalNav} from '../composables/journalNavigation';
 const props = defineProps({audit:{type:Object,required:true}});
 const stats = computed(()=>planDeviation(props.audit.decisions.filter(t=>
   (!journalDates.from || t.date>=journalDates.from) && (!journalDates.to || t.date<=journalDates.to))));
@@ -131,8 +132,7 @@ function difference({comparison:c,gap}) {
   return (c.kind==='loss'?(gap>0?'超亏 ':'少亏 '):(gap>0?'未达 ':'超出 '))+Math.abs(gap).toFixed(2);
 }
 function locate(t) {
-  const detail=document.querySelector('#review-reconciliation [data-id="'+CSS.escape(t.id)+'"] .archive-entry');
-  if(detail) {detail.open=true;detail.scrollIntoView({block:'start'});}
+  journalNav.locateTrade(t.id, { view: 'analysis-view' });
 }
 </script>
 <style scoped>

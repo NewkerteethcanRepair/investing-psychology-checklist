@@ -3,11 +3,11 @@ import { changesPosition, canAttachPositionReview, parentTradeId, listParentTrad
 import { confirmSave, confirmCancel, notifySaved, notifyWarning, notifyError } from './journalDialogs';
 import { positionRecordEditorMarkup } from './decisionReview';
 import { DISCIPLINES } from './journalAnalysis.mjs';
-import { readBiasTags } from './reviewBiases';
+import { readBiasTags } from './reviewBiases.mjs';
 
 export function mountTradeEvents({
-  state, drafts, views, editors, tradeEditor, list, decisionCheck, cardEditor, quickRecord, decisionCards,
-  render, setTab, confirmTradeDeletion, saveQuickTrade, runJournalWrite, reportError,
+  session, state, drafts, views, editors, tradeEditor, list, decisionCheck, cardEditor, quickRecord, decisionCards,
+  render, setTab, confirmTradeDeletion, saveQuickTrade, notifySaved: notifyJournalSaved, reportError,
 }) {
   function invalidateReview(t, type, pnl = null) {
     if (t.psychology?.result && (!["note", "mark", "reassess"].includes(type) || (pnl != null && pnl !== "")))
@@ -123,7 +123,7 @@ export function mountTradeEvents({
       delete next.psychology.openingCheck;
       next.updatedAt = stamp();
       if (await saveQuickTrade(next, current, {removed: action.id})) {
-        quickRecord.notifySaved(next.asset + " · 已撤销进场确认");
+        notifyJournalSaved(next.asset + " · 已撤销进场确认");
       }
     }
     if (btn.dataset.action === "edit") {
@@ -142,12 +142,8 @@ export function mountTradeEvents({
       if (!(await confirmTradeDeletion(btn, `删除${what}？此操作无法撤销。`)) ||
         !state.trades.some(trade => trade.id === t.id)) return;
       try {
-        await runJournalWrite(async () => {
-          await state.journal.save({remove: [t.id]});
-          drafts.clear(t.id);
-          state.trades = state.trades.filter(x => x.id !== t.id);
-          if (state.archivedEditingId === t.id) state.archivedEditingId = null;
-        });
+        const deleted = await session.deleteTrade(t.id);
+        if (!deleted.ok) return;
         render();
         notifySaved("记录已删除");
       } catch (error) { reportError(error); alert(error.message); }
@@ -194,7 +190,7 @@ export function mountTradeEvents({
     if (next.status !== "closed") invalidateReview(next, "status");
     next.updatedAt = stamp();
     if (await saveQuickTrade(next, trade, {})) {
-      quickRecord.notifySaved(next.asset + " · 状态已更新");
+      notifyJournalSaved(next.asset + " · 状态已更新");
     }
   });
   document.addEventListener("submit", async (e) => {
@@ -275,7 +271,7 @@ export function mountTradeEvents({
         if (await saveQuickTrade(next, t, delta)) {
           const label = form.hasAttribute("data-pnl-mark") ? "浮盈亏已保存"
             : form.hasAttribute("data-review-form") ? "复盘已保存" : "操作记录已保存";
-          quickRecord.notifySaved(t.asset + " · " + label);
+          notifyJournalSaved(t.asset + " · " + label);
         }
       }
     } finally {

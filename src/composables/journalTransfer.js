@@ -2,15 +2,14 @@ import { $ } from './journalFormat';
 import { journalBackup, prepareJournalRestore, journalSchema } from './journalBackup.mjs';
 import { confirmSave, confirmClearJournal, notifySaved } from './journalDialogs';
 import { journalDates } from './journalDates';
-import { parsePositionTable, mergePositionCsv } from './okxPositions.mjs';
+import { parsePositionTable } from './okxPositions.mjs';
 import { readOkxTable } from './okxCsv.mjs';
 import { validateOrderHistory, ORDER_HISTORY_KEY } from './orderHistory.mjs';
-import { reconcileExecutions, buildOrderExecutions } from './orderExecutions.mjs';
 import { parseOrderTable, mergeOrderCsv, mergeOrderHistory } from './okxOrderCsv.mjs';
 import { backupSchema, prepareCloudBaseImport } from './cloudBaseBackup.mjs';
 
 export function mountJournalTransfer({
-  state, drafts, runJournalWrite, destination,
+  session, state, drafts, runJournalWrite, destination,
   preview, cloud, loadJournal, render,
   setTab, renderExecutions, reportError, decisionCheck,
   setStatus,
@@ -67,16 +66,7 @@ export function mountJournalTransfer({
     const positions = tables.flatMap(parsePositionTable);
     const account = state.journalUser?.id;
     if (!(await confirmSave(null, "确认将 OKX 仓位历史导入当前日志？"))) return;
-    const {added, count} = await runJournalWrite(async () => {
-      if (state.journalUser.id !== account) throw new Error("账号已切换，请重新选择文件。");
-      const previous = new Map(state.trades.map(t => [t.id, t]));
-      const merged = mergePositionCsv(state.trades, positions);
-      const changed = merged.filter(t => previous.get(t.id) !== t);
-      if (changed.length) await state.journal.save({trades: changed});
-      const newCount = merged.length - state.trades.length;
-      state.trades = merged;
-      return {added: newCount, count: changed.length};
-    });
+    const {added, count} = await session.importPositions(positions, { expectedUserId: account });
     message.textContent = `${destination}已保存仓位历史 ${positions.length} 行，新增 ${added} 条，更新 ${count - added} 条。`;
     notifySaved(message.textContent);
     $("#execution-details").open = true;
@@ -100,13 +90,7 @@ export function mountJournalTransfer({
     }
   });
   async function writeOrderHistory(data) {
-    validateOrderHistory(data);
-    const update = reconcileExecutions(state.trades, buildOrderExecutions(data));
-    await state.journal.save({orders: data, trades: update.trades, remove: update.remove});
-    state.trades = update.records;
-    state.repairNeeded = false;
-    state.orderHistory = data;
-    state.storedOrders = true;
+    await session.writeOrderHistory(data);
     $("#execution-type-filter").value = "execution";
     setTab("orders-view");
     render();
@@ -230,16 +214,12 @@ export function mountJournalTransfer({
     const account = state.journalUser?.id;
     try {
       if (!(await confirmClearJournal(() => state.journalReady && state.journalUser?.id === account))) return;
-      await runJournalWrite(async () => {
-        await state.journal.save({clear: true, ...(state.orderHistory && !state.storedOrders ? {orders: state.orderHistory} : {})});
-        state.editingId = null;
-        drafts.clear();
-        decisionCheck.reset();
-        await loadJournal();
-        status.textContent = destination + "交易日志、复盘和操作流水已清空。";
-        setStatus(status.textContent);
-        notifySaved(status.textContent);
-      });
+      await session.clearAll({ expectedUserId: account });
+      decisionCheck.reset();
+      render();
+      status.textContent = destination + "交易日志、复盘和操作流水已清空。";
+      setStatus(status.textContent);
+      notifySaved(status.textContent);
     } catch (error) {
       if (!state.writingJournal && state.journalReady) {
         try { await loadJournal(); } catch {}

@@ -4,7 +4,7 @@ import { esc, amount, formatTime, isExecutionRecord, latestUnrealizedPnl, money,
 import { tradeResult, BASES, basisOf, DISCIPLINES, disciplineOf } from './journalAnalysis.mjs';
 import { quickMotiveLabel } from './quickRecord';
 import { positionCheckText } from './positionCheck.mjs';
-import { biasFieldsMarkup } from './reviewBiases';
+import { biasFieldsMarkup } from './reviewBiases.mjs';
 
 export function mountTradeList({ state, decisionCards }) {
   function positionReviewMarkup(trade, relations, includeReview) {

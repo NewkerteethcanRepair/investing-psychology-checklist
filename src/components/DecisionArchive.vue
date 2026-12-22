@@ -26,191 +26,196 @@
         <span class="archive-subtitle">{{ subtitleText }}</span>
       </div>
 
-      <!-- Unified 1-step Close + Review + Archive -->
-      <template v-if="unified">
-        <label class="field">
-          <span>对照开仓时的条件，实际发生了什么？（必填）</span>
-          <select
-            v-model="execution"
-            required
+      <!-- Unified Close + Review Execution Choice -->
+      <label
+        v-if="unified"
+        class="field"
+      >
+        <span>对照开仓时的条件，实际发生了什么？（必填）</span>
+        <select
+          v-model="form.execution"
+          required
+        >
+          <option value="">选择最影响结果的一项</option>
+          <option
+            v-if="legacyOutcome"
+            :value="legacyOutcome"
           >
-            <option value="">选择最影响结果的一项</option>
-            <option
-              v-if="legacyOutcome"
-              :value="legacyOutcome"
-            >
-              保留原记录 · {{ outcomes[legacyOutcome] }}
-            </option>
-            <option
-              v-for="(item, key) in availableExecutionChoices"
-              :key="key"
-              :value="key"
-            >
-              {{ item[0] }}
-            </option>
-          </select>
-          <small>事先约定的移动止损算按计划；临时依据新信号调整算计划外。</small>
-        </label>
+            保留原记录 · {{ outcomes[legacyOutcome] }}
+          </option>
+          <option
+            v-for="(item, key) in availableExecutionChoices"
+            :key="key"
+            :value="key"
+          >
+            {{ item[0] }}
+          </option>
+        </select>
+        <small>事先约定的移动止损算按计划；临时依据新信号调整算计划外。</small>
+      </label>
 
-        <div
-          v-if="canShowExit"
-          class="archive-pnl-grid"
+      <!-- Corrected SL Risk (amounts-only archived correction) -->
+      <label
+        v-if="!unified && showExit && amountsOnly"
+        class="field expected-pnl-field pnl-loss"
+      >
+        <span>SL 预计亏损（USD）</span>
+        <input
+          v-model.number="form.riskAtStop"
+          type="number"
+          step="any"
+          placeholder="例如 23，按绝对值计算"
         >
-          <div class="field">
-            <span>从 OKX 仓位历史带入（选填）</span>
-            <el-select
-              v-if="options.length || positionId"
-              :model-value="positionId"
-              clearable
-              placeholder="核对开仓时间后选择"
-              @change="choose"
-            >
-              <el-option
-                v-for="item in options"
-                :key="item.id"
-                :value="item.id"
-                :label="item.label"
-              />
-            </el-select>
-            <small v-if="positionId && !validLink">原关联仓位已变化或不可用，保留原金额，请核对或解除关联。</small>
-            <small v-else-if="options.length">同标的、同方向，相差不超过 24 小时，USD / USDT 等值带入。</small>
-            <small v-else>暂未匹配到 OKX 仓位，可直接手填净盈亏，或导入仓位 CSV 后再关联。</small>
-          </div>
-          <label class="field">
-            <span>最终实际净盈亏（USD，选填）</span>
-            <input
-              v-model.number="actualPnl"
-              :readonly="Boolean(positionId)"
-              type="number"
-              step="any"
-              placeholder="含手续费，亏损填负数"
-            >
-            <small>亏损填负数，盈利填正数，持平填 0。</small>
-          </label>
+        <small>用于对账和计算 1R。留空或填 0 不计算止损比例，原计划和止损位保留。</small>
+      </label>
+
+      <!-- Shared OKX Position Link + Actual Net PnL -->
+      <div
+        v-if="showPnlSection"
+        :class="unified ? 'archive-pnl-grid' : 'archive-pnl-stack'"
+      >
+        <div class="field">
+          <span>从 OKX 仓位历史带入（选填）</span>
+          <el-select
+            v-if="options.length || form.positionId"
+            :model-value="form.positionId"
+            clearable
+            placeholder="核对开仓时间后选择"
+            @change="choose"
+          >
+            <el-option
+              v-for="item in options"
+              :key="item.id"
+              :value="item.id"
+              :label="item.label"
+            />
+          </el-select>
+          <small v-if="form.positionId && !validLink">原关联仓位已变化或不可用，保留原金额，请核对或解除关联。</small>
+          <small v-else-if="options.length">同标的、同方向，相差不超过 24 小时，USD / USDT 等值带入。</small>
+          <small v-else>暂未匹配到 OKX 仓位，可直接手填净盈亏，或导入仓位 CSV 后再关联。</small>
         </div>
-
-        <BiasTagPicker
-          :key="pickerKey"
-          v-model="biasTags"
-          :initial-tags="initialBiasTags"
-          :auto-open="expandBiasTags"
-          :badge-text="biasBadgeText"
-        />
-
-        <details
-          class="archive-more"
-          :open="hasExtraInitial"
-        >
-          <summary>更多复盘与退出细节（选填：判断验证、教训、退出方式）</summary>
-          <div class="archive-more-body">
-            <label class="field">
-              <span>哪个判断被验证或推翻？（选填）</span>
-              <textarea
-                v-model="evidence"
-                rows="2"
-                maxlength="400"
-                placeholder="例如：突破后没有站稳，原入场依据失效"
-              />
-            </label>
-            <label class="field">
-              <span>再遇到这种情况，我会怎么做？（选填）</span>
-              <textarea
-                v-model="lesson"
-                rows="2"
-                maxlength="400"
-                placeholder="写一条具体的触发条件和动作"
-              />
-            </label>
-            <template v-if="canShowExit">
-              <div class="archive-pnl-grid">
-                <label class="field">
-                  <span>实际退出方式（选填）</span>
-                  <select
-                    v-model="method"
-                    @change="firstPercent = ''"
-                  >
-                    <option value="">未记录</option>
-                    <option
-                      v-if="oldMethod"
-                      :value="oldMethod"
-                    >
-                      保留原记录 · {{ previousExitMethods[oldMethod] }}
-                    </option>
-                    <option
-                      v-for="(label, value) in exitMethods"
-                      :key="value"
-                      :value="value"
-                    >
-                      {{ label }}
-                    </option>
-                  </select>
-                </label>
-                <label class="field">
-                  <span>主要退出原因（选填）</span>
-                  <select v-model="motive">
-                    <option value="">未记录</option>
-                    <option
-                      v-for="(label, value) in exitMotives"
-                      :key="value"
-                      :value="value"
-                    >
-                      {{ label }}
-                    </option>
-                  </select>
-                </label>
-              </div>
-              <label
-                v-if="split"
-                class="field"
-              >
-                <span>{{ split[0] }}占整笔仓位的比例（%，选填）</span>
-                <input
-                  v-model.number="firstPercent"
-                  type="number"
-                  inputmode="decimal"
-                  min="0.01"
-                  max="99.99"
-                  step="0.01"
-                  placeholder="例如 60"
-                >
-                <small aria-live="polite">{{ splitText(method, firstPercent) || ('剩余仓位按' + split[1] + '计算，比例不清楚可留空。') }}</small>
-              </label>
-              <label class="field">
-                <span>退出备注（选填）</span>
-                <input
-                  v-model="note"
-                  maxlength="400"
-                  placeholder="例如：止盈 40%，剩余保本止损"
-                >
-              </label>
-            </template>
-          </div>
-        </details>
-      </template>
-
-      <!-- Existing archived correction modes -->
-      <template v-else-if="showExit">
-        <label
-          v-if="amountsOnly"
-          class="field expected-pnl-field pnl-loss"
-        >
-          <span>SL 预计亏损（USD）</span>
+        <label class="field">
+          <span>最终实际净盈亏（USD，选填）</span>
           <input
-            v-model.number="riskAtStop"
+            v-model.number="form.actualPnl"
+            :readonly="Boolean(form.positionId)"
             type="number"
             step="any"
-            placeholder="例如 23，按绝对值计算"
+            placeholder="含手续费，亏损填负数"
           >
-          <small>用于对账和计算 1R。留空或填 0 不计算止损比例，原计划和止损位保留。</small>
+          <small>亏损填负数，盈利填正数，持平填 0。</small>
         </label>
-        <label
-          v-else
-          class="field"
-        >
+      </div>
+
+      <!-- Unified Bias Tags -->
+      <BiasTagPicker
+        v-if="unified"
+        :key="pickerKey"
+        v-model="form.biasTags"
+        :initial-tags="initial.biasTags"
+        :auto-open="expandBiasTags"
+        :badge-text="biasBadgeText"
+      />
+
+      <!-- Unified collapsible review notes + exit details -->
+      <details
+        v-if="unified"
+        class="archive-more"
+        :open="hasExtraInitial"
+      >
+        <summary>更多复盘与退出细节（选填：判断验证、教训、退出方式）</summary>
+        <div class="archive-more-body">
+          <label class="field">
+            <span>哪个判断被验证或推翻？（选填）</span>
+            <textarea
+              v-model="form.evidence"
+              rows="2"
+              maxlength="400"
+              placeholder="例如：突破后没有站稳，原入场依据失效"
+            />
+          </label>
+          <label class="field">
+            <span>再遇到这种情况，我会怎么做？（选填）</span>
+            <textarea
+              v-model="form.lesson"
+              rows="2"
+              maxlength="400"
+              placeholder="写一条具体的触发条件和动作"
+            />
+          </label>
+          <template v-if="canShowExit">
+            <div class="archive-pnl-grid">
+              <label class="field">
+                <span>实际退出方式（选填）</span>
+                <select
+                  v-model="form.method"
+                  @change="form.firstPercent = ''"
+                >
+                  <option value="">未记录</option>
+                  <option
+                    v-if="oldMethod"
+                    :value="oldMethod"
+                  >
+                    保留原记录 · {{ previousExitMethods[oldMethod] }}
+                  </option>
+                  <option
+                    v-for="(label, value) in exitMethods"
+                    :key="value"
+                    :value="value"
+                  >
+                    {{ label }}
+                  </option>
+                </select>
+              </label>
+              <label class="field">
+                <span>主要退出原因（选填）</span>
+                <select v-model="form.motive">
+                  <option value="">未记录</option>
+                  <option
+                    v-for="(label, value) in exitMotives"
+                    :key="value"
+                    :value="value"
+                  >
+                    {{ label }}
+                  </option>
+                </select>
+              </label>
+            </div>
+            <label
+              v-if="split"
+              class="field"
+            >
+              <span>{{ split[0] }}占整笔仓位的比例（%，选填）</span>
+              <input
+                v-model.number="form.firstPercent"
+                type="number"
+                inputmode="decimal"
+                min="0.01"
+                max="99.99"
+                step="0.01"
+                placeholder="例如 60"
+              >
+              <small aria-live="polite">{{ splitText(form.method, form.firstPercent) || ('剩余仓位按' + split[1] + '计算，比例不清楚可留空。') }}</small>
+            </label>
+            <label class="field">
+              <span>退出备注（选填）</span>
+              <input
+                v-model="form.note"
+                maxlength="400"
+                placeholder="例如：止盈 40%，剩余保本止损"
+              >
+            </label>
+          </template>
+        </div>
+      </details>
+
+      <!-- Archived exit-only correction fields (shared state) -->
+      <template v-else-if="showExit && !amountsOnly">
+        <label class="field">
           <span>实际退出方式（选填）</span>
           <select
-            v-model="method"
-            @change="firstPercent = ''"
+            v-model="form.method"
+            @change="form.firstPercent = ''"
           >
             <option value="">未记录</option>
             <option
@@ -231,12 +236,12 @@
           <small v-if="previousMethod">历史退出记录 · {{ previousMethod }}</small>
         </label>
         <label
-          v-if="!amountsOnly && split"
+          v-if="split"
           class="field"
         >
           <span>{{ split[0] }}占整笔仓位的比例（%，选填）</span>
           <input
-            v-model.number="firstPercent"
+            v-model.number="form.firstPercent"
             type="number"
             inputmode="decimal"
             min="0.01"
@@ -244,14 +249,11 @@
             step="0.01"
             placeholder="例如 60"
           >
-          <small aria-live="polite">{{ splitText(method, firstPercent) || ('剩余仓位按' + split[1] + '计算，比例不清楚可留空。') }}</small>
+          <small aria-live="polite">{{ splitText(form.method, form.firstPercent) || ('剩余仓位按' + split[1] + '计算，比例不清楚可留空。') }}</small>
         </label>
-        <label
-          v-if="!amountsOnly"
-          class="field"
-        >
+        <label class="field">
           <span>主要退出原因（选填）</span>
-          <select v-model="motive">
+          <select v-model="form.motive">
             <option value="">未记录</option>
             <option
               v-for="(label, value) in exitMotives"
@@ -262,45 +264,11 @@
             </option>
           </select>
         </label>
-        <div class="field">
-          <span>从 OKX 仓位历史带入（选填）</span>
-          <el-select
-            v-if="options.length || positionId"
-            :model-value="positionId"
-            clearable
-            placeholder="核对开仓时间后选择"
-            @change="choose"
-          >
-            <el-option
-              v-for="item in options"
-              :key="item.id"
-              :value="item.id"
-              :label="item.label"
-            />
-          </el-select>
-          <small v-if="positionId && !validLink">原关联仓位已变化或不可用，保留原金额，请核对或解除关联。</small>
-          <small v-else-if="options.length">同标的、同方向，相差不超过 24 小时。仅有日期时匹配同日。USD 与 USDT 按等值带入。</small>
-          <small v-else>暂无匹配。请核对方向、时间，并导入包含已平仓净盈亏的 Position History CSV。</small>
-        </div>
-        <label class="field">
-          <span>最终实际净盈亏（USD，选填）</span>
-          <input
-            v-model.number="actualPnl"
-            :readonly="Boolean(positionId)"
-            type="number"
-            step="any"
-            placeholder="含交易费用，亏损填负数"
-          >
-          <small v-if="amountsOnly">亏损填负数，盈利填正数，持平填 0。</small>
-        </label>
-        <details
-          v-if="!amountsOnly"
-          :open="Boolean(initialNote) || method === 'other' || motive === 'other'"
-        >
+        <details :open="Boolean(initial.note) || form.method === 'other' || form.motive === 'other'">
           <summary>退出备注（选填）</summary>
           <label class="field">
             <input
-              v-model="note"
+              v-model="form.note"
               aria-label="退出备注"
               maxlength="400"
               placeholder="例如止盈 40%，止损 30%，剩余手动平仓"
@@ -345,7 +313,7 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { ElButton, ElDialog, ElOption, ElSelect, ElTag } from 'element-plus';
 import BiasTagPicker from './BiasTagPicker.vue';
 import { confirmCancel, confirmSave } from '../composables/journalDialogs';
@@ -353,7 +321,21 @@ import { exitMethods, exitMotives, legacyExitMethod, previousExitMethods, splitM
 import { canRecordExit, lossBudget } from '../composables/reconciliationReturns.mjs';
 import { executionChoices } from '../composables/journalDrafts.mjs';
 import { outcomes } from '../composables/decisionFields.mjs';
-import { readBiasTags } from '../composables/reviewBiases';
+import { readBiasTags } from '../composables/reviewBiases.mjs';
+
+const emptyFields = () => ({
+  execution: '',
+  evidence: '',
+  lesson: '',
+  biasTags: [],
+  riskAtStop: '',
+  method: '',
+  firstPercent: '',
+  motive: '',
+  note: '',
+  actualPnl: '',
+  positionId: '',
+});
 
 const visible = ref(false);
 const unified = ref(false);
@@ -364,35 +346,27 @@ const asset = ref('');
 const planHint = ref('');
 const showExit = ref(false);
 const wasExecuted = ref(false);
-
-const execution = ref('');
 const legacyOutcome = ref('');
-const evidence = ref('');
-const lesson = ref('');
-const biasTags = ref([]);
-const initialBiasTags = ref([]);
-const pickerKey = ref(0);
-
-const riskAtStop = ref('');
-const method = ref('');
 const oldMethod = ref('');
-const firstPercent = ref('');
-const split = computed(() => splitMethods[method.value]);
-const motive = ref('');
-const note = ref('');
 const previousMethod = ref('');
-const actualPnl = ref('');
+const pickerKey = ref(0);
 const options = ref([]);
-const positionId = ref('');
 const error = ref('');
 
-const validLink = computed(() => options.value.some(item => item.id === positionId.value && item.net === actualPnl.value));
+const form = reactive(emptyFields());
+const initial = reactive(emptyFields());
+let manualAmount = '';
+let save = null;
+
+const split = computed(() => splitMethods[form.method]);
+const validLink = computed(() => options.value.some(item => item.id === form.positionId && item.net === form.actualPnl));
 const availableExecutionChoices = computed(() => Object.fromEntries(
   Object.entries(executionChoices).filter(([key]) => !wasExecuted.value || key !== 'skipped'),
 ));
-const canShowExit = computed(() => execution.value !== 'skipped' && execution.value !== 'noTrade');
-const executionOutcome = computed(() => executionChoices[execution.value]?.[1] || '');
-const expandBiasTags = computed(() => executionOutcome.value === 'deviated' || executionOutcome.value === 'executed' || biasTags.value.length > 0);
+const canShowExit = computed(() => form.execution !== 'skipped' && form.execution !== 'noTrade');
+const showPnlSection = computed(() => (unified.value ? canShowExit.value : showExit.value));
+const executionOutcome = computed(() => executionChoices[form.execution]?.[1] || '');
+const expandBiasTags = computed(() => executionOutcome.value === 'deviated' || executionOutcome.value === 'executed' || form.biasTags.length > 0);
 const biasBadgeText = computed(() => (
   executionOutcome.value === 'followed'
     ? '按计划可留空（选填）'
@@ -400,30 +374,17 @@ const biasBadgeText = computed(() => (
       ? '建议记录偏离原因（选填）'
       : '选填，无偏差可留空'
 ));
-const hasExtraInitial = computed(() => Boolean(initialEvidence || initialLesson || initialMethod || initialMotive || initialNote));
+const hasExtraInitial = computed(() => Boolean(initial.evidence || initial.lesson || initial.method || initial.motive || initial.note));
 const dialogTitle = computed(() => (unified.value ? '平仓并复盘' : amountsOnly.value ? '更正盈亏' : editing.value ? '更正退出结果' : '归档复盘'));
 const subtitleText = computed(() => {
   if (unified.value) return '一步完成复盘与归档，归档后移至「决策对账」并计入统计。';
   return editing.value ? '保存后继续归档。' : '归档后可在「决策对账」查看。';
 });
 
-let initialId;
-let manualAmount;
-let initialExecution;
-let initialEvidence;
-let initialLesson;
-let initialMethod;
-let initialPercent;
-let initialMotive;
-let initialNote;
-let initialPnl;
-let initialRisk;
-let save;
-
 function choose(id) {
-  if (!positionId.value) manualAmount = actualPnl.value;
-  positionId.value = id || '';
-  actualPnl.value = options.value.find(item => item.id === id)?.net ?? manualAmount;
+  if (!form.positionId) manualAmount = form.actualPnl;
+  form.positionId = id || '';
+  form.actualPnl = options.value.find(item => item.id === id)?.net ?? manualAmount;
 }
 
 function open(trade, onSave, { correctAmounts = false, matches = [], draft = null } = {}) {
@@ -440,68 +401,58 @@ function open(trade, onSave, { correctAmounts = false, matches = [], draft = nul
 
   const savedChoice = draft?.execution || processReview.execution || ({ executed: 'unplanned', noTrade: 'skipped' })[processReview.outcome] || '';
   legacyOutcome.value = !savedChoice && processReview.outcome && Object.hasOwn(outcomes, processReview.outcome) ? processReview.outcome : '';
-  execution.value = initialExecution = savedChoice || legacyOutcome.value || '';
-  evidence.value = initialEvidence = draft?.evidence ?? processReview.evidence ?? '';
-  lesson.value = initialLesson = draft?.lesson ?? processReview.lesson ?? '';
-  initialBiasTags.value = readBiasTags(draft?.biasTags ?? processReview.biasTags);
-  biasTags.value = [...initialBiasTags.value];
-  pickerKey.value++;
+  const tags = readBiasTags(draft?.biasTags ?? processReview.biasTags);
+  const snap = {
+    execution: savedChoice || legacyOutcome.value || '',
+    evidence: draft?.evidence ?? processReview.evidence ?? '',
+    lesson: draft?.lesson ?? processReview.lesson ?? '',
+    biasTags: [...tags],
+    riskAtStop: correctAmounts ? (lossBudget(trade.psychology) ?? '') : '',
+    method: exitReview?.method || '',
+    firstPercent: exitReview?.firstPercent ?? '',
+    motive: exitReview?.motive || '',
+    note: exitReview?.note || '',
+    positionId: processReview.positionId || '',
+    actualPnl: processReview.actualPnl ?? '',
+  };
+  Object.assign(initial, snap, { biasTags: [...tags] });
+  Object.assign(form, snap, { biasTags: [...tags] });
 
-  riskAtStop.value = initialRisk = correctAmounts ? (lossBudget(trade.psychology) ?? '') : '';
-  method.value = initialMethod = exitReview?.method || '';
-  oldMethod.value = Object.hasOwn(previousExitMethods, initialMethod) ? initialMethod : '';
-  firstPercent.value = initialPercent = exitReview?.firstPercent ?? '';
-  motive.value = initialMotive = exitReview?.motive || '';
-  note.value = initialNote = exitReview?.note || '';
+  oldMethod.value = Object.hasOwn(previousExitMethods, snap.method) ? snap.method : '';
   previousMethod.value = legacyExitMethod(trade);
-  positionId.value = initialId = processReview.positionId || '';
   options.value = matches.map(item => ({
     ...item,
-    label: [
-      new Date(item.opened).toLocaleString('zh-CN', { hour12: false }),
-      item.net,
-      item.currency,
-      item.asset,
-      item.direction,
-    ].join(' '),
+    label: [new Date(item.opened).toLocaleString('zh-CN', { hour12: false }), item.net, item.currency, item.asset, item.direction].join(' '),
   }));
-  manualAmount = actualPnl.value = initialPnl = processReview.actualPnl ?? '';
+  manualAmount = snap.actualPnl;
+  pickerKey.value++;
   error.value = '';
   save = onSave;
   visible.value = true;
 }
 
-function riskAmount() {
-  return riskAtStop.value === '' ? null : Math.abs(riskAtStop.value);
-}
-
-function riskChanged() {
-  return amountsOnly.value && riskAmount() !== (initialRisk === '' ? null : initialRisk);
-}
-
-function exitChanged() {
-  return !amountsOnly.value && (method.value !== initialMethod || firstPercent.value !== initialPercent ||
-    motive.value !== initialMotive || note.value.trim() !== initialNote.trim());
-}
-
-function reviewChanged() {
-  if (!unified.value) return false;
-  return execution.value !== initialExecution ||
-    evidence.value.trim() !== initialEvidence.trim() ||
-    lesson.value.trim() !== initialLesson.trim() ||
-    JSON.stringify(biasTags.value) !== JSON.stringify(initialBiasTags.value);
-}
-
-function hasChanges() {
-  return positionId.value !== initialId || riskChanged() || actualPnl.value !== initialPnl || exitChanged() || reviewChanged();
-}
+const riskAmount = () => (form.riskAtStop === '' ? null : Math.abs(form.riskAtStop));
+const riskChanged = () => amountsOnly.value && riskAmount() !== (initial.riskAtStop === '' ? null : initial.riskAtStop);
+const exitChanged = () => !amountsOnly.value && (
+  form.method !== initial.method ||
+  form.firstPercent !== initial.firstPercent ||
+  form.motive !== initial.motive ||
+  form.note.trim() !== initial.note.trim()
+);
+const reviewChanged = () => unified.value && (
+  form.execution !== initial.execution ||
+  form.evidence.trim() !== initial.evidence.trim() ||
+  form.lesson.trim() !== initial.lesson.trim() ||
+  JSON.stringify(form.biasTags) !== JSON.stringify(initial.biasTags)
+);
+const hasChanges = () => form.positionId !== initial.positionId || riskChanged() || form.actualPnl !== initial.actualPnl || exitChanged() || reviewChanged();
 
 function correctionMessage() {
-  const usd = value => Number.isFinite(value) ? `${value} USD` : '未填';
+  const usd = value => (Number.isFinite(value) ? `${value} USD` : '未填');
   const changes = [];
-  if (positionId.value !== initialId) changes.push(positionId.value ? '更新 OKX 关联' : '解除 OKX 关联');
-  if (riskChanged()) changes.push(`SL 预计亏损 ${usd(initialRisk)} → ${usd(riskAmount())}`);
-  if (actualPnl.value !== initialPnl) changes.push(`最终净盈亏 ${usd(initialPnl)} → ${usd(actualPnl.value)}`);
+  if (form.positionId !== initial.positionId) changes.push(form.positionId ? '更新 OKX 关联' : '解除 OKX 关联');
+  if (riskChanged()) changes.push(`SL 预计亏损 ${usd(initial.riskAtStop)} → ${usd(riskAmount())}`);
+  if (form.actualPnl !== initial.actualPnl) changes.push(`最终净盈亏 ${usd(initial.actualPnl)} → ${usd(form.actualPnl)}`);
   if (exitChanged()) changes.push('退出记录有改动');
   return `${asset.value} · ${changes.join('，')}。确认保存到归档记录？`;
 }
@@ -515,7 +466,7 @@ async function cancel(done) {
 async function submit(archiveNow = true) {
   if (!visible.value || saving.value) return;
   if (!unified.value && editing.value && !hasChanges()) return;
-  if (unified.value && !execution.value) {
+  if (unified.value && !form.execution) {
     error.value = '请先选择实际执行情况。';
     return;
   }
@@ -527,17 +478,17 @@ async function submit(archiveNow = true) {
       const fields = {
         unified: true,
         archive: archiveNow,
-        execution: execution.value,
-        evidence: evidence.value,
-        lesson: lesson.value,
-        biasTags: [...biasTags.value],
+        execution: form.execution,
+        evidence: form.evidence,
+        lesson: form.lesson,
+        biasTags: [...form.biasTags],
         ...(canShowExit.value ? {
-          method: method.value,
-          firstPercent: firstPercent.value,
-          motive: motive.value,
-          note: note.value,
-          actualPnl: actualPnl.value,
-          positionId: positionId.value || undefined,
+          method: form.method,
+          firstPercent: form.firstPercent,
+          motive: form.motive,
+          note: form.note,
+          actualPnl: form.actualPnl,
+          positionId: form.positionId || undefined,
         } : {}),
       };
       error.value = await save(fields);
@@ -545,16 +496,16 @@ async function submit(archiveNow = true) {
       return;
     }
     const fields = amountsOnly.value ? {
-      actualPnl: actualPnl.value,
+      actualPnl: form.actualPnl,
       ...(riskChanged() && { correctedRiskAtStop: riskAmount() }),
     } : {
-      method: method.value,
-      firstPercent: firstPercent.value,
-      motive: motive.value,
-      note: note.value,
-      actualPnl: actualPnl.value,
+      method: form.method,
+      firstPercent: form.firstPercent,
+      motive: form.motive,
+      note: form.note,
+      actualPnl: form.actualPnl,
     };
-    fields.positionId = positionId.value || undefined;
+    fields.positionId = form.positionId || undefined;
     error.value = await save(showExit.value ? fields : {});
     if (!error.value) visible.value = false;
   } finally {
@@ -583,6 +534,7 @@ defineExpose({ open });
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px 12px;
 }
+.archive-pnl-stack { display: grid; gap: 14px; }
 .archive-more {
   border: 1px solid var(--line);
   border-radius: 10px;

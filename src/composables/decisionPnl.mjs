@@ -1,4 +1,4 @@
-import { readExpectedPnl, readExpectedDollars, readSignedStopPnl, lossBudget, initialRiskAmount, compareExitToPlan, summarizeExitComparisons } from './reconciliationReturns.mjs';
+import { readExpectedPnl, readExpectedDollars, readSignedStopPnl, lossBudget, initialRiskAmount, compareExitToPlan } from './reconciliationReturns.mjs';
 import { signedFormat, pnlDirections, usdtFormat, exitPlanFields, exitSummary } from './decisionFields.mjs';
 import { currentExitPlan } from './positionReviews.mjs';
 
@@ -114,34 +114,6 @@ function exitComparisonMarkup(trade) {
     <strong>${usdtFormat.format(Math.abs(trade.psychology.processReview.actualPnl))} ÷ ${usdtFormat.format(target)} = ${percentText(ratio)}</strong>
     <strong class="${pnlClass(win ? gap : -gap)}">${difference}</strong>
   </div>`;
-}
-
-export function comparisonSummaryMarkup(archived) {
-  const stats = summarizeExitComparisons(archived);
-  if (!stats.eligible) return '';
-  const overrunTone = stats.overBudgetCount ? 'negative' : '';
-  const noLossSample = '暂无可对比的亏损单';
-  const metric = (label, value, note, tone = '') => `<div class="metric">
-    <div class="metric-label">${label}</div><div class="metric-value compact-value ${tone}">${value}</div>
-    <div class="metric-sub">${note}</div></div>`;
-  return `<section class="comparison-summary" aria-label="实际与预期对比">
-    <h3>实际与预期对比</h3>
-    <div class="analysis-metrics">
-      ${metric(tpRatioLabel, percentText(stats.meanTP), stats.win ? `${stats.win} 笔盈利单的平均比例` : stats.missingTP ? `${stats.missingTP} 笔盈利单缺有效预期盈利金额` : '暂无盈利单')}
-      ${metric(slRatioLabel, percentText(stats.meanSL), stats.loss ? `${stats.loss} 笔亏损单的平均比例` : stats.missingSL ? `${stats.missingSL} 笔亏损单缺有效预期亏损金额` : '暂无亏损单', stats.meanSL > 1 ? 'negative' : '')}
-      ${metric('超预算发生率', percentText(stats.overBudgetRate), stats.loss ? `超预算 ${stats.overBudgetCount} / ${stats.loss} 笔` : noLossSample, overrunTone)}
-      ${metric('平均超亏幅度', percentText(stats.meanLossOverrun), stats.loss ? `整体影响 ${percentText(stats.overallLossOverrun)}` : noLossSample, overrunTone)}
-    </div>
-    <details><summary>统计口径 · 有效对账样本 ${stats.included} / ${stats.eligible} 笔 · 持平 ${stats.flat} 笔</summary>
-      <p>缺实际盈亏 ${stats.missingActual} 笔，缺有效 TP ${stats.missingTP} 笔，缺有效 SL ${stats.missingSL} 笔。</p>
-      <p>先算每笔的比例，再分别取平均，每笔权重相同。两笔比例为 50% 和 120% 时，平均为 85%。</p>
-      <p>按整笔最终净盈亏分组，含手动和分批平仓。盈利单用净盈利除以初始 TP 预计盈利，亏损单用净亏损绝对值除以初始 SL 预计亏损。</p>
-      <p>超预算发生率是超预算笔数占可对比亏损单的比例。平均超亏幅度只看超预算的交易，逐笔用超出金额除以预计亏损，再取平均。</p>
-      <p>整体影响按全部可对比亏损单取平均，未超预算的按 0% 计。比如 10 笔中只有 1 笔超亏 50%，发生率为 10%，平均超亏幅度为 50%，整体影响为 5%。</p>
-      <p>默认取 TP 或 SL 首次有效的预计金额。缺少时，盈利单可用「初次预期盈亏」中的正数，亏损单可用负数的绝对值。更正过 SL 的交易按更正后的金额计算。</p>
-      <p>USD 和 USDT 按相同面值比较。空白、零目标、百分比或价格条件不作分母。实际净盈亏为 0 的交易只计入持平。持仓浮盈亏、未成交和加减仓记录不参与。</p>
-    </details>
-  </section>`;
 }
 
 export function expectedPnlMarkup(trade, esc, records) {

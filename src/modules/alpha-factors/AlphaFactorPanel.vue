@@ -981,7 +981,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import {
   ElAlert,
   ElButton,
@@ -997,14 +997,25 @@ import {
   ElTag,
   ElTooltip,
 } from 'element-plus';
-import { FACTOR_META } from './factors.mjs';
 import { evaluateFactorUniverse } from './evaluation.mjs';
 import { loadMarketUniverse } from './okxMarket.mjs';
 import { buildDemoUniverse } from './demoUniverse.mjs';
-import { ensureEntryTiming, factorState, isAlphaLiveAllowed, setFactorPool } from './factorStore.mjs';
+import {
+  atrStopPrice,
+  ensureEntryTiming,
+  factorMetaForClass,
+  factorState,
+  formatAssetPrice as formatPrice,
+  formatFactorCompact,
+  formatFactorDetailed as formatFactorValue,
+  isAlphaLiveAllowed,
+  rangeLabel as rangeText,
+  rangeTagType,
+  setFactorPool,
+} from './factorStore.mjs';
 import { evaluateEntryTiming, formatTimingPrice, summarizeTimingHint } from './entryTiming.mjs';
+import { journalNav } from '../../composables/journalNavigation';
 
-const factorMeta = FACTOR_META;
 const sectionEl = ref(null);
 const loading = ref(false);
 const error = ref('');
@@ -1030,11 +1041,7 @@ const query = reactive({
   minMarketCapUsd: 3000000000,
 });
 
-const activeFactorMeta = computed(() => (
-  query.assetClass === 'stock'
-    ? factorMeta.filter(m => !m.extension)
-    : factorMeta
-));
+const activeFactorMeta = computed(() => factorMetaForClass(query.assetClass));
 
 const evalOpts = reactive({
   closedOnly: false,
@@ -1079,12 +1086,6 @@ const selectedTimingHint = computed(() => {
     score1d: coin.compositeScore ?? null,
   });
 });
-
-function atrStopPrice(coin, ratio = coin?.atr14Pct) {
-  if (!coin || !Number.isFinite(coin.close) || !Number.isFinite(ratio) || ratio <= 0) return null;
-  const stop = coin.close * (1 - ratio);
-  return stop > 0 ? stop : null;
-}
 
 function atrTooltip(coin) {
   const parts = [];
@@ -1307,9 +1308,7 @@ function onQueryChange() {
 function onRefreshLive() {
   guestDemoOnly.value = !isLiveAllowed();
   if (guestDemoOnly.value) {
-    const accountDetails = document.querySelector('#cloud-account');
-    if (accountDetails) accountDetails.open = true;
-    document.querySelector('#cloud-login')?.click();
+    journalNav.requestLogin();
     return;
   }
   fetchData(true);
@@ -1325,14 +1324,7 @@ function selectCoinBySymbol(symbol) {
 }
 
 function sendToRecord(symbol) {
-  const tab = document.querySelector('[data-tab="new-view"]');
-  tab?.click();
-  const assetInput = document.querySelector('#decision-check [name="asset"]');
-  if (assetInput) {
-    assetInput.value = symbol;
-    assetInput.dispatchEvent(new Event('input', { bubbles: true }));
-    assetInput.focus();
-  }
+  journalNav.prefillEntry(symbol);
 }
 
 function exchangeBadge(exchanges = []) {
@@ -1359,19 +1351,6 @@ function rankTagType(pct) {
   return 'info';
 }
 
-function rangeTagType(pos) {
-  if (pos === 'above') return 'success';
-  if (pos === 'below') return 'danger';
-  return 'info';
-}
-
-function rangeText(pos) {
-  if (pos === 'above') return '高于前20日高点';
-  if (pos === 'below') return '低于前20日低点';
-  if (pos === 'inside') return '区间内';
-  return '—';
-}
-
 function numTone(value) {
   if (!Number.isFinite(value) || value === 0) return '';
   return value > 0 ? 'val-pos' : 'val-neg';
@@ -1396,39 +1375,6 @@ function formatPct(value, digits = 2, signed = false) {
   return sign + pct.toFixed(digits) + '%';
 }
 
-function formatFactorValue(value, format) {
-  if (!Number.isFinite(value)) return 'N/A';
-  if (format === 'percent') {
-    const pct = value * 100;
-    return (pct > 0 ? '+' : '') + pct.toFixed(2) + '%';
-  }
-  if (format === 'percent3') {
-    const pct = value * 100;
-    return (pct > 0 ? '+' : '') + pct.toFixed(3) + '%';
-  }
-  return value.toFixed(6);
-}
-
-function formatFactorCompact(value, format) {
-  if (!Number.isFinite(value)) return '—';
-  if (format === 'percent') {
-    const pct = value * 100;
-    return (pct > 0 ? '+' : '') + pct.toFixed(1) + '%';
-  }
-  if (format === 'percent3') {
-    const pct = value * 100;
-    return (pct > 0 ? '+' : '') + pct.toFixed(2) + '%';
-  }
-  return value.toFixed(3);
-}
-
-function formatPrice(value) {
-  if (!Number.isFinite(value)) return '—';
-  if (value >= 1000) return value.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
-  if (value >= 1) return value.toLocaleString('zh-CN', { maximumFractionDigits: 4 });
-  return value.toPrecision(5);
-}
-
 function formatVolume(value) {
   if (!Number.isFinite(value) || value <= 0) return '—';
   if (value >= 1e9) return (value / 1e9).toFixed(2) + 'B';
@@ -1445,26 +1391,18 @@ function formatMcap(value) {
   return '$' + value.toFixed(0);
 }
 
-let observer = null;
-onMounted(() => {
-  const el = sectionEl.value;
-  if (!el) return;
-  const isPreviewDemo = new URLSearchParams(window.location.search).get('demo') === '1';
-  const maybeAutoLoad = () => {
-    if (el.classList.contains('active') && !hasLoadedOnce.value && !loading.value) {
-      guestDemoOnly.value = !isLiveAllowed();
+watch(
+  [() => journalNav.activeTab, () => journalNav.cloudSignedIn],
+  ([tab]) => {
+    guestDemoOnly.value = !isLiveAllowed();
+    if (tab === 'factors-view' && !hasLoadedOnce.value && !loading.value) {
+      const isPreviewDemo = journalNav.previewDemo || new URLSearchParams(window.location.search).get('demo') === '1';
       if (isPreviewDemo || guestDemoOnly.value) loadDemo();
       else fetchData(false);
     }
-  };
-  maybeAutoLoad();
-  observer = new MutationObserver(maybeAutoLoad);
-  observer.observe(el, { attributes: true, attributeFilter: ['class'] });
-});
-
-onBeforeUnmount(() => {
-  observer?.disconnect();
-});
+  },
+  { immediate: true },
+);
 </script>
 
 <style scoped>

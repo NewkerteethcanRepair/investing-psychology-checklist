@@ -1,10 +1,8 @@
 import {readMindset, recentTags} from './mindset.mjs';
 import { holdingRows } from './portfolio.mjs';
-import { shallowRef, shallowReactive, onMounted, reactive } from 'vue';
+import { shallowRef, shallowReactive, onMounted, reactive, watch } from 'vue';
 import { cloudMode, accountRequest } from './account.mjs';
 import { $, esc, id, stamp, isExecutionRecord, today, tradeLabel, $$ } from './journalFormat';
-import { validateOrderHistory, orderHistoryFromTrades } from './orderHistory.mjs';
-import { overlappingExecutions } from './orderExecutions.mjs';
 import { journalClient } from './cloudJournal.mjs';
 import { localJournal } from './localJournal.mjs';
 import { initDecisionCards } from './decisionCards.mjs';
@@ -20,6 +18,8 @@ import { mountTradeEditor } from './tradeEditor';
 import { mountTradeEvents } from './tradeEvents';
 import { mountJournalTransfer } from './journalTransfer';
 import { journalDates } from './journalDates';
+import { createJournalSession } from './journalSession.mjs';
+import { journalNav } from './journalNavigation';
 
 export default function useJournal(backfillEditor, adjustmentEditor, archiveEditor, accountPanel) {
   const portfolio = shallowReactive({
@@ -36,27 +36,24 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
   const executionRecords = shallowRef([]);
   const audit = shallowReactive({decisions: []});
   onMounted(() => {
-    // Keep a single session per mount. Reloads replace arrays, so handlers read through state.
-    const state = {
-      trades: [],
-      orderHistory: null,
-      storedOrders: false,
-      repairNeeded: false,
-      ruleTemplates: [],
-      editingId: null,
-      archivedEditingId: null,
-      journalReady: false,
-      writingJournal: false,
-      journalUser: null,
-      journal: null,
-    };
-
     // 切换模式时整页导航，避免把上一个账号的内存数据带入另一份日志。
     const requested = new URLSearchParams(location.search).get("cloud");
     const preview = process.env.NODE_ENV === "development" && new URLSearchParams(location.search).get("demo") === "1";
     const demo = process.env.NODE_ENV === "development" && preview ? require("./previewJournal.mjs") : null;
     const cloud = !preview && (requested === null ? cloudMode() : requested === "1");
     const destination = preview ? "示例预览" : !cloud ? "本机" : process.env.NODE_ENV === "development" ? "本地 D1" : "云端";
+    const draftBox = $("#local-drafts");
+    const draftList = $("#draft-list");
+    const draftLabels = {backfill: "补录决策", entry: "记录决策", edit: "修改或补充", reentry: "重新开仓", add: "加仓", reduce: "减仓", adjustment: "止盈止损", review: "决策复盘"};
+    let draftTimer;
+    let renderDraftsRef = () => {};
+    const drafts = journalDrafts(() => state.journalUser?.id, () => {
+      clearTimeout(draftTimer);
+      draftTimer = setTimeout(() => renderDraftsRef(), 180);
+    }, demo?.previewStorage());
+    const session = createJournalSession({ drafts, clock: stamp, today, createId: id });
+    const state = session.state;
+    journalNav.setSessionFlags({ cloudSignedIn: false, previewDemo: preview });
     function notifyJournalSaved(message) {
       notifySaved(message.includes(destination) ? message : `${message}（${destination}）`);
     }
@@ -68,10 +65,8 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       if (cloud) $("#cloud-login").classList.remove("hidden");
     }
     async function loadJournal() {
-      const data = await state.journal.load();
-      const history = data.orders ? validateOrderHistory(data.orders) : orderHistoryFromTrades(data.trades);
-      state.journalUser = data.user;
-      if (!state.journalReady && !preview) {
+      const { firstReady } = await session.load();
+      if (firstReady && !preview) {
         try {
           preferences.favorites = readMindset(JSON.parse(localStorage.getItem(favoriteKey())));
         } catch { preferences.failed = true; }
@@ -87,13 +82,8 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
         } catch { /* Ignore unreadable local risk settings */ }
       }
       if (cloud) cloudMode(true);
-      state.trades = data.trades;
-      state.orderHistory = history;
-      state.storedOrders = Boolean(data.orders);
-      state.repairNeeded = Boolean(history) && overlappingExecutions(state.trades);
-      state.ruleTemplates = data.templates;
-      if (!state.journalReady) decisionCheck.restore();
-      state.journalReady = true;
+      journalNav.setSessionFlags({ cloudSignedIn: cloud && !preview, previewDemo: preview });
+      if (firstReady) decisionCheck.restore();
       render();
       if (preview) {
         $("#sync-title").textContent = "示例预览";
@@ -110,18 +100,11 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       $("#journal-data-actions").classList.remove("hidden");
     }
     async function runJournalWrite(task) {
-      if (!state.journalReady || !state.journalUser) throw new Error("日志尚未就绪，请检查上方存储状态。");
-      if (state.writingJournal) throw new Error("另一项保存操作正在进行，请稍后重试。");
-      state.writingJournal = true;
-      try {
-        return await task();
-      } finally {
-        state.writingJournal = false;
-      }
+      return session.runWrite(task);
     }
     async function openJournal() {
       try {
-        state.journal = preview ? await demo.previewJournal() : cloud ? journalClient() : localJournal();
+        session.setPersistence(preview ? await demo.previewJournal() : cloud ? journalClient() : localJournal());
         await loadJournal();
         if (preview) {
           const initialTab = location.hash === "#orders"
@@ -146,30 +129,13 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       getTrades: () => state.trades.filter(t => !isExecutionRecord(t)),
       getTemplates: () => state.ruleTemplates,
       async saveTemplate(template) {
-        await runJournalWrite(async () => {
-          const next = [...state.ruleTemplates, template];
-          await state.journal.save({templates: next});
-          state.ruleTemplates = next;
-        });
+        await session.saveTemplate(template);
         notifyJournalSaved("规则模板已保存 · " + template.name);
       },
     });
     async function saveQuickTrade(trade, previous, delta, refresh = render) {
       try {
-        await runJournalWrite(async () => {
-          const index = previous ? state.trades.indexOf(previous) : 0;
-          if (index < 0) throw new Error("记录已更新，请重新打开。");
-          const parent = parentTradeId(trade);
-          if (parent && (!previous || parentTradeId(previous) !== parent) &&
-            !state.trades.some(t => t.id === parent && canAttachPositionReview(t, trade.id))) {
-            throw new Error("这笔原交易已不可关联，请重新选择。");
-          }
-          if (parent && state.trades.some(t => parentTradeId(t) === trade.id)) {
-            throw new Error("这笔交易已有加减仓记录，请从卡片内补录新的操作。");
-          }
-          await state.journal.save({trades: [trade]});
-          state.trades.splice(index, previous ? 1 : 0, trade);
-        });
+        await session.saveTrade(trade, previous);
         refresh();
         return true;
       } catch (error) {
@@ -181,10 +147,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
     const quickRecord = mountQuickRecord($("#quick-record"), {getTrades: () => state.trades, id, today, stamp, save: saveQuickTrade, notifySaved: notifyJournalSaved});
     async function saveBatch(entries) {
       try {
-        await runJournalWrite(async () => {
-          await state.journal.save({trades: entries});
-          state.trades.unshift(...entries);
-        });
+        await session.saveBatch(entries);
       } catch (error) {
         reportError(error);
         alert(error.message);
@@ -193,14 +156,6 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       render();
       return true;
     }
-    const draftBox = $("#local-drafts");
-    const draftList = $("#draft-list");
-    const draftLabels = {backfill: "补录决策", entry: "记录决策", edit: "修改或补充", reentry: "重新开仓", add: "加仓", reduce: "减仓", adjustment: "止盈止损", review: "决策复盘"};
-    let draftTimer;
-    const drafts = journalDrafts(() => state.journalUser?.id, () => {
-      clearTimeout(draftTimer);
-      draftTimer = setTimeout(renderDrafts, 180);
-    }, demo?.previewStorage());
     function renderDrafts() {
       const entries = drafts.list();
       $("#draft-count").textContent = entries.length;
@@ -227,6 +182,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
           ${available ? `<button class="secondary" type="button" data-continue="${esc(key)}">继续填写</button>` : '<small>原记录已归档或不存在</small>'}</div>`;
       }).join("");
     }
+    renderDraftsRef = renderDrafts;
     draftBox.addEventListener("toggle", renderDrafts);
     draftList.addEventListener("click", event => {
       const key = event.target.closest("[data-continue]")?.dataset.continue;
@@ -314,12 +270,48 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       views.renderExecutions();
       views.renderAnalysis();
     }
-    function setTab(tabId) {
+    function applyTab(tabId) {
       $$(".tab").forEach((b) =>
         b.classList.toggle("active", b.dataset.tab === tabId),
       );
       $$(".view").forEach((v) => v.classList.toggle("active", v.id === tabId));
     }
+    function setTab(tabId) {
+      journalNav.setTab(tabId);
+      applyTab(tabId);
+    }
+    watch(() => journalNav.activeTab, applyTab, { immediate: true });
+    watch(() => journalNav.openLoginSeq, seq => {
+      if (!seq || state.writingJournal) return;
+      const accountDetails = $("#cloud-account");
+      if (accountDetails) accountDetails.open = true;
+      accountPanel.value?.open();
+    });
+    watch(() => journalNav.entryPrefill, req => {
+      if (!req?.symbol) return;
+      decisionCheck.prefillSymbol(req.symbol);
+    });
+    journalNav.inspectHandler = (tradeId, { view = 'history-view' } = {}) => {
+      if (view === 'analysis-view') {
+        setTab('analysis-view');
+        const detail = $(`#review-reconciliation [data-id="${CSS.escape(tradeId)}"] .archive-entry`);
+        if (detail) {
+          detail.open = true;
+          detail.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+        return;
+      }
+      setTab('history-view');
+      let card = $('#trade-list [data-id="' + CSS.escape(tradeId) + '"]');
+      if (!card) {
+        $('#search').value = '';
+        $('#review-filter').checked = false;
+        views.renderHistory();
+        card = $('#trade-list [data-id="' + CSS.escape(tradeId) + '"]');
+      }
+      card?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      card?.animate([{ outline: '3px solid #148678' }, { outline: '3px solid transparent' }], 2000);
+    };
     async function confirmTradeDeletion(button, message, confirmText) {
       if (button.disabled) return false;
       button.disabled = true;
@@ -334,7 +326,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
     const list = mountTradeList({state, decisionCards});
     const views = mountJournalViews({state, executionRecords, decisionCards, drafts, list});
     const editors = mountDecisionEditors({
-      state, saveQuickTrade, render, quickRecord, drafts,
+      session, state, saveQuickTrade, render, notifySaved: notifyJournalSaved, drafts,
       backfillEditor, archiveEditor, adjustmentEditor,
     });
     audit.backfill = record => {
@@ -346,24 +338,19 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
         editors.openArchive(trade, {correctAmounts:true});
         return;
       }
-      setTab('history-view');
-      $('#search').value = '';
-      $('#review-filter').checked = false;
-      views.renderHistory();
-      const card = $('#trade-list [data-id="' + CSS.escape(trade.id) + '"]');
-      card?.scrollIntoView({block:'center'});
-      card?.animate([{outline:'3px solid #148678'}, {outline:'3px solid transparent'}], 2200);
+      journalNav.locateTrade(trade.id, { view: 'history-view' });
     };
     const tradeEditor = mountTradeEditor({
       state, decisionCards, quickRecord, runJournalWrite, render, confirmTradeDeletion,
     });
     mountTradeEvents({
-      state, drafts, views, editors, tradeEditor, list, decisionCheck, cardEditor, quickRecord, decisionCards,
-      render, setTab, confirmTradeDeletion, saveQuickTrade, runJournalWrite, reportError,
+      session, state, drafts, views, editors, tradeEditor, list, decisionCheck, cardEditor, quickRecord, decisionCards,
+      render, setTab, confirmTradeDeletion, saveQuickTrade, notifySaved: notifyJournalSaved, reportError,
     });
     mountJournalTransfer({
-      state, drafts, decisionCheck, runJournalWrite, loadJournal, render, setTab,
-      renderExecutions: views.renderExecutions, reportError, setStatus, destination, preview, cloud,
+      session, state, drafts, runJournalWrite, destination, preview, cloud,
+      loadJournal, render, setTab, renderExecutions: views.renderExecutions,
+      reportError, decisionCheck, setStatus,
     });
 
     $("#cloud-login").addEventListener("click", () => {

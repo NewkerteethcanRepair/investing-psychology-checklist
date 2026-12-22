@@ -111,7 +111,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import { ElButton, ElTooltip } from 'element-plus';
-import { commonBiasKeys, reviewBiasHints, reviewBiases, supplementalBiasKeys } from '../composables/reviewBiases';
+import { commonBiasKeys, reviewBiasHints, reviewBiases, supplementalBiasKeys } from '../composables/reviewBiases.mjs';
 
 const props = defineProps({
   modelValue: { type: Array, default: () => [] },

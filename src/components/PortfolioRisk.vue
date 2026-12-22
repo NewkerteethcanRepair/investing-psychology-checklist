@@ -394,6 +394,7 @@
 import { computed, watch } from 'vue';
 import { ElAlert, ElButton, ElInput, ElProgress, ElRadioButton, ElRadioGroup, ElTag } from 'element-plus';
 import { summarizePortfolio } from '../composables/portfolio.mjs';
+import { journalNav } from '../composables/journalNavigation';
 import SymbolFactorStrip from '../modules/alpha-factors/SymbolFactorStrip.vue';
 import { ensureFactorPoolsForSymbols } from '../modules/alpha-factors/factorStore.mjs';
 
@@ -510,27 +511,11 @@ function showPct(value) {
 }
 
 function goToRecord() {
-  document.querySelector('[data-tab="new-view"]')?.click();
+  journalNav.setTab('new-view');
 }
 
 function locate(id) {
-  let card = document.querySelector('#trade-list [data-id="' + CSS.escape(id) + '"]');
-  if (!card) {
-    const search = document.querySelector('#search');
-    const reviewFilter = document.querySelector('#review-filter');
-    if (search?.value) {
-      search.value = '';
-      search.dispatchEvent(new Event('input', { bubbles: true }));
-    }
-    if (reviewFilter?.checked) {
-      reviewFilter.checked = false;
-      reviewFilter.dispatchEvent(new Event('change', { bubbles: true }));
-    }
-    card = document.querySelector('#trade-list [data-id="' + CSS.escape(id) + '"]');
-  }
-  if (!card) return;
-  card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  card.animate([{ outline: '3px solid #148678' }, { outline: '3px solid transparent' }], 2000);
+  journalNav.locateTrade(id, { view: 'history-view' });
 }
 </script>
 

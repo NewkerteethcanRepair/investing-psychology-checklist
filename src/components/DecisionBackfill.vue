@@ -200,7 +200,7 @@
 
 <script setup>
 import BiasTagPicker from './BiasTagPicker.vue';
-import { readBiasTags } from '../composables/reviewBiases';
+import { readBiasTags } from '../composables/reviewBiases.mjs';
 import { computed, nextTick, reactive, ref } from 'vue';
 import { estimateFieldClass, exitPlanFields, legacyExitActions, newBackfillActions, outcomes, pnlDirections } from '../composables/decisionFields.mjs';
 import { localDay } from '../composables/journalDates';
