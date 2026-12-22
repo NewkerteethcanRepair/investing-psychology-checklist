@@ -264,8 +264,9 @@ assert.ok(btcRegime.poolRegime);
 assert.ok(Number.isFinite(btcRegime.poolRegime.meanIC30));
 assert.ok(Number.isFinite(btcRegime.factorStats.brk.recent30IC));
 
-// 8. 1D ATR% and Top-5 intraday drawdown (MAE) metrics in evaluation report.
+// 8. 1D & 4D ATR% and Top-5 intraday drawdown (MAE) metrics in evaluation report.
 assert.ok(defaultEval.coins.every(c => Number.isFinite(c.atr14Pct) && c.atr14Pct > 0));
+assert.ok(defaultEval.coins.every(c => Number.isFinite(c.atr4dPct) && c.atr4dPct > c.atr14Pct));
 for (const row of defaultEval.leaderboard) {
   assert.ok(row.avgTop5Mae === null || row.avgTop5Mae <= 0);
   assert.ok(row.top5Hit4Rate === null || (row.top5Hit4Rate >= 0 && row.top5Hit4Rate <= 1));

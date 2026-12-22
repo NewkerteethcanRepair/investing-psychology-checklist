@@ -299,9 +299,11 @@ function buildFusedCoinSeries(coin, factorOptions) {
     const highVals = points.map(p => p.high).filter(Number.isFinite);
     const lowVals = points.map(p => p.low).filter(Number.isFinite);
     const atrPctVals = points.map(p => p.atr14Pct).filter(Number.isFinite);
+    const atr4dPctVals = points.map(p => p.atr4dPct).filter(Number.isFinite);
     const high = highVals.length ? mean(highVals) : close;
     const low = lowVals.length ? mean(lowVals) : close;
     const atr14Pct = atrPctVals.length ? mean(atrPctVals) : null;
+    const atr4dPct = atr4dPctVals.length ? mean(atr4dPctVals) : null;
     const prevHighVals = points.map(p => p.prevHigh).filter(Number.isFinite);
     const prevLowVals = points.map(p => p.prevLow).filter(Number.isFinite);
     const prevHigh = prevHighVals.length ? mean(prevHighVals) : null;
@@ -323,6 +325,7 @@ function buildFusedCoinSeries(coin, factorOptions) {
       low,
       close,
       atr14Pct,
+      atr4dPct,
       logRet,
       prevHigh,
       prevLow,
@@ -470,6 +473,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
       last: coin.last,
       close: latest.close,
       atr14Pct: latest.atr14Pct ?? null,
+      atr4dPct: latest.atr4dPct ?? null,
       ts: latest.ts,
       volCcy24h: coin.volCcy24h,
       volByExchange: coin.volByExchange,

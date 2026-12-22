@@ -688,13 +688,26 @@
               <span>前 20 日低点：<b>{{ formatPrice(selectedCoin.prevLow) }}</b></span>
               <span>前 20 日高点：<b>{{ formatPrice(selectedCoin.prevHigh) }}</b></span>
               <span v-if="Number.isFinite(selectedCoin.atr14Pct)">
-                1D ATR(14) 波动：<b>{{ formatPct(selectedCoin.atr14Pct, 1) }}</b>
+                1D ATR 波动：<b>{{ formatPct(selectedCoin.atr14Pct, 1) }}</b>
+              </span>
+              <span v-if="Number.isFinite(selectedCoin.atr4dPct)">
+                4D ATR 波动：<b>{{ formatPct(selectedCoin.atr4dPct, 1) }}</b>
               </span>
               <span v-if="query.assetClass === 'crypto' && Number.isFinite(selectedCoin.latestFundingRate)">
                 最新 8h 均费率：<b :class="numTone(-selectedCoin.latestFundingRate)">{{ formatPct(selectedCoin.latestFundingRate, 4, true) }}</b>
               </span>
               <span>AF_1118 5因子分：<b>{{ selectedCoin.af1118Score !== null ? selectedCoin.af1118Score.toFixed(1) : '—' }}</b></span>
               <span v-if="query.assetClass === 'crypto'">7 因子综合分：<b>{{ selectedCoin.compositeScore !== null ? selectedCoin.compositeScore.toFixed(1) : '—' }}</b></span>
+              <el-button
+                v-if="!selectedTimingEval"
+                link
+                type="primary"
+                size="small"
+                :loading="selectedTimingLoading"
+                @click="refreshSelectedTiming()"
+              >
+                按需查看 4H/1H
+              </el-button>
             </div>
           </div>
         </section>
@@ -704,17 +717,9 @@
           <div class="block-head">
             <div>
               <h3>3. {{ query.assetClass === 'stock' ? '股票合约池 · 5 因子横截面排名' : '加密货币蓝筹池 · 7 因子横截面排名' }}</h3>
-              <small>点击任意行查看单标的明细；自动扫描综合分前 6 名的 4H/1H 近期买点防追高，其余标的点击「查买点」或「扫描全部买点」即可。</small>
+              <small>点击任意行查看单标的明细；1D / 4D ATR 波动直接由日线本地计算，零额外请求，可用于评估正常振幅与止损宽幅。</small>
             </div>
             <div class="coin-table-tools">
-              <el-button
-                size="small"
-                plain
-                :loading="timingScan.running"
-                @click="scanAllTiming()"
-              >
-                {{ timingScan.running ? `扫描买点 ${timingScan.done}/${timingScan.total}` : (allCoinsHaveTiming ? '刷新全部买点' : '扫描全部买点') }}
-              </el-button>
               <el-select
                 v-model="activeCoinSort"
                 size="small"
@@ -827,50 +832,36 @@
             </el-table-column>
 
             <el-table-column
-              label="近期买点 (4H/1H)"
-              min-width="148"
-              align="left"
+              label="1D / 4D ATR 波动"
+              min-width="142"
+              align="right"
             >
               <template #default="{ row }">
-                <div
-                  v-if="rowTimingHint(row)"
-                  class="timing-cell"
+                <el-tooltip
+                  v-if="Number.isFinite(row.atr14Pct) || Number.isFinite(row.atr4dPct)"
+                  :content="atrTooltip(row)"
+                  placement="top"
+                  :show-after="150"
                 >
-                  <el-tooltip
-                    :content="rowTimingHint(row).tooltip"
-                    placement="top"
-                    :show-after="150"
-                  >
-                    <el-tag
-                      size="small"
-                      :type="rowTimingHint(row).tagType"
-                      effect="light"
+                  <div class="atr-cell">
+                    <div>
+                      <span class="atr-tag">1D</span>
+                      <b :class="atrTone(row.atr14Pct)">{{ formatPct(row.atr14Pct, 1) }}</b>
+                    </div>
+                    <div
+                      v-if="Number.isFinite(row.atr4dPct)"
+                      class="cell-sub timing-cell-sub"
                     >
-                      {{ rowTimingHint(row).badge }}
-                    </el-tag>
-                  </el-tooltip>
-                  <div
-                    v-if="rowTimingHint(row).subText"
-                    class="cell-sub timing-cell-sub"
-                  >
-                    {{ rowTimingHint(row).subText }}
+                      4D {{ formatPct(row.atr4dPct, 1) }}
+                    </div>
                   </div>
-                </div>
+                </el-tooltip>
                 <span
-                  v-else-if="rowTimingLoading(row)"
+                  v-else
                   class="cell-sub"
                 >
-                  获取 4H/1H 中…
+                  —
                 </span>
-                <el-button
-                  v-else
-                  link
-                  type="primary"
-                  size="small"
-                  @click.stop="loadRowTiming(row)"
-                >
-                  查买点
-                </el-button>
               </template>
             </el-table-column>
 
@@ -1010,7 +1001,7 @@ import { FACTOR_META } from './factors.mjs';
 import { evaluateFactorUniverse } from './evaluation.mjs';
 import { loadMarketUniverse } from './okxMarket.mjs';
 import { buildDemoUniverse } from './demoUniverse.mjs';
-import { ensureEntryTiming, ensureEntryTimingsBatch, factorState, isAlphaLiveAllowed, setFactorPool } from './factorStore.mjs';
+import { ensureEntryTiming, factorState, isAlphaLiveAllowed, setFactorPool } from './factorStore.mjs';
 import { evaluateEntryTiming, formatTimingPrice, summarizeTimingHint } from './entryTiming.mjs';
 
 const factorMeta = FACTOR_META;
@@ -1089,69 +1080,30 @@ const selectedTimingHint = computed(() => {
   });
 });
 
-const timingScan = reactive({
-  running: false,
-  done: 0,
-  total: 0,
-});
-let timingScanSeq = 0;
-
-function rowTimingHint(coin) {
-  if (!coin?.symbol) return null;
-  const timing = factorState.timingBySymbol[coin.symbol];
-  if (!timing) return null;
-  return summarizeTimingHint(timing, {
-    direction: '做多',
-    atr1dPct: coin.atr14Pct ?? null,
-    score1d: coin.compositeScore ?? null,
-  });
+function atrStopPrice(coin, ratio = coin?.atr14Pct) {
+  if (!coin || !Number.isFinite(coin.close) || !Number.isFinite(ratio) || ratio <= 0) return null;
+  const stop = coin.close * (1 - ratio);
+  return stop > 0 ? stop : null;
 }
 
-function rowTimingLoading(coin) {
-  return Boolean(coin?.symbol && factorState.timingLoading[coin.symbol]);
-}
-
-function loadRowTiming(coin) {
-  if (!coin?.symbol) return;
-  void ensureEntryTiming(coin.symbol, {
-    instType: query.instType,
-    refresh: false,
-    allowDemo: meta.source === 'demo',
-  });
-}
-
-const allCoinsHaveTiming = computed(() => (
-  sortedCoins.value.length > 0 && sortedCoins.value.every(c => Boolean(factorState.timingBySymbol[c.symbol]))
-));
-
-async function scanTimingForSymbols(symbols, { refresh = false } = {}) {
-  const unique = [...new Set(symbols.filter(Boolean))];
-  if (!unique.length) return;
-  const seq = ++timingScanSeq;
-  timingScan.running = true;
-  timingScan.done = 0;
-  timingScan.total = unique.length;
-  try {
-    await ensureEntryTimingsBatch(unique, {
-      instType: query.instType,
-      refresh,
-      allowDemo: meta.source === 'demo',
-      concurrency: 3,
-      delayMs: 150,
-      onProgress: ({ done, total }) => {
-        if (seq !== timingScanSeq) return;
-        timingScan.done = done;
-        timingScan.total = total;
-      },
-    });
-  } finally {
-    if (seq === timingScanSeq) timingScan.running = false;
+function atrTooltip(coin) {
+  const parts = [];
+  if (Number.isFinite(coin.atr14Pct)) {
+    const stop1d = atrStopPrice(coin, coin.atr14Pct);
+    parts.push(`1日 ATR(14) ${formatPct(coin.atr14Pct, 1)}${stop1d !== null ? `（1×ATR 参考损 ${formatPrice(stop1d)}）` : ''}`);
   }
+  if (Number.isFinite(coin.atr4dPct)) {
+    const stop4d = atrStopPrice(coin, coin.atr4dPct);
+    parts.push(`4日 ATR ${formatPct(coin.atr4dPct, 1)}${stop4d !== null ? `（4日波幅参考损 ${formatPrice(stop4d)}）` : ''}`);
+  }
+  return parts.join('；');
 }
 
-function scanAllTiming() {
-  const symbols = sortedCoins.value.map(c => c.symbol);
-  void scanTimingForSymbols(symbols, { refresh: allCoinsHaveTiming.value });
+function atrTone(atrPct) {
+  if (!Number.isFinite(atrPct)) return '';
+  if (atrPct >= 0.08) return 'val-neg';
+  if (atrPct >= 0.05) return 'val-warn';
+  return '';
 }
 
 function refreshSelectedTiming() {
@@ -1244,31 +1196,6 @@ const selectedCoin = computed(() => {
   if (!sortedCoins.value.length) return null;
   return sortedCoins.value.find(c => c.instId === selectedInstId.value) || sortedCoins.value[0];
 });
-
-watch(
-  [() => selectedCoin.value?.symbol, () => meta.source, () => query.instType],
-  ([sym, source, instType]) => {
-    if (!sym || !source) return;
-    void ensureEntryTiming(sym, { instType, allowDemo: source === 'demo' });
-  },
-  { immediate: true },
-);
-
-watch(
-  [() => report.value.coins, () => meta.source, () => query.instType],
-  ([coins, source]) => {
-    if (!Array.isArray(coins) || !coins.length || !source) return;
-    const topByScore = [...coins]
-      .sort((a, b) => (Number.isFinite(b.compositeScore) ? b.compositeScore : -Infinity) - (Number.isFinite(a.compositeScore) ? a.compositeScore : -Infinity))
-      .slice(0, 6)
-      .map(c => c.symbol);
-    const missing = topByScore.filter(sym => !factorState.timingBySymbol[sym]);
-    if (missing.length) {
-      void scanTimingForSymbols(missing, { refresh: false });
-    }
-  },
-  { immediate: true },
-);
 
 watch(sortedCoins, list => {
   if (!list.length) return;
@@ -1730,6 +1657,9 @@ onBeforeUnmount(() => {
 .val-neg {
   color: var(--neg-ink, #b42318);
 }
+.val-warn {
+  color: var(--surface-warn-ink, #b45309);
+}
 .coin-panel-actions,
 .coin-table-tools {
   display: flex;
@@ -1894,10 +1824,16 @@ onBeforeUnmount(() => {
   color: var(--ink, #172e28);
   font-variant-numeric: tabular-nums;
 }
-.timing-cell {
-  display: grid;
-  justify-items: start;
-  gap: 3px;
+.atr-cell {
+  display: inline-grid;
+  justify-items: end;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.atr-tag {
+  margin-right: 4px;
+  font-size: 11px;
+  color: var(--muted, #57686b);
 }
 .timing-cell-sub {
   font-variant-numeric: tabular-nums;

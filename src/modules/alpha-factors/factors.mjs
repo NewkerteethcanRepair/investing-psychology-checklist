@@ -153,6 +153,7 @@ export function computeFactorSeries(rawCandles, options = {}) {
 
   const n = candles.length;
   const tr = new Array(n).fill(null);
+  const tr4 = new Array(n).fill(null);
   const migrationBar = new Array(n).fill(null);
   const bullRej = new Array(n).fill(null);
   const bearRej = new Array(n).fill(null);
@@ -170,10 +171,22 @@ export function computeFactorSeries(rawCandles, options = {}) {
     const width = high - low;
     const validWidth = width === 0 ? null : width;
 
-    // True Range (ta.tr(true))
+    // True Range (ta.tr(true)) & 4-day rolling True Range
     tr[i] = prev
       ? Math.max(width, Math.abs(high - prev.close), Math.abs(low - prev.close))
       : width;
+    if (i >= 3) {
+      let high4 = -Infinity;
+      let low4 = Infinity;
+      for (let j = i - 3; j <= i; j++) {
+        if (candles[j].high > high4) high4 = candles[j].high;
+        if (candles[j].low < low4) low4 = candles[j].low;
+      }
+      const prev4Close = i >= 4 ? candles[i - 4].close : null;
+      tr4[i] = prev4Close !== null
+        ? Math.max(high4 - low4, Math.abs(high4 - prev4Close), Math.abs(low4 - prev4Close))
+        : (high4 - low4);
+    }
 
     // 1. Breakout 20
     let prevHigh = null;
@@ -204,6 +217,8 @@ export function computeFactorSeries(rawCandles, options = {}) {
     // 3. IBS Sequence (SEQ10)
     const atrSum = strictSum(tr, i, 14);
     const atrSimple = atrSum !== null ? atrSum / 14.0 : null;
+    const atr4dSum = strictSum(tr4, i, 14);
+    const atr4dSimple = atr4dSum !== null ? atr4dSum / 14.0 : null;
     if (validWidth !== null) {
       const ibs = (close - low) / validWidth;
       const body = Math.abs(close - open) / validWidth;
@@ -266,6 +281,8 @@ export function computeFactorSeries(rawCandles, options = {}) {
       logRet: logReturns[i],
       atr14: atrSimple,
       atr14Pct: atrSimple !== null && close > 0 ? atrSimple / close : null,
+      atr4d: atr4dSimple,
+      atr4dPct: atr4dSimple !== null && close > 0 ? atr4dSimple / close : null,
       prevHigh,
       prevLow,
       rangePosition,
