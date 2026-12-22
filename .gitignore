@@ -29,3 +29,6 @@ Thumbs.db
 
 # Temporary local CloudBase export client
 /public/legacy-export
+
+# Local agent skills
+/.agents/
