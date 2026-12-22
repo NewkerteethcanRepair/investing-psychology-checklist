@@ -124,6 +124,13 @@
       </button>
       <button
         class="tab"
+        data-tab="factors-view"
+        type="button"
+      >
+        因子排名
+      </button>
+      <button
+        class="tab"
         data-tab="history-view"
         type="button"
       >
@@ -149,13 +156,6 @@
         type="button"
       >
         OKX 统计
-      </button>
-      <button
-        class="tab"
-        data-tab="factors-view"
-        type="button"
-      >
-        因子排名
       </button>
     </nav>
 

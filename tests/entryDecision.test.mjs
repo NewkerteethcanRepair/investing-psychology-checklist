@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {buildEntryDecision} from '../src/composables/entryDecision.mjs';
+import {buildEntryDecision, normalizeAssetInput} from '../src/composables/entryDecision.mjs';
 import {localMinute} from '../src/composables/decisionFields.mjs';
 import {decisionFormMarkup} from '../src/composables/decisionFormMarkup.mjs';
 import {expectedPnlMarkup} from '../src/composables/decisionPnl.mjs';
@@ -34,6 +34,11 @@ assert.equal(closed.status, 'closed');
 assert.equal(closed.psychology.decisionCheck.executedAt, input.at);
 assert.match(decisionFormMarkup(), /data-mindset/);
 assert.match(decisionFormMarkup(), /data-factor-preview/);
+assert.match(decisionFormMarkup(), /data-copy-latest/);
+assert.equal(normalizeAssetInput('btc'), 'BTC');
+assert.equal(normalizeAssetInput('eth-usdt-swap'), 'ETH-USDT-SWAP');
+assert.equal(normalizeAssetInput('贵州茅台'), '贵州茅台');
+assert.equal(buildEntryDecision(null, { ...input, asset: 'sol' }, () => 'lower').trade.asset, 'SOL');
 const snap = { symbol: 'BTC', assetClass: 'crypto', compositeScore: 78.5, values: { brk: 0.03 } };
 const withSnap = buildEntryDecision(null, { ...input, factorSnapshot: snap }, () => 'snapped').trade;
 assert.deepEqual(withSnap.psychology.decisionCheck.factorSnapshot, snap);

@@ -3,7 +3,7 @@ import { tradeDirections } from './reconciliationReturns.mjs';
 
 export function decisionFormMarkup() {
   return `<form data-decision-check>
-    <div class="draft-bar"><small data-draft-status role="status"></small><button type="button" class="quiet" data-discard hidden>放弃草稿</button></div>
+    <div class="draft-bar"><small data-draft-status role="status"></small><span class="draft-bar-actions"><button type="button" class="quiet" data-copy-latest hidden>复用上一笔</button><button type="button" class="quiet" data-discard hidden>放弃草稿</button></span></div>
     <div class="entry-pending" hidden></div>
     <fieldset class="quick-choice stage-choice"><legend>要记录什么？</legend><div class="quick-options">
       ${Object.entries(actions).map(([key, label]) => `<label><input type="radio" name="action" value="${key}" required> ${label}</label>`).join('')}

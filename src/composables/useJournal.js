@@ -358,7 +358,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       state, decisionCards, quickRecord, runJournalWrite, render, confirmTradeDeletion,
     });
     mountTradeEvents({
-      state, drafts, views, editors, tradeEditor, list, cardEditor, quickRecord, decisionCards,
+      state, drafts, views, editors, tradeEditor, list, decisionCheck, cardEditor, quickRecord, decisionCards,
       render, setTab, confirmTradeDeletion, saveQuickTrade, runJournalWrite, reportError,
     });
     mountJournalTransfer({

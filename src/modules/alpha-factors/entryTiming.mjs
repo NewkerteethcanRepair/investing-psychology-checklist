@@ -426,6 +426,73 @@ export function evaluateEntryTiming(timing, {
 }
 
 /**
+ * Compact, plain-language 4H/1H entry hint for ranking table cells & quick action summaries.
+ */
+export function summarizeTimingHint(timing, {
+  direction = '做多',
+  atr1dPct = null,
+  score1d = null,
+} = {}) {
+  if (!timing) return null;
+  const evalResult = evaluateEntryTiming(timing, { direction, atr1dPct, score1d });
+  if (!evalResult) return null;
+
+  const dir = direction === '做空' ? 'short' : 'long';
+  const stretch = timing.stretch4hAtr;
+  const trigger = dir === 'short' ? timing.trigger1hShort : timing.trigger1hLong;
+  const isOverheated = dir === 'short'
+    ? (Number.isFinite(stretch) && stretch <= -1.4)
+    : (Number.isFinite(stretch) && stretch >= 1.4);
+
+  let badge = '可关注';
+  if (evalResult.verdict === 'avoid') {
+    badge = isOverheated ? '过热别追' : '波动偏大';
+  } else if (evalResult.verdict === 'wait') {
+    badge = isOverheated ? '等回踩' : '等1H企稳';
+  } else if (evalResult.verdict === 'caution') {
+    badge = timing.btcTrend4h === (dir === 'short' ? 'up' : 'down') ? '大盘逆风' : '谨慎控仓';
+  }
+
+  let subText = '';
+  if (isOverheated && Number.isFinite(timing.ema20_4h)) {
+    subText = `回踩看 ${formatTimingPrice(timing.ema20_4h)}`;
+  } else if (trigger === 'pulling_back' && Number.isFinite(timing.ema20_1h)) {
+    subText = `站回 ${formatTimingPrice(timing.ema20_1h)} 再看`;
+  } else if (Number.isFinite(evalResult.swingStopPrice) && Number.isFinite(evalResult.swingStopPct)) {
+    subText = `参考损 ${formatTimingPrice(evalResult.swingStopPrice)} (-${pct1(evalResult.swingStopPct)})`;
+  } else if (Number.isFinite(evalResult.normalDipPct)) {
+    subText = `4H波幅约 ${pct1(evalResult.normalDipPct)}`;
+  }
+
+  const pullbackZone = Number.isFinite(timing.pullbackLow4h) && Number.isFinite(timing.pullbackHigh4h)
+    ? `${formatTimingPrice(timing.pullbackLow4h)} ~ ${formatTimingPrice(timing.pullbackHigh4h)}`
+    : '';
+  const safeLev = Number.isFinite(evalResult.normalDipPct) && evalResult.normalDipPct > 0
+    ? Math.max(1, Math.min(5, Math.floor((0.08 / evalResult.normalDipPct) * 2) / 2))
+    : null;
+  const tooltip = [
+    evalResult.verdictLabel,
+    ...evalResult.items.map(item => `${item.label}：${item.text}`),
+  ].join('；');
+
+  return {
+    badge,
+    tagType: evalResult.tagType,
+    verdict: evalResult.verdict,
+    verdictLabel: evalResult.verdictLabel,
+    subText,
+    pullbackZone,
+    pullbackPrice: timing.ema20_4h,
+    swingStopPrice: evalResult.swingStopPrice,
+    swingStopPct: evalResult.swingStopPct,
+    normalDipPct: evalResult.normalDipPct,
+    safeLev,
+    tooltip,
+    evalResult,
+  };
+}
+
+/**
  * Deterministic synthetic 4H + 1H timing data for ?demo=1 preview mode.
  */
 export function buildDemoTiming(symbol, basePrice = 100) {

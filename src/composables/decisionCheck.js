@@ -17,7 +17,7 @@ import { changesPosition, listParentTrades, currentExitPlan, positionRecordDetai
 import { localMinute, investmentText, displayTime, actions, readPositionExit, exitPlanFields, planFields, planFieldMarkup } from './decisionFields.mjs';
 import AddPositionPlan from '../components/AddPositionPlan.vue';
 import { currentNotional, previewAdd } from './addPosition.mjs';
-import { buildEntryDecision } from './entryDecision.mjs';
+import { buildEntryDecision, normalizeAssetInput } from './entryDecision.mjs';
 import { computeEntryPreview } from './entrySizing.mjs';
 import { notifySaved as notifyLocalSaved, notifyInfo, notifyWarning, notifyError } from './journalDialogs';
 
@@ -143,6 +143,7 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
   let editingPosition = null;
 
   const draftStatus = form.querySelector('[data-draft-status]');
+  const copyLatest = form.querySelector('[data-copy-latest]');
   const discard = form.querySelector('[data-discard]');
   let draftKey = 'entry';
   const queueEntry = form.elements.queueEntry;
@@ -153,9 +154,64 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
   const isBackfillDialog = () => draftKey === 'backfill';
   const batchMode = () => (!dialog || isBackfillDialog()) && !recordId && !changesPosition(action.value);
   function symbols() {
-    if (!batchMode()) return [asset.value.trim()];
-    const names = asset.value.split(/[，,、；;\s]+/).filter(Boolean);
+    if (!batchMode()) return [normalizeAssetInput(asset.value)];
+    const names = asset.value.split(/[，,、；;\s]+/).map(normalizeAssetInput).filter(Boolean);
     return [...new Map(names.map(name => [name.toUpperCase(), name])).values()];
+  }
+  function latestEntryTrade() {
+    const list = getTrades().filter(t => {
+      const act = t.psychology?.decisionCheck?.action;
+      return !t.psychology?.positionHistory && !t.psychology?.orderExecution && t.psychology?.recordType !== 'execution' &&
+        ['entry', 'reentry'].includes(act);
+    });
+    if (!list.length) return null;
+    return list.sort((a, b) =>
+      (b.psychology?.recordedAt || b.createdAt || '').localeCompare(a.psychology?.recordedAt || a.createdAt || '') ||
+      (b.date || '').localeCompare(a.date || '')
+    )[0];
+  }
+  function updateCopyLatest() {
+    if (!copyLatest) return;
+    copyLatest.hidden = Boolean(dialog || recordId || changesPosition(action.value) || !latestEntryTrade());
+  }
+  function duplicate(trade, { sourceLabel = '' } = {}) {
+    const check = trade?.psychology?.decisionCheck;
+    if (!trade || !check || changesPosition(check.action)) return false;
+    const nextAction = check.action === 'reentry' ? 'reentry' : 'entry';
+    loadRecord(null, nextAction);
+    asset.value = normalizeAssetInput(trade.asset || '');
+    timing.value = trade.psychology?.stage === 'before' ? 'before' : 'after';
+    direction.value = trade.direction || '';
+    investment.value = check.investment ?? '';
+    leverage.value = check.leverage ?? '';
+    entryPrice.value = '';
+    occurred.value = '';
+    alreadyClosed.checked = false;
+    thought.value = check.thought || '';
+    judgment.value = check.judgment || '';
+    resetMindset(check);
+    updatePlan({ invalidation: check.plan?.invalidation || '' });
+    updatePositionFields();
+    updateSizing(false);
+    notes.open = Boolean(thought.value || judgment.value || (!invalidation.disabled && invalidation.value));
+    cache();
+    const label = sourceLabel || `${asset.value || '该笔'}开仓参数`;
+    setFeedback(`已复制${label}（已清空入场价、止盈止损价与时间，按本次实际调整后保存）。`, 'success');
+    notifyInfo(`已复制${label}`);
+    (entryPrice.disabled ? asset : entryPrice).focus({ preventScroll: true });
+    return true;
+  }
+  if (copyLatest) {
+    copyLatest.onclick = () => {
+      if (form.dataset.saving) return;
+      const latest = latestEntryTrade();
+      if (!latest) {
+        notifyWarning('暂时没有可复用的历史开仓记录。');
+        return;
+      }
+      if (!discard.hidden && !window.confirm('用上一笔开仓覆盖当前未保存内容？')) return;
+      duplicate(latest, { sourceLabel: `上一笔（${normalizeAssetInput(latest.asset) || '未命名'}）` });
+    };
   }
   function formatAmount(value) {
     return Number(value).toLocaleString('zh-CN', { maximumFractionDigits: 2 });
@@ -343,6 +399,7 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
 
   function refreshParents(selected = parentField.value) {
     showWarnings();
+    updateCopyLatest();
     const hasParent = changesPosition(action.value);
     const adding = action.value === 'add';
     reduceHost.hidden = adding;
@@ -396,6 +453,7 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
     if (action.value === 'add') syncAdd();
     saveDecision.textContent = !position ? (recordId ? '更新这笔记录' : '保存当下') : planned ? '保存计划' : action.value === 'add' ? '保存加仓' : '保存减仓';
     showWarnings();
+    updateCopyLatest();
     updateBatch();
   }
 
@@ -758,5 +816,5 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
   function refreshRecord(trade) {
     if (trade.id === recordId && discard.hidden) loadRecord(trade);
   }
-  return {open, openBackfill, restore, refreshRecord, reset: () => loadRecord(null, 'entry'), refreshParents, refreshSizing: () => updateSizing(false)};
+  return {open, openBackfill, duplicate, restore, refreshRecord, reset: () => loadRecord(null, 'entry'), refreshParents, refreshSizing: () => updateSizing(false)};
 }

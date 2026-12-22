@@ -3,8 +3,18 @@ import { localMinute } from './decisionFields.mjs';
 import { rememberInitialAmounts } from './reconciliationReturns.mjs';
 
 // Keep form elements and persistence out of the plan history rules.
+export function normalizeAssetInput(raw) {
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed) return '';
+  if (/^[A-Za-z0-9._:/$-]+$/.test(trimmed) && /[a-z]/.test(trimmed)) {
+    return trimmed.toUpperCase();
+  }
+  return trimmed;
+}
+
 export function buildEntryDecision(previous, input, createId) {
-  const {asset, action, direction, thought, judgment, entryMood, investment, leverage, entryPrice, plan, after, at} = input;
+  const {action, direction, thought, judgment, entryMood, investment, leverage, entryPrice, plan, after, at} = input;
+  const asset = normalizeAssetInput(input.asset);
   const old = previous?.psychology.decisionCheck;
   const subjectChanged = previous && (previous.asset !== asset || old.action !== action);
   if (subjectChanged && previous.psychology.processReview?.outcome) {

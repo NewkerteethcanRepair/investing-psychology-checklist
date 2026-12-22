@@ -1,12 +1,13 @@
 <template>
   <details
     class="review-biases"
-    open
+    :open="isOpen"
+    @toggle="onToggle"
   >
     <summary class="bias-summary">
       <span>
         心理行为标签
-        <span class="review-bias-badge">建议勾选（可选）</span>
+        <span class="review-bias-badge">{{ badgeText || (autoOpen ? '选填，按客观行为勾选' : '按计划可留空（选填）') }}</span>
       </span>
       <el-button
         link
@@ -108,17 +109,32 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { ElButton, ElTooltip } from 'element-plus';
 import { commonBiasKeys, reviewBiasHints, reviewBiases, supplementalBiasKeys } from '../composables/reviewBiases';
 
 const props = defineProps({
   modelValue: { type: Array, default: () => [] },
   initialTags: { type: Array, default: () => [] },
+  autoOpen: { type: Boolean, default: true },
+  badgeText: { type: String, default: '' },
 });
 const emit = defineEmits(['update:modelValue']);
 const showGuide = ref(false);
+const isOpen = ref(props.autoOpen || props.initialTags.length > 0 || props.modelValue.length > 0);
 const extraBiasKeys = computed(() => supplementalBiasKeys(props.initialTags));
+
+watch(
+  () => props.autoOpen,
+  shouldOpen => {
+    if (shouldOpen) isOpen.value = true;
+    else if (!props.modelValue.length) isOpen.value = false;
+  },
+);
+
+function onToggle(event) {
+  isOpen.value = Boolean(event?.target?.open);
+}
 
 function toggle(key) {
   const next = props.modelValue.includes(key)

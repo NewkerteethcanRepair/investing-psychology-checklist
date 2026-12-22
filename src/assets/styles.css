@@ -1278,6 +1278,7 @@ header {
 .trade-shortcuts, .draft-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .trade-shortcuts { margin: 12px 0; }
 .draft-bar { justify-content: space-between; color: var(--muted); }
+.draft-bar-actions { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .draft-bar h2 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
 #decision-dialog { width: min(680px, 94vw); max-height: 88dvh; padding: 18px; border: 0; border-radius: 14px; color: var(--ink); }
 #decision-dialog::backdrop { background: #172e2866; }

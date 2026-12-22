@@ -175,6 +175,7 @@ export function decisionReviewMarkup(trade, esc, positionReviews = '', missingPa
     <span class="badge">${archived ? '已归档' : review.outcome ? '已复盘' : '待复盘'}</span></div>
     ${entry ? `<div class="trade-shortcuts">
       <button type="button" class="primary" data-action="reentry">重新开仓</button>
+      <button type="button" class="secondary" data-action="copy-entry">复制开仓</button>
       ${!locked ? editPlan : ''}
       ${!locked && review.outcome !== 'noTrade' ? positionButtons : ''}
     </div>` : ''}

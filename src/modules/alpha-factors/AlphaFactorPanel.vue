@@ -340,7 +340,7 @@
             <div>
               <h3>1. {{ activeFactorMeta.length }} 因子风格与统计检验榜（{{ query.assetClass === 'stock' ? '股票合约池 · 纯 AF_1118' : '加密货币蓝筹池' }} · 主近 {{ evalOpts.lookback }} 日 / 辅近 30 日 · T+{{ evalOpts.horizon }}）</h3>
               <small>
-                主窗口近 {{ evalOpts.lookback }} 日（T+{{ evalOpts.horizon }}，Newey-West lag={{ Math.max(0, evalOpts.horizon - 1) }}）检验长期有效性，近 30 日 IC 作为当下风格顺逆风辅助参考；下方单标的因子值与综合分为最新已收盘 1D 日线池内等权分位，不依赖 T+N。
+                主窗口近 {{ evalOpts.lookback }} 日（T+{{ evalOpts.horizon }}，Newey-West lag={{ Math.max(0, evalOpts.horizon - 1) }}）检验长期有效性（仅用已收盘日线），近 30 日 IC 作为当下风格顺逆风辅助参考；下方单标的因子值与综合分为最新{{ evalOpts.closedOnly ? '已收盘' : '实时' }} 1D 日线池内等权分位，不依赖 T+N。
               </small>
             </div>
             <el-radio-group
@@ -668,6 +668,20 @@
                   <b>{{ sig.label }}：</b>{{ sig.text }}
                 </li>
               </ul>
+              <div
+                v-if="selectedTimingHint"
+                class="af-timing-summary"
+              >
+                <span v-if="selectedTimingHint.pullbackZone">
+                  回踩参考区：<b>{{ selectedTimingHint.pullbackZone }}</b>
+                </span>
+                <span v-if="selectedTimingHint.swingStopPrice !== null && selectedTimingHint.swingStopPct !== null">
+                  1H 结构止损：<b>{{ formatTimingPrice(selectedTimingHint.swingStopPrice) }}</b>（-{{ (selectedTimingHint.swingStopPct * 100).toFixed(1) }}%）
+                </span>
+                <span v-if="selectedTimingHint.normalDipPct !== null">
+                  4H 正常洗盘：<b>约 {{ (selectedTimingHint.normalDipPct * 100).toFixed(1) }}%</b><template v-if="selectedTimingHint.safeLev"> · 防洗盘建议 ≤ <b>{{ selectedTimingHint.safeLev }}×</b></template>
+                </span>
+              </div>
             </div>
 
             <div class="af-card-foot">
@@ -690,9 +704,17 @@
           <div class="block-head">
             <div>
               <h3>3. {{ query.assetClass === 'stock' ? '股票合约池 · 5 因子横截面排名' : '加密货币蓝筹池 · 7 因子横截面排名' }}</h3>
-              <small>点击任意行查看单标的明细；可切换「按全球市值排名」核对 BTC 等头部蓝筹，成交额为单所均值（不累加）。</small>
+              <small>点击任意行查看单标的明细；自动扫描综合分前 6 名的 4H/1H 近期买点防追高，其余标的点击「查买点」或「扫描全部买点」即可。</small>
             </div>
             <div class="coin-table-tools">
+              <el-button
+                size="small"
+                plain
+                :loading="timingScan.running"
+                @click="scanAllTiming()"
+              >
+                {{ timingScan.running ? `扫描买点 ${timingScan.done}/${timingScan.total}` : (allCoinsHaveTiming ? '刷新全部买点' : '扫描全部买点') }}
+              </el-button>
               <el-select
                 v-model="activeCoinSort"
                 size="small"
@@ -801,6 +823,54 @@
                 >
                   AF5 {{ row.af1118Score !== null ? row.af1118Score.toFixed(1) : '—' }}
                 </div>
+              </template>
+            </el-table-column>
+
+            <el-table-column
+              label="近期买点 (4H/1H)"
+              min-width="148"
+              align="left"
+            >
+              <template #default="{ row }">
+                <div
+                  v-if="rowTimingHint(row)"
+                  class="timing-cell"
+                >
+                  <el-tooltip
+                    :content="rowTimingHint(row).tooltip"
+                    placement="top"
+                    :show-after="150"
+                  >
+                    <el-tag
+                      size="small"
+                      :type="rowTimingHint(row).tagType"
+                      effect="light"
+                    >
+                      {{ rowTimingHint(row).badge }}
+                    </el-tag>
+                  </el-tooltip>
+                  <div
+                    v-if="rowTimingHint(row).subText"
+                    class="cell-sub timing-cell-sub"
+                  >
+                    {{ rowTimingHint(row).subText }}
+                  </div>
+                </div>
+                <span
+                  v-else-if="rowTimingLoading(row)"
+                  class="cell-sub"
+                >
+                  获取 4H/1H 中…
+                </span>
+                <el-button
+                  v-else
+                  link
+                  type="primary"
+                  size="small"
+                  @click.stop="loadRowTiming(row)"
+                >
+                  查买点
+                </el-button>
               </template>
             </el-table-column>
 
@@ -934,13 +1004,14 @@ import {
   ElTable,
   ElTableColumn,
   ElTag,
+  ElTooltip,
 } from 'element-plus';
 import { FACTOR_META } from './factors.mjs';
 import { evaluateFactorUniverse } from './evaluation.mjs';
 import { loadMarketUniverse } from './okxMarket.mjs';
 import { buildDemoUniverse } from './demoUniverse.mjs';
-import { ensureEntryTiming, factorState, isAlphaLiveAllowed, setFactorPool } from './factorStore.mjs';
-import { evaluateEntryTiming } from './entryTiming.mjs';
+import { ensureEntryTiming, ensureEntryTimingsBatch, factorState, isAlphaLiveAllowed, setFactorPool } from './factorStore.mjs';
+import { evaluateEntryTiming, formatTimingPrice, summarizeTimingHint } from './entryTiming.mjs';
 
 const factorMeta = FACTOR_META;
 const sectionEl = ref(null);
@@ -975,7 +1046,7 @@ const activeFactorMeta = computed(() => (
 ));
 
 const evalOpts = reactive({
-  closedOnly: true,
+  closedOnly: false,
   weightRecent: true,
   halfLifeBars: 5.0,
   horizon: 5,
@@ -1007,6 +1078,81 @@ const selectedTimingEval = computed(() => {
     score1d: coin.compositeScore ?? null,
   });
 });
+
+const selectedTimingHint = computed(() => {
+  const coin = selectedCoin.value;
+  if (!coin || !selectedTiming.value) return null;
+  return summarizeTimingHint(selectedTiming.value, {
+    direction: '做多',
+    atr1dPct: coin.atr14Pct ?? null,
+    score1d: coin.compositeScore ?? null,
+  });
+});
+
+const timingScan = reactive({
+  running: false,
+  done: 0,
+  total: 0,
+});
+let timingScanSeq = 0;
+
+function rowTimingHint(coin) {
+  if (!coin?.symbol) return null;
+  const timing = factorState.timingBySymbol[coin.symbol];
+  if (!timing) return null;
+  return summarizeTimingHint(timing, {
+    direction: '做多',
+    atr1dPct: coin.atr14Pct ?? null,
+    score1d: coin.compositeScore ?? null,
+  });
+}
+
+function rowTimingLoading(coin) {
+  return Boolean(coin?.symbol && factorState.timingLoading[coin.symbol]);
+}
+
+function loadRowTiming(coin) {
+  if (!coin?.symbol) return;
+  void ensureEntryTiming(coin.symbol, {
+    instType: query.instType,
+    refresh: false,
+    allowDemo: meta.source === 'demo',
+  });
+}
+
+const allCoinsHaveTiming = computed(() => (
+  sortedCoins.value.length > 0 && sortedCoins.value.every(c => Boolean(factorState.timingBySymbol[c.symbol]))
+));
+
+async function scanTimingForSymbols(symbols, { refresh = false } = {}) {
+  const unique = [...new Set(symbols.filter(Boolean))];
+  if (!unique.length) return;
+  const seq = ++timingScanSeq;
+  timingScan.running = true;
+  timingScan.done = 0;
+  timingScan.total = unique.length;
+  try {
+    await ensureEntryTimingsBatch(unique, {
+      instType: query.instType,
+      refresh,
+      allowDemo: meta.source === 'demo',
+      concurrency: 3,
+      delayMs: 150,
+      onProgress: ({ done, total }) => {
+        if (seq !== timingScanSeq) return;
+        timingScan.done = done;
+        timingScan.total = total;
+      },
+    });
+  } finally {
+    if (seq === timingScanSeq) timingScan.running = false;
+  }
+}
+
+function scanAllTiming() {
+  const symbols = sortedCoins.value.map(c => c.symbol);
+  void scanTimingForSymbols(symbols, { refresh: allCoinsHaveTiming.value });
+}
 
 function refreshSelectedTiming() {
   const sym = selectedCoin.value?.symbol;
@@ -1108,6 +1254,22 @@ watch(
   { immediate: true },
 );
 
+watch(
+  [() => report.value.coins, () => meta.source, () => query.instType],
+  ([coins, source]) => {
+    if (!Array.isArray(coins) || !coins.length || !source) return;
+    const topByScore = [...coins]
+      .sort((a, b) => (Number.isFinite(b.compositeScore) ? b.compositeScore : -Infinity) - (Number.isFinite(a.compositeScore) ? a.compositeScore : -Infinity))
+      .slice(0, 6)
+      .map(c => c.symbol);
+    const missing = topByScore.filter(sym => !factorState.timingBySymbol[sym]);
+    if (missing.length) {
+      void scanTimingForSymbols(missing, { refresh: false });
+    }
+  },
+  { immediate: true },
+);
+
 watch(sortedCoins, list => {
   if (!list.length) return;
   if (pendingFocusSymbol.value) {
@@ -1134,7 +1296,7 @@ const latestBarLabel = computed(() => {
   if (!report.value.latestTs) return '';
   const d = new Date(report.value.latestTs);
   if (!Number.isFinite(d.getTime())) return '';
-  return d.toISOString().slice(0, 10) + ' (UTC 1D)';
+  return d.toISOString().slice(0, 10) + (evalOpts.closedOnly ? ' (UTC 1D · 仅已收盘)' : ' (UTC 1D · 含今日实时)');
 });
 
 const sourceLabel = computed(() => {
@@ -1718,6 +1880,27 @@ onBeforeUnmount(() => {
 }
 .af-timing-list li.is-danger .af-timing-dot {
   background: #c5362e;
+}
+.af-timing-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--line-soft, #dbe9e3);
+  font-size: 12px;
+  color: var(--muted, #57686b);
+}
+.af-timing-summary b {
+  color: var(--ink, #172e28);
+  font-variant-numeric: tabular-nums;
+}
+.timing-cell {
+  display: grid;
+  justify-items: start;
+  gap: 3px;
+}
+.timing-cell-sub {
+  font-variant-numeric: tabular-nums;
 }
 @media (max-width: 640px) {
   .alpha-panel {

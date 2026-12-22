@@ -19,7 +19,7 @@
           <span
             v-else
             class="factor-strip-label"
-          >{{ item.live ? '1D收盘因子' : '开仓因子快照' }}</span>
+          >{{ item.live ? '1D日线因子' : '开仓因子快照' }}</span>
 
           <el-tag
             size="small"
@@ -211,7 +211,7 @@
 
         <div class="factor-detail-foot">
           <div class="factor-detail-meta">
-            <span v-if="item.barDate">最新日线：{{ item.barDate }} (UTC 1D收盘)</span>
+            <span v-if="item.barDate">最新日线：{{ item.barDate }} (UTC 1D)</span>
             <span v-else-if="item.capturedDate">记录于 {{ item.capturedDate }}</span>
             <span v-if="Number.isFinite(item.atr1dPct)">
               1D ATR(14)：{{ (item.atr1dPct * 100).toFixed(1) }}%

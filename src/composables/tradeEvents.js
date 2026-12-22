@@ -6,7 +6,7 @@ import { DISCIPLINES } from './journalAnalysis.mjs';
 import { readBiasTags } from './reviewBiases';
 
 export function mountTradeEvents({
-  state, drafts, views, editors, tradeEditor, list, cardEditor, quickRecord, decisionCards,
+  state, drafts, views, editors, tradeEditor, list, decisionCheck, cardEditor, quickRecord, decisionCards,
   render, setTab, confirmTradeDeletion, saveQuickTrade, runJournalWrite, reportError,
 }) {
   function invalidateReview(t, type, pnl = null) {
@@ -81,6 +81,12 @@ export function mountTradeEvents({
     if (btn.dataset.action === "position-check") quickRecord.openPositionCheck(t);
     if (btn.dataset.action === "edit-decision-check") cardEditor.open(t, "edit");
     if (btn.dataset.action === "reentry") cardEditor.open(t, "reentry");
+    if (btn.dataset.action === "copy-entry" && decisionCheck) {
+      setTab("new-view");
+      decisionCheck.duplicate(t);
+      $("#decision-check")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
     if (changesPosition(btn.dataset.action) && canAttachPositionReview(t)) cardEditor.open(t, btn.dataset.action);
     if (btn.dataset.action === "record-position-plan" && changesPosition(t.psychology?.decisionCheck?.action)) {
       const parent = state.trades.find(item => item.id === parentTradeId(t));

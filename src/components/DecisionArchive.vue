@@ -93,6 +93,8 @@
           :key="pickerKey"
           v-model="biasTags"
           :initial-tags="initialBiasTags"
+          :auto-open="expandBiasTags"
+          :badge-text="biasBadgeText"
         />
 
         <details
@@ -389,6 +391,15 @@ const availableExecutionChoices = computed(() => Object.fromEntries(
   Object.entries(executionChoices).filter(([key]) => !wasExecuted.value || key !== 'skipped'),
 ));
 const canShowExit = computed(() => execution.value !== 'skipped' && execution.value !== 'noTrade');
+const executionOutcome = computed(() => executionChoices[execution.value]?.[1] || '');
+const expandBiasTags = computed(() => executionOutcome.value === 'deviated' || executionOutcome.value === 'executed' || biasTags.value.length > 0);
+const biasBadgeText = computed(() => (
+  executionOutcome.value === 'followed'
+    ? '按计划可留空（选填）'
+    : executionOutcome.value === 'deviated'
+      ? '建议记录偏离原因（选填）'
+      : '选填，无偏差可留空'
+));
 const hasExtraInitial = computed(() => Boolean(initialEvidence || initialLesson || initialMethod || initialMotive || initialNote));
 const dialogTitle = computed(() => (unified.value ? '平仓并复盘' : amountsOnly.value ? '更正盈亏' : editing.value ? '更正退出结果' : '归档复盘'));
 const subtitleText = computed(() => {

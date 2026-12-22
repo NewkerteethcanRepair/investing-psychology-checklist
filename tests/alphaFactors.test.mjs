@@ -19,6 +19,7 @@ import {
   buildDemoTiming,
   computeEntryTiming,
   evaluateEntryTiming,
+  summarizeTimingHint,
 } from '../src/modules/alpha-factors/entryTiming.mjs';
 
 const DAY_MS = 86400000;
@@ -171,6 +172,7 @@ assert.deepEqual(
 
 // 8. Symbol normalization, pool lookup, demo isolation, snapshots & direction hints
 import {
+  DEFAULT_FACTOR_EVAL_OPTS,
   buildFactorSnapshot,
   classifyFactorAsset,
   factorDirectionHint,
@@ -178,6 +180,8 @@ import {
   normalizeFactorSymbol,
   shouldCaptureFactorSnapshot,
 } from '../src/modules/alpha-factors/factorLookup.mjs';
+
+assert.equal(DEFAULT_FACTOR_EVAL_OPTS.closedOnly, false);
 
 assert.equal(normalizeFactorSymbol('btc'), 'BTC');
 assert.equal(normalizeFactorSymbol('BTC/USDT'), 'BTC');
@@ -343,5 +347,23 @@ const snapWithTiming = buildFactorSnapshot(btcMatch, '2026-12-22T08:00:00.000Z',
 assert.equal(snapWithTiming.timing.verdict, 'avoid');
 assert.equal(snapWithTiming.timing.instId, 'HYPE-USDT-SWAP');
 assert.ok(buildDemoTiming('SOL', 180).price > 0);
+
+// Compact table hint badges for ranking table.
+const hotHint = summarizeTimingHint(hotTiming, { direction: '做多', score1d: 88 });
+assert.equal(hotHint.badge, '过热别追');
+assert.equal(hotHint.tagType, 'danger');
+assert.match(hotHint.subText, /回踩看/);
+
+const pullHint = summarizeTimingHint(pullTiming, { direction: '做多' });
+assert.equal(pullHint.badge, '等1H企稳');
+assert.equal(pullHint.tagType, 'warning');
+assert.match(pullHint.subText, /站回/);
+
+const readyHint = summarizeTimingHint(readyTiming, { direction: '做多', score1d: 82 });
+assert.equal(readyHint.badge, '可关注');
+assert.equal(readyHint.tagType, 'success');
+assert.match(readyHint.subText, /参考损/);
+assert.ok(readyHint.pullbackZone.includes('~'));
+assert.ok(readyHint.safeLev >= 1 && readyHint.safeLev <= 5);
 
 console.log('Alpha factors (7-factor dual-exchange crypto/stock split + MAE + 4H/1H entry timing) tests passed.');

@@ -243,6 +243,39 @@ export async function ensureEntryTiming(rawSymbol, { instType = 'SWAP', refresh 
   return task;
 }
 
+export async function ensureEntryTimingsBatch(rawSymbols = [], {
+  instType = 'SWAP',
+  refresh = false,
+  allowDemo = isAlphaPreviewDemo(),
+  concurrency = 3,
+  delayMs = 150,
+  onProgress = null,
+} = {}) {
+  const unique = [...new Set(rawSymbols.map(normalizeFactorSymbol).filter(Boolean))];
+  if (!unique.length) return {};
+  const size = Math.max(1, Math.min(4, Math.round(concurrency) || 3));
+  const results = {};
+  let done = 0;
+
+  for (let i = 0; i < unique.length; i += size) {
+    const chunk = unique.slice(i, i + size);
+    const settled = await Promise.allSettled(
+      chunk.map(sym => ensureEntryTiming(sym, { instType, refresh, allowDemo })),
+    );
+    chunk.forEach((sym, idx) => {
+      if (settled[idx]?.status === 'fulfilled' && settled[idx].value) {
+        results[sym] = settled[idx].value;
+      }
+      done++;
+    });
+    if (typeof onProgress === 'function') onProgress({ done, total: unique.length });
+    if (i + size < unique.length && delayMs > 0) {
+      await new Promise(resolve => setTimeout(resolve, delayMs));
+    }
+  }
+  return results;
+}
+
 export function lookupLiveTiming(rawAsset) {
   const symbol = normalizeFactorSymbol(rawAsset);
   return symbol ? (factorState.timingBySymbol[symbol] || null) : null;

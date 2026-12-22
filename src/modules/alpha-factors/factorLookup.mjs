@@ -7,7 +7,7 @@ import { STOCK_EQUITY_ORDER } from './okxMarket.mjs';
 const STOCK_SET = new Set(STOCK_EQUITY_ORDER);
 
 export const DEFAULT_FACTOR_EVAL_OPTS = Object.freeze({
-  closedOnly: true,
+  closedOnly: false,
   weightRecent: true,
   halfLifeBars: 5.0,
   horizon: 5,
