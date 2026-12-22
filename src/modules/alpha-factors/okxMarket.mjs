@@ -3,6 +3,7 @@
 // Volumes and market caps are NEVER sum-accumulated across exchanges.
 
 import { parseBinanceCandles, parseFundingHistory, parseOkxCandles } from './factors.mjs';
+import { computeEntryTiming } from './entryTiming.mjs';
 
 const CACHE_PREFIX = 'alpha-factors:bluechip:v7:';
 const CACHE_TTL_MS = 10 * 60 * 1000;
@@ -755,4 +756,93 @@ export async function loadMarketUniverse({
 
   writeCached(params, payload);
   return hydrateCachedPayload({ ...payload, fromLocalCache: false });
+}
+
+const TIMING_CACHE_TTL_MS = 2 * 60 * 1000;
+const timingMemCache = new Map();
+
+async function fetchDirectOkxTiming(symbol, instType = 'SWAP') {
+  const suffix = instType === 'SPOT' ? '-USDT' : '-USDT-SWAP';
+  const instId = `${symbol}${suffix}`;
+  let lastError = null;
+  for (const host of OKX_DIRECT_HOSTS) {
+    try {
+      const fetchBar = async (id, bar) => {
+        const res = await fetch(`${host}/api/v5/market/candles?instId=${encodeURIComponent(id)}&bar=${bar}&limit=60`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const json = await res.json();
+        if (json?.code !== '0' || !Array.isArray(json.data)) throw new Error(json?.msg || '返回格式异常');
+        return json.data.map(r => [r[0], r[1], r[2], r[3], r[4], r[5], r[8] ?? '1']);
+      };
+      const settled = await Promise.allSettled([
+        fetchBar(instId, '4H'),
+        fetchBar(instId, '1H'),
+        ...(symbol !== 'BTC' ? [fetchBar('BTC-USDT-SWAP', '4H')] : []),
+      ]);
+      const candles4h = settled[0]?.status === 'fulfilled' ? settled[0].value : [];
+      const candles1h = settled[1]?.status === 'fulfilled' ? settled[1].value : [];
+      const btcCandles4h = settled[2]?.status === 'fulfilled' ? settled[2].value : [];
+      if (!candles4h.length && !candles1h.length) {
+        const err = new Error(`OKX 未找到 ${instId}`);
+        err.notFound = true;
+        throw err;
+      }
+      return {
+        symbol,
+        instId,
+        fetchedAt: new Date().toISOString(),
+        candles4h,
+        candles1h,
+        btcCandles4h,
+      };
+    } catch (err) {
+      lastError = err;
+      if (err?.notFound) break;
+    }
+  }
+  throw lastError || new Error('无法拉取 OKX 4H/1H 择时行情');
+}
+
+/**
+ * Load lightweight single-symbol 4H + 1H candles (plus BTC 4H) via Worker or direct OKX fallback,
+ * returning computed 4H position & 1H trigger metrics.
+ */
+export async function loadSymbolEntryTiming(rawSymbol, { instType = 'SWAP', refresh = false } = {}) {
+  const symbol = String(rawSymbol || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!symbol) return null;
+  const key = `${symbol}:${instType}`;
+  if (!refresh) {
+    const cached = timingMemCache.get(key);
+    if (cached && Date.now() - cached.savedAt < TIMING_CACHE_TTL_MS) return cached.timing;
+  }
+
+  let payload = null;
+  const q = new URLSearchParams({ symbol, instType });
+  if (refresh) q.set('refresh', '1');
+  try {
+    const res = await fetch(`/api/factors/okx/timing?${q.toString()}`, { cache: 'no-store' });
+    const json = await res.json().catch(() => null);
+    if (res.ok && json && (json.candles4h?.length || json.candles1h?.length)) {
+      payload = json;
+    } else if (res.status === 404 && json?.notFound) {
+      return null;
+    }
+  } catch { /* fallback to direct OKX */ }
+
+  if (!payload) {
+    payload = await fetchDirectOkxTiming(symbol, instType);
+  }
+
+  const timing = computeEntryTiming({
+    symbol: payload.symbol || symbol,
+    instId: payload.instId || `${symbol}${instType === 'SPOT' ? '-USDT' : '-USDT-SWAP'}`,
+    candles4h: parseOkxCandles(payload.candles4h),
+    candles1h: parseOkxCandles(payload.candles1h),
+    btcCandles4h: parseOkxCandles(payload.btcCandles4h),
+    fetchedAt: payload.fetchedAt,
+  });
+  if (timing) {
+    timingMemCache.set(key, { savedAt: Date.now(), timing });
+  }
+  return timing;
 }

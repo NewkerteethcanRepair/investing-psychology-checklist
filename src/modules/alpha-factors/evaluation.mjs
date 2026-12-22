@@ -177,7 +177,7 @@ export function neweyWestTTest(series, horizon = 1) {
   return { tStat, pValue, se, lags: maxLag };
 }
 
-function bucketMean(sortedPairs, bucketSize, fromTop = true) {
+function bucketMean(sortedPairs, bucketSize, fromTop = true, field = 'fwdRet') {
   const n = sortedPairs.length;
   if (!n || bucketSize <= 0) return null;
   const ordered = fromTop ? sortedPairs : [...sortedPairs].reverse();
@@ -190,13 +190,16 @@ function bucketMean(sortedPairs, bucketSize, fromTop = true) {
   let tieCount = 0;
 
   for (let i = 0; i < n; i++) {
-    const { factorVal, fwdRet } = ordered[i];
+    const pair = ordered[i];
+    const { factorVal } = pair;
+    const metric = pair[field];
+    if (!Number.isFinite(metric)) continue;
     const strictlyBetter = fromTop ? factorVal > boundaryVal : factorVal < boundaryVal;
     if (strictlyBetter) {
-      strictlyInsideSum += fwdRet;
+      strictlyInsideSum += metric;
       strictlyInsideCount++;
     } else if (factorVal === boundaryVal) {
-      tieSum += fwdRet;
+      tieSum += metric;
       tieCount++;
     } else {
       break;
@@ -204,7 +207,7 @@ function bucketMean(sortedPairs, bucketSize, fromTop = true) {
   }
 
   const slotsLeft = limit - strictlyInsideCount;
-  if (slotsLeft <= 0 || tieCount === 0) return strictlyInsideSum / limit;
+  if (slotsLeft <= 0 || tieCount === 0) return strictlyInsideCount > 0 ? strictlyInsideSum / strictlyInsideCount : null;
   const tieMean = tieSum / tieCount;
   return (strictlyInsideSum + slotsLeft * tieMean) / limit;
 }
@@ -293,6 +296,12 @@ function buildFusedCoinSeries(coin, factorOptions) {
     }
     if (!points.length) continue;
     const close = mean(points.map(p => p.close).filter(Number.isFinite));
+    const highVals = points.map(p => p.high).filter(Number.isFinite);
+    const lowVals = points.map(p => p.low).filter(Number.isFinite);
+    const atrPctVals = points.map(p => p.atr14Pct).filter(Number.isFinite);
+    const high = highVals.length ? mean(highVals) : close;
+    const low = lowVals.length ? mean(lowVals) : close;
+    const atr14Pct = atrPctVals.length ? mean(atrPctVals) : null;
     const prevHighVals = points.map(p => p.prevHigh).filter(Number.isFinite);
     const prevLowVals = points.map(p => p.prevLow).filter(Number.isFinite);
     const prevHigh = prevHighVals.length ? mean(prevHighVals) : null;
@@ -310,7 +319,10 @@ function buildFusedCoinSeries(coin, factorOptions) {
 
     const row = {
       ts,
+      high,
+      low,
       close,
+      atr14Pct,
       logRet,
       prevHigh,
       prevLow,
@@ -457,6 +469,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
       byExchange: latest.byExchange || {},
       last: coin.last,
       close: latest.close,
+      atr14Pct: latest.atr14Pct ?? null,
       ts: latest.ts,
       volCcy24h: coin.volCcy24h,
       volByExchange: coin.volByExchange,
@@ -515,6 +528,9 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
     const topReturns = [];
     const bottomReturns = [];
     const top5Returns = [];
+    const topMaeList = [];
+    const top5MaeList = [];
+    const top5Hit4List = [];
     let cumLsNav = 1.0;
     let peakLsNav = 1.0;
 
@@ -530,7 +546,14 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
         const factorVal = pNow[meta.key];
         if (!Number.isFinite(factorVal) || !(pNow.close > 0) || !(pFwd.close > 0)) continue;
         const fwdRet = pFwd.close / pNow.close - 1;
-        pairs.push({ factorVal, fwdRet });
+        let minLow = pFwd.low ?? pFwd.close;
+        for (let step = 1; step <= horizon; step++) {
+          const bar = coin.byTs.get(evalTimeline[t + step]);
+          const barLow = bar && bar.confirmed !== false ? (bar.low ?? bar.close) : null;
+          if (Number.isFinite(barLow) && barLow > 0 && barLow < minLow) minLow = barLow;
+        }
+        const fwdMae = Number.isFinite(minLow) && minLow > 0 ? Math.min(0, minLow / pNow.close - 1) : 0;
+        pairs.push({ factorVal, fwdRet, fwdMae, hit4: fwdMae <= -0.04 ? 1 : 0 });
       }
 
       if (pairs.length < 5) continue;
@@ -542,14 +565,21 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
 
       pairs.sort((a, b) => b.factorVal - a.factorVal);
       const bucketSize = Math.max(1, Math.floor(pairs.length * 0.2));
-      const topRet = bucketMean(pairs, bucketSize, true);
-      const botRet = bucketMean(pairs, bucketSize, false);
-      const top5Ret = bucketMean(pairs, Math.min(5, pairs.length), true);
+      const top5Size = Math.min(5, pairs.length);
+      const topRet = bucketMean(pairs, bucketSize, true, 'fwdRet');
+      const botRet = bucketMean(pairs, bucketSize, false, 'fwdRet');
+      const top5Ret = bucketMean(pairs, top5Size, true, 'fwdRet');
+      const topMae = bucketMean(pairs, bucketSize, true, 'fwdMae');
+      const top5Mae = bucketMean(pairs, top5Size, true, 'fwdMae');
+      const top5Hit4 = bucketMean(pairs, top5Size, true, 'hit4');
       const ls = topRet - botRet;
 
       topReturns.push(topRet);
       bottomReturns.push(botRet);
       top5Returns.push(top5Ret);
+      if (Number.isFinite(topMae)) topMaeList.push(topMae);
+      if (Number.isFinite(top5Mae)) top5MaeList.push(top5Mae);
+      if (Number.isFinite(top5Hit4)) top5Hit4List.push(top5Hit4);
       lsReturns.push(ls);
       cumLsNav *= Math.max(0.01, 1 + ls / horizon);
       if (cumLsNav > peakLsNav) peakLsNav = cumLsNav;
@@ -564,6 +594,9 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
     const avgTopReturn = mean(topReturns);
     const avgBottomReturn = mean(bottomReturns);
     const avgTop5Return = mean(top5Returns);
+    const avgTopMae = mean(topMaeList);
+    const avgTop5Mae = mean(top5MaeList);
+    const top5Hit4Rate = mean(top5Hit4List);
     const cumLsReturn = lsReturns.length ? cumLsNav - 1 : null;
     const currentDrawdown = lsReturns.length && peakLsNav > 0 ? cumLsNav / peakLsNav - 1 : null;
     const recent30IC = mean(recent30Ics);
@@ -591,6 +624,9 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
       avgTopReturn,
       avgBottomReturn,
       avgTop5Return,
+      avgTopMae,
+      avgTop5Mae,
+      top5Hit4Rate,
       recent30IC,
       recent30Status: recent30Regime.status,
       recent30Label: recent30Regime.label,

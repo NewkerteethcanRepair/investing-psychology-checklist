@@ -15,6 +15,11 @@ import {
   studentTTwoTailedP,
 } from '../src/modules/alpha-factors/evaluation.mjs';
 import { buildDemoUniverse } from '../src/modules/alpha-factors/demoUniverse.mjs';
+import {
+  buildDemoTiming,
+  computeEntryTiming,
+  evaluateEntryTiming,
+} from '../src/modules/alpha-factors/entryTiming.mjs';
 
 const DAY_MS = 86400000;
 const BASE_TS = Date.UTC(2026, 0, 1);
@@ -255,4 +260,88 @@ assert.ok(btcRegime.poolRegime);
 assert.ok(Number.isFinite(btcRegime.poolRegime.meanIC30));
 assert.ok(Number.isFinite(btcRegime.factorStats.brk.recent30IC));
 
-console.log('Alpha factors (7-factor dual-exchange crypto/stock split) tests passed.');
+// 8. 1D ATR% and Top-5 intraday drawdown (MAE) metrics in evaluation report.
+assert.ok(defaultEval.coins.every(c => Number.isFinite(c.atr14Pct) && c.atr14Pct > 0));
+for (const row of defaultEval.leaderboard) {
+  assert.ok(row.avgTop5Mae === null || row.avgTop5Mae <= 0);
+  assert.ok(row.top5Hit4Rate === null || (row.top5Hit4Rate >= 0 && row.top5Hit4Rate <= 1));
+}
+
+// 9. 4H position + 1H trigger + leverage/stop volatility guards.
+const HOUR_MS = 3600000;
+const makeBars = (prices, stepMs, rangePct = 0.025) => prices.map((close, idx) => {
+  const open = idx > 0 ? prices[idx - 1] : close;
+  const high = Math.max(open, close) * (1 + rangePct / 2);
+  const low = Math.min(open, close) * (1 - rangePct / 2);
+  return { ts: BASE_TS + idx * stepMs, open, high, low, close, volume: 500, confirmed: true };
+});
+
+// Overheated 4H spike + 3x leverage => must flag 'avoid' (anti-chase & leverage risk).
+const spikePrices4h = [
+  ...Array.from({ length: 50 }, (_, i) => 100 + i * 0.1),
+  106, 108, 111, 115, 119, 123,
+];
+const spikePrices1h = [
+  ...Array.from({ length: 50 }, (_, i) => 105 + i * 0.2),
+  116, 118, 119, 121, 122, 123,
+];
+const hotTiming = computeEntryTiming({
+  symbol: 'HYPE',
+  instId: 'HYPE-USDT-SWAP',
+  candles4h: makeBars(spikePrices4h, 4 * HOUR_MS, 0.03),
+  candles1h: makeBars(spikePrices1h, HOUR_MS, 0.015),
+});
+assert.ok(hotTiming.stretch4hAtr >= 2.0);
+const hotEval = evaluateEntryTiming(hotTiming, { direction: '做多', leverage: 3, score1d: 88 });
+assert.equal(hotEval.verdict, 'avoid');
+assert.equal(hotEval.tagType, 'danger');
+
+// Pullback still falling below 1H EMA20 => wait for stabilization.
+const pullback4h = [
+  ...Array.from({ length: 52 }, (_, i) => 100 + i * 0.3),
+  115.5, 114.8, 114.2, 113.8,
+];
+const falling1h = [
+  ...Array.from({ length: 50 }, (_, i) => 112 + i * 0.08),
+  115.5, 115.0, 114.5, 114.0, 113.6, 113.2,
+];
+const pullTiming = computeEntryTiming({
+  symbol: 'ETH',
+  instId: 'ETH-USDT-SWAP',
+  candles4h: makeBars(pullback4h, 4 * HOUR_MS, 0.025),
+  candles1h: makeBars(falling1h, HOUR_MS, 0.012),
+});
+assert.equal(pullTiming.trigger1hLong, 'pulling_back');
+const pullEval = evaluateEntryTiming(pullTiming, { direction: '做多', leverage: 1 });
+assert.equal(pullEval.verdict, 'wait');
+
+// Reclaimed 1H EMA20 in comfortable 4H zone => ready on 1x, but flagged if stop < 1x 4H ATR.
+const reclaimed1h = [
+  ...Array.from({ length: 50 }, (_, i) => 112 + i * 0.05),
+  114.3, 113.8, 113.5, 114.0, 114.6, 115.1,
+];
+const readyTiming = computeEntryTiming({
+  symbol: 'ETH',
+  instId: 'ETH-USDT-SWAP',
+  candles4h: makeBars(pullback4h, 4 * HOUR_MS, 0.025),
+  candles1h: makeBars(reclaimed1h, HOUR_MS, 0.012),
+});
+assert.equal(readyTiming.trigger1hLong, 'reclaimed');
+const readyEval = evaluateEntryTiming(readyTiming, { direction: '做多', leverage: 1, score1d: 82 });
+assert.equal(readyEval.verdict, 'ready');
+const tightStopEval = evaluateEntryTiming(readyTiming, {
+  direction: '做多',
+  leverage: 3,
+  entryPrice: 115.1,
+  stopPrice: 114.2, // ~0.78% stop < 4H ATR (~2.5%)
+});
+assert.equal(tightStopEval.verdict, 'avoid');
+assert.ok(tightStopEval.items.some(item => item.key === 'vol' && item.level === 'danger'));
+
+// Snapshot attaches compact timing state cleanly.
+const snapWithTiming = buildFactorSnapshot(btcMatch, '2026-12-22T08:00:00.000Z', hotTiming, hotEval);
+assert.equal(snapWithTiming.timing.verdict, 'avoid');
+assert.equal(snapWithTiming.timing.instId, 'HYPE-USDT-SWAP');
+assert.ok(buildDemoTiming('SOL', 180).price > 0);
+
+console.log('Alpha factors (7-factor dual-exchange crypto/stock split + MAE + 4H/1H entry timing) tests passed.');

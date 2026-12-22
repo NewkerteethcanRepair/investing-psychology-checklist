@@ -264,6 +264,8 @@ export function computeFactorSeries(rawCandles, options = {}) {
       volume,
       confirmed: candles[i].confirmed !== false,
       logRet: logReturns[i],
+      atr14: atrSimple,
+      atr14Pct: atrSimple !== null && close > 0 ? atrSimple / close : null,
       prevHigh,
       prevLow,
       rangePosition,

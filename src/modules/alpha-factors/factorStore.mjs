@@ -3,8 +3,9 @@
 
 import { reactive } from 'vue';
 import { evaluateFactorUniverse } from './evaluation.mjs';
-import { loadMarketUniverse, readLatestCachedUniverse } from './okxMarket.mjs';
+import { loadMarketUniverse, loadSymbolEntryTiming, readLatestCachedUniverse } from './okxMarket.mjs';
 import { buildDemoUniverse } from './demoUniverse.mjs';
+import { buildDemoTiming } from './entryTiming.mjs';
 import {
   DEFAULT_FACTOR_EVAL_OPTS,
   classifyFactorAsset,
@@ -19,6 +20,8 @@ const RETRY_COOLDOWN_MS = 2 * 60 * 1000;
 export const factorState = reactive({
   crypto: null,
   stock: null,
+  timingBySymbol: {},
+  timingLoading: {},
   loading: {
     crypto: false,
     stock: false,
@@ -28,6 +31,9 @@ export const factorState = reactive({
 
 const inFlight = { crypto: null, stock: null };
 const lastFailedAt = { crypto: 0, stock: 0 };
+const timingInFlight = new Map();
+const timingFailedAt = new Map();
+const TIMING_RETRY_COOLDOWN_MS = 60 * 1000;
 
 export function isAlphaPreviewDemo() {
   if (typeof window === 'undefined') return false;
@@ -187,6 +193,59 @@ export function ensureFactorPoolsForSymbols(rawSymbols = []) {
   for (const cls of needed) {
     void ensurePool(cls);
   }
+}
+
+export async function ensureEntryTiming(rawSymbol, { instType = 'SWAP', refresh = false, allowDemo = isAlphaPreviewDemo() } = {}) {
+  const symbol = normalizeFactorSymbol(rawSymbol);
+  if (!symbol) return null;
+  const existing = factorState.timingBySymbol[symbol];
+  if (!refresh && existing && Date.now() - Date.parse(existing.fetchedAt || '') < 2 * 60 * 1000) {
+    return existing;
+  }
+
+  if (allowDemo && !isAlphaLiveAllowed()) {
+    const match = lookupFactorInPools(factorState, symbol, { allowDemo: true });
+    const demoTiming = buildDemoTiming(symbol, match?.coin?.close || match?.coin?.last || 100);
+    if (demoTiming) factorState.timingBySymbol[symbol] = demoTiming;
+    return demoTiming;
+  }
+
+  if (!isAlphaLiveAllowed()) {
+    if (allowDemo) {
+      const match = lookupFactorInPools(factorState, symbol, { allowDemo: true });
+      const demoTiming = buildDemoTiming(symbol, match?.coin?.close || match?.coin?.last || 100);
+      if (demoTiming) factorState.timingBySymbol[symbol] = demoTiming;
+      return demoTiming;
+    }
+    return null;
+  }
+
+  if (!refresh && timingInFlight.has(symbol)) return timingInFlight.get(symbol);
+  if (!refresh && Date.now() - (timingFailedAt.get(symbol) || 0) < TIMING_RETRY_COOLDOWN_MS) return existing || null;
+
+  factorState.timingLoading[symbol] = true;
+  const task = loadSymbolEntryTiming(symbol, { instType, refresh })
+    .then(timing => {
+      if (timing) factorState.timingBySymbol[symbol] = timing;
+      else timingFailedAt.set(symbol, Date.now());
+      return timing;
+    })
+    .catch(() => {
+      timingFailedAt.set(symbol, Date.now());
+      return existing || null;
+    })
+    .finally(() => {
+      factorState.timingLoading[symbol] = false;
+      timingInFlight.delete(symbol);
+    });
+
+  timingInFlight.set(symbol, task);
+  return task;
+}
+
+export function lookupLiveTiming(rawAsset) {
+  const symbol = normalizeFactorSymbol(rawAsset);
+  return symbol ? (factorState.timingBySymbol[symbol] || null) : null;
 }
 
 export function lookupLiveFactor(rawAsset, { allowDemo = isAlphaPreviewDemo() } = {}) {

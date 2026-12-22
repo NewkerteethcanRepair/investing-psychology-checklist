@@ -479,13 +479,26 @@
 
             <el-table-column
               label="Top 5 / 后 20%"
-              width="126"
+              width="122"
               align="right"
             >
               <template #default="{ row }">
                 <b :class="numTone(row.avgTop5Return)">{{ formatPct(row.avgTop5Return, 2, true) }}</b>
                 <div class="cell-sub">
                   后20% {{ formatPct(row.avgBottomReturn, 2, true) }}
+                </div>
+              </template>
+            </el-table-column>
+
+            <el-table-column
+              label="Top 5 盘中回撤 (MAE)"
+              width="148"
+              align="right"
+            >
+              <template #default="{ row }">
+                <b class="f-neg">{{ formatPct(row.avgTop5Mae, 2) }}</b>
+                <div class="cell-sub">
+                  跌超4%占 {{ formatPct(row.top5Hit4Rate, 0) }}
                 </div>
               </template>
             </el-table-column>
@@ -616,9 +629,53 @@
               </div>
             </div>
 
+            <div
+              v-if="selectedTimingEval"
+              class="af-timing-bar"
+              :class="`af-timing-bar--${selectedTimingEval.tagType}`"
+            >
+              <div class="af-timing-head">
+                <div class="af-timing-title">
+                  <strong>4H 位置 + 1H 入场节奏（防 1D 滞后追高）</strong>
+                  <el-tag
+                    size="small"
+                    :type="selectedTimingEval.tagType"
+                    effect="light"
+                  >
+                    {{ selectedTimingEval.verdictLabel }}
+                  </el-tag>
+                </div>
+                <el-button
+                  link
+                  type="primary"
+                  size="small"
+                  :loading="selectedTimingLoading"
+                  @click="refreshSelectedTiming()"
+                >
+                  刷新 4H/1H
+                </el-button>
+              </div>
+              <ul class="af-timing-list">
+                <li
+                  v-for="sig in selectedTimingEval.items"
+                  :key="sig.key"
+                  :class="`is-${sig.level}`"
+                >
+                  <span
+                    class="af-timing-dot"
+                    aria-hidden="true"
+                  />
+                  <b>{{ sig.label }}：</b>{{ sig.text }}
+                </li>
+              </ul>
+            </div>
+
             <div class="af-card-foot">
               <span>前 20 日低点：<b>{{ formatPrice(selectedCoin.prevLow) }}</b></span>
               <span>前 20 日高点：<b>{{ formatPrice(selectedCoin.prevHigh) }}</b></span>
+              <span v-if="Number.isFinite(selectedCoin.atr14Pct)">
+                1D ATR(14) 波动：<b>{{ formatPct(selectedCoin.atr14Pct, 1) }}</b>
+              </span>
               <span v-if="query.assetClass === 'crypto' && Number.isFinite(selectedCoin.latestFundingRate)">
                 最新 8h 均费率：<b :class="numTone(-selectedCoin.latestFundingRate)">{{ formatPct(selectedCoin.latestFundingRate, 4, true) }}</b>
               </span>
@@ -882,7 +939,8 @@ import { FACTOR_META } from './factors.mjs';
 import { evaluateFactorUniverse } from './evaluation.mjs';
 import { loadMarketUniverse } from './okxMarket.mjs';
 import { buildDemoUniverse } from './demoUniverse.mjs';
-import { factorState, isAlphaLiveAllowed, setFactorPool } from './factorStore.mjs';
+import { ensureEntryTiming, factorState, isAlphaLiveAllowed, setFactorPool } from './factorStore.mjs';
+import { evaluateEntryTiming } from './entryTiming.mjs';
 
 const factorMeta = FACTOR_META;
 const sectionEl = ref(null);
@@ -929,6 +987,36 @@ const activeCoinSort = ref('composite');
 const symbolFilter = ref('');
 const selectedInstId = ref('');
 const pendingFocusSymbol = ref('');
+
+const selectedTiming = computed(() => {
+  const sym = selectedCoin.value?.symbol;
+  return sym ? (factorState.timingBySymbol[sym] || null) : null;
+});
+
+const selectedTimingLoading = computed(() => {
+  const sym = selectedCoin.value?.symbol;
+  return Boolean(sym && factorState.timingLoading[sym]);
+});
+
+const selectedTimingEval = computed(() => {
+  const coin = selectedCoin.value;
+  if (!coin || !selectedTiming.value) return null;
+  return evaluateEntryTiming(selectedTiming.value, {
+    direction: '做多',
+    atr1dPct: coin.atr14Pct ?? null,
+    score1d: coin.compositeScore ?? null,
+  });
+});
+
+function refreshSelectedTiming() {
+  const sym = selectedCoin.value?.symbol;
+  if (!sym) return;
+  void ensureEntryTiming(sym, {
+    instType: query.instType,
+    refresh: true,
+    allowDemo: meta.source === 'demo',
+  });
+}
 
 function isLiveAllowed() {
   return isAlphaLiveAllowed();
@@ -1010,6 +1098,15 @@ const selectedCoin = computed(() => {
   if (!sortedCoins.value.length) return null;
   return sortedCoins.value.find(c => c.instId === selectedInstId.value) || sortedCoins.value[0];
 });
+
+watch(
+  [() => selectedCoin.value?.symbol, () => meta.source, () => query.instType],
+  ([sym, source, instType]) => {
+    if (!sym || !source) return;
+    void ensureEntryTiming(sym, { instType, allowDemo: source === 'demo' });
+  },
+  { immediate: true },
+);
 
 watch(sortedCoins, list => {
   if (!list.length) return;
@@ -1558,6 +1655,69 @@ onBeforeUnmount(() => {
 .af-card-foot b {
   color: var(--ink, #172e28);
   font-variant-numeric: tabular-nums;
+}
+.af-timing-bar {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line-soft, #dbe9e3);
+  background: var(--surface-elevated, #fff);
+  font-size: 12.5px;
+}
+.af-timing-bar--success {
+  border-color: #b7dfc9;
+  background: #f4fbf7;
+}
+.af-timing-bar--warning {
+  border-color: #f0d8a8;
+  background: #fffaf0;
+}
+.af-timing-bar--danger {
+  border-color: #f3c1bc;
+  background: #fff5f4;
+}
+.af-timing-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+.af-timing-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.af-timing-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  line-height: 1.45;
+  color: var(--ink, #172e28);
+}
+.af-timing-list li {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+}
+.af-timing-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  margin-right: 3px;
+  background: #1a8a56;
+}
+.af-timing-list li.is-warn .af-timing-dot {
+  background: #c88a12;
+}
+.af-timing-list li.is-danger .af-timing-dot {
+  background: #c5362e;
 }
 @media (max-width: 640px) {
   .alpha-panel {

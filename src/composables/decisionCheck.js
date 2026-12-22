@@ -1,7 +1,13 @@
 import MindsetInput from '../components/MindsetInput.vue';
 import EntryWarnings from '../components/EntryWarnings.vue';
 import SymbolFactorStrip from '../modules/alpha-factors/SymbolFactorStrip.vue';
-import { buildFactorSnapshot, lookupLiveFactor, shouldCaptureFactorSnapshot } from '../modules/alpha-factors/factorStore.mjs';
+import {
+  buildFactorSnapshot,
+  lookupLiveFactor,
+  lookupLiveTiming,
+  shouldCaptureFactorSnapshot,
+} from '../modules/alpha-factors/factorStore.mjs';
+import { evaluateEntryTiming } from '../modules/alpha-factors/entryTiming.mjs';
 import { buildEntryWarnings } from './entryWarnings.mjs';
 import {readMindset, mindsetSummary} from './mindset.mjs';
 import {entryMoods} from './journalAnalysis.mjs';
@@ -50,12 +56,17 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
   function showFactorPreview() {
     if (!factorHost) return;
     const list = changesPosition(action.value) ? [] : symbols().filter(Boolean);
+    const stopField = form.elements.stop;
+    const stopPrice = stopField && !stopField.disabled ? parseFloat(stopField.value) : NaN;
     render(
       list.length
         ? h(SymbolFactorStrip, {
           mode: 'entry',
           symbols: list,
           direction: direction.disabled ? '' : direction.value,
+          leverage: !leverage.disabled && leverage.value !== '' ? leverage.valueAsNumber : null,
+          entryPrice: !entryPrice.disabled && entryPrice.value !== '' ? entryPrice.valueAsNumber : null,
+          stopPrice: Number.isFinite(stopPrice) && stopPrice > 0 ? stopPrice : null,
         })
         : null,
       factorHost,
@@ -494,6 +505,7 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
       updateSizing(false);
     } else if (['investment', 'leverage', 'entryPrice', 'stop', 'takeProfit'].includes(event.target.name)) {
       updateSizing(true);
+      if (['leverage', 'entryPrice', 'stop'].includes(event.target.name)) showFactorPreview();
     }
     if (event.target.name !== 'action') cache();
   });
@@ -594,7 +606,19 @@ export function mountDecisionCheck(host, {portfolio, preferences, getTrades, tra
     const captureSnapshot = sym => {
       if (!canCaptureFactor) return null;
       const match = lookupLiveFactor(sym, { allowDemo: false });
-      return buildFactorSnapshot(match, at);
+      const timing = lookupLiveTiming(sym);
+      const stopVal = parseFloat(plan.stop);
+      const timingEval = timing
+        ? evaluateEntryTiming(timing, {
+          direction: direction.disabled ? '' : direction.value,
+          leverage: !leverage.disabled && leverage.value !== '' ? leverage.valueAsNumber : null,
+          entryPrice: !entryPrice.disabled && entryPrice.value !== '' ? entryPrice.valueAsNumber : null,
+          stopPrice: Number.isFinite(stopVal) && stopVal > 0 ? stopVal : null,
+          atr1dPct: match?.coin?.atr14Pct ?? null,
+          score1d: match?.coin?.compositeScore ?? null,
+        })
+        : null;
+      return buildFactorSnapshot(match, at, timing, timingEval);
     };
     const factorSnapshot = !previous || previous.asset !== symbol ? captureSnapshot(symbol) : null;
     const {trade, error} = buildEntryDecision(previous, {

@@ -113,6 +113,61 @@
       </div>
 
       <div
+        v-if="mode === 'entry' && item.timingEval"
+        class="timing-box"
+        :class="`timing-box--${item.timingEval.tagType}`"
+      >
+        <div class="timing-head">
+          <div class="timing-head-left">
+            <span class="timing-title">4H 位置 + 1H 节奏</span>
+            <el-tag
+              size="small"
+              :type="item.timingEval.tagType"
+              effect="light"
+            >
+              {{ item.timingEval.verdictLabel }}
+            </el-tag>
+            <span
+              v-if="item.timing && Number.isFinite(item.timing.price)"
+              class="timing-meta"
+            >
+              现价 {{ formatTimingPrice(item.timing.price) }}
+            </span>
+          </div>
+          <el-button
+            link
+            type="primary"
+            size="small"
+            :loading="item.timingLoading"
+            @click="refreshTiming(item.symbol)"
+          >
+            刷新4H/1H
+          </el-button>
+        </div>
+        <ul class="timing-list">
+          <li
+            v-for="sig in item.timingEval.items"
+            :key="sig.key"
+            class="timing-item"
+            :class="`timing-item--${sig.level}`"
+          >
+            <span
+              class="timing-dot"
+              aria-hidden="true"
+            />
+            <b>{{ sig.label }}：</b>
+            <span>{{ sig.text }}</span>
+          </li>
+        </ul>
+      </div>
+      <div
+        v-else-if="mode === 'entry' && item.timingLoading"
+        class="timing-loading"
+      >
+        正在获取 {{ item.symbol }} 4H/1H 择时位置…
+      </div>
+
+      <div
         v-if="isExpanded(item.key)"
         class="factor-detail-box"
       >
@@ -158,6 +213,12 @@
           <div class="factor-detail-meta">
             <span v-if="item.barDate">最新日线：{{ item.barDate }} (UTC 1D收盘)</span>
             <span v-else-if="item.capturedDate">记录于 {{ item.capturedDate }}</span>
+            <span v-if="Number.isFinite(item.atr1dPct)">
+              1D ATR(14)：{{ (item.atr1dPct * 100).toFixed(1) }}%
+            </span>
+            <span v-if="item.entryTimingLabel">
+              开仓 4H/1H 择时：<b>{{ item.entryTimingLabel }}</b>
+            </span>
             <span v-if="item.assetClass === 'crypto' && Number.isFinite(item.af1118Score)">
               AF_1118 5因子分：{{ item.af1118Score.toFixed(1) }}
             </span>
@@ -188,6 +249,8 @@
 import { computed, onBeforeUnmount, reactive, watch } from 'vue';
 import { ElButton, ElTag } from 'element-plus';
 import {
+  classifyFactorAsset,
+  ensureEntryTiming,
   ensureFactorPoolsForSymbols,
   factorDirectionHint,
   factorMetaForClass,
@@ -202,6 +265,7 @@ import {
   rangeTagType,
   scoreTagType,
 } from './factorStore.mjs';
+import { evaluateEntryTiming, formatTimingPrice } from './entryTiming.mjs';
 
 const props = defineProps({
   mode: {
@@ -220,11 +284,27 @@ const props = defineProps({
     type: String,
     default: '',
   },
+  leverage: {
+    type: Number,
+    default: null,
+  },
+  entryPrice: {
+    type: Number,
+    default: null,
+  },
+  stopPrice: {
+    type: Number,
+    default: null,
+  },
   entrySnapshot: {
     type: Object,
     default: null,
   },
 });
+
+function refreshTiming(symbol) {
+  void ensureEntryTiming(symbol, { refresh: true, allowDemo: isAlphaPreviewDemo() });
+}
 
 const expanded = reactive({});
 let preloadTimer = null;
@@ -329,6 +409,18 @@ function buildItemFromMatch(match, direction, entrySnapshot = null) {
   const entryScore = Number.isFinite(entrySnapshot?.compositeScore) ? entrySnapshot.compositeScore : null;
   const delta = score !== null && entryScore !== null ? score - entryScore : null;
 
+  const timing = props.mode === 'entry' ? (factorState.timingBySymbol[coin.symbol] || null) : null;
+  const timingEval = timing
+    ? evaluateEntryTiming(timing, {
+      direction,
+      leverage: props.leverage,
+      entryPrice: props.entryPrice,
+      stopPrice: props.stopPrice,
+      atr1dPct: coin.atr14Pct ?? null,
+      score1d: score,
+    })
+    : null;
+
   return {
     key: `${assetClass}:${coin.symbol}`,
     symbol: coin.symbol,
@@ -337,17 +429,62 @@ function buildItemFromMatch(match, direction, entrySnapshot = null) {
     isDemo,
     score,
     af1118Score: Number.isFinite(coin.af1118Score) ? coin.af1118Score : null,
+    atr1dPct: Number.isFinite(coin.atr14Pct) ? coin.atr14Pct : null,
     entryScore,
     delta,
     rangePosition: coin.rangePosition || null,
     rangeText: rangeLabel(coin.rangePosition),
     hint: factorDirectionHint(match, direction),
+    timing,
+    timingEval,
+    timingLoading: Boolean(factorState.timingLoading[coin.symbol]),
+    entryTimingLabel: entrySnapshot?.timing?.verdictLabel || '',
     poolRegime,
     quickFactors,
     allFactors,
     horizon,
     lookback,
     barDate: formatUtcDate(latestTs),
+    capturedDate: '',
+  };
+}
+
+function buildTimingOnlyItem(symbol, assetClass, direction) {
+  const timing = factorState.timingBySymbol[symbol] || null;
+  const timingLoading = Boolean(factorState.timingLoading[symbol]);
+  if (!timing && !timingLoading) return null;
+  const timingEval = timing
+    ? evaluateEntryTiming(timing, {
+      direction,
+      leverage: props.leverage,
+      entryPrice: props.entryPrice,
+      stopPrice: props.stopPrice,
+    })
+    : null;
+  return {
+    key: `timing:${symbol}`,
+    symbol,
+    assetClass: assetClass || 'crypto',
+    live: false,
+    isDemo: isAlphaPreviewDemo(),
+    score: null,
+    af1118Score: null,
+    atr1dPct: null,
+    entryScore: null,
+    delta: null,
+    rangePosition: null,
+    rangeText: '未在1D池内 · 4H/1H择时',
+    hint: null,
+    timing,
+    timingEval,
+    timingLoading,
+    entryTimingLabel: '',
+    poolRegime: null,
+    quickFactors: [],
+    allFactors: [],
+    horizon: 5,
+    lookback: 180,
+    barDate: '',
     capturedDate: '',
   };
 }
@@ -387,11 +524,16 @@ function buildItemFromSnapshotOnly(snapshot) {
     isDemo: false,
     score: Number.isFinite(snapshot.compositeScore) ? snapshot.compositeScore : null,
     af1118Score: Number.isFinite(snapshot.af1118Score) ? snapshot.af1118Score : null,
+    atr1dPct: Number.isFinite(snapshot.atr1dPct) ? snapshot.atr1dPct : null,
     entryScore: null,
     delta: null,
     rangePosition: snapshot.rangePosition || null,
     rangeText: rangeLabel(snapshot.rangePosition),
     hint: null,
+    timing: null,
+    timingEval: null,
+    timingLoading: false,
+    entryTimingLabel: snapshot.timing?.verdictLabel || '',
     poolRegime: null,
     quickFactors,
     allFactors,
@@ -420,6 +562,11 @@ watch(
     }
     preloadTimer = setTimeout(() => {
       ensureFactorPoolsForSymbols(list);
+      const allowDemo = isAlphaPreviewDemo();
+      for (const raw of list.slice(0, 3)) {
+        const sym = normalizeFactorSymbol(raw);
+        if (sym) void ensureEntryTiming(sym, { allowDemo });
+      }
     }, 220);
   },
   { immediate: true },
@@ -445,10 +592,14 @@ const items = computed(() => {
   for (const raw of targetSymbols.value) {
     const norm = normalizeFactorSymbol(raw);
     if (!norm || seen.has(norm)) continue;
-    const match = lookupFactorInPools(factorState, norm, { allowDemo });
-    if (!match) continue;
     seen.add(norm);
-    matched.push(buildItemFromMatch(match, props.direction, null));
+    const match = lookupFactorInPools(factorState, norm, { allowDemo });
+    if (match) {
+      matched.push(buildItemFromMatch(match, props.direction, null));
+    } else {
+      const timingOnly = buildTimingOnlyItem(norm, classifyFactorAsset(norm), props.direction);
+      if (timingOnly) matched.push(timingOnly);
+    }
   }
   return matched;
 });
@@ -614,5 +765,81 @@ const items = computed(() => {
 }
 .f-neg {
   color: var(--neg-ink, #b42318);
+}
+.timing-box {
+  display: grid;
+  gap: 5px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line-soft, #dce9e3);
+  background: var(--surface-elevated, #fff);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.timing-box--success {
+  border-color: #b7dfc9;
+  background: #f4fbf7;
+}
+.timing-box--warning {
+  border-color: #f0d8a8;
+  background: #fffaf0;
+}
+.timing-box--danger {
+  border-color: #f3c1bc;
+  background: #fff5f4;
+}
+.timing-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.timing-head-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.timing-title {
+  font-weight: 700;
+  color: var(--ink, #172e28);
+}
+.timing-meta {
+  font-size: 11.5px;
+  color: var(--muted, #57686b);
+  font-variant-numeric: tabular-nums;
+}
+.timing-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 3px;
+}
+.timing-item {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  color: var(--ink, #172e28);
+}
+.timing-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  margin-right: 2px;
+  background: #1a8a56;
+}
+.timing-item--warn .timing-dot {
+  background: #c88a12;
+}
+.timing-item--danger .timing-dot {
+  background: #c5362e;
+}
+.timing-loading {
+  font-size: 11.5px;
+  color: var(--muted, #57686b);
 }
 </style>

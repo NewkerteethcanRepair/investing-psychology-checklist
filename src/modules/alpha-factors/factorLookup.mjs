@@ -139,7 +139,7 @@ export function lookupFactorInPools(pools, rawAsset, { allowDemo = false } = {})
  * Builds a compact serializable factor snapshot to store alongside an entry decision.
  * Always returns null for demo / simulated data.
  */
-export function buildFactorSnapshot(match, capturedAt = new Date().toISOString()) {
+export function buildFactorSnapshot(match, capturedAt = new Date().toISOString(), timing = null, timingEval = null) {
   if (!match || !match.coin || match.isDemo || match.source === 'demo') return null;
   const { coin, assetClass, factorMeta = factorMetaForClass(assetClass) } = match;
   const values = {};
@@ -160,6 +160,7 @@ export function buildFactorSnapshot(match, capturedAt = new Date().toISOString()
     assetClass,
     compositeScore: Number.isFinite(coin.compositeScore) ? Number(coin.compositeScore.toFixed(1)) : null,
     af1118Score: Number.isFinite(coin.af1118Score) ? Number(coin.af1118Score.toFixed(1)) : null,
+    atr1dPct: Number.isFinite(coin.atr14Pct) ? Number(coin.atr14Pct.toFixed(5)) : null,
     rangePosition: coin.rangePosition || null,
     latestTs: match.latestTs || null,
     poolSize: match.poolSize || null,
@@ -167,6 +168,21 @@ export function buildFactorSnapshot(match, capturedAt = new Date().toISOString()
     values,
     ranks,
     percentiles,
+    ...(timing ? {
+      timing: {
+        instId: timing.instId,
+        price: timing.price,
+        trend4h: timing.trend4h,
+        ema20_4h: timing.ema20_4h,
+        atr4hPct: timing.atr4hPct,
+        stretch4hAtr: timing.stretch4hAtr,
+        trigger1hLong: timing.trigger1hLong,
+        trigger1hShort: timing.trigger1hShort,
+        btcTrend4h: timing.btcTrend4h,
+        verdict: timingEval?.verdict || null,
+        verdictLabel: timingEval?.verdictLabel || '',
+      },
+    } : {}),
   };
 }
 

@@ -293,6 +293,66 @@ export async function handleOkxFunding(request) {
   }
 }
 
+export async function handleOkxTiming(request) {
+  if (request.method !== 'GET') return reply({ error: '仅支持 GET 请求。' }, 405);
+  const url = new URL(request.url);
+  const instType = url.searchParams.get('instType') === 'SPOT' ? 'SPOT' : 'SWAP';
+  const rawSymbol = normalizeSymbol(url.searchParams.get('symbol') || url.searchParams.get('instId'));
+  const instId = toOkxInstId(rawSymbol, instType);
+  const refresh = url.searchParams.get('refresh') === '1';
+  if (!instId) return reply({ error: '请提供有效的 OKX 标的代码（如 HYPE 或 ETH）。' }, 400);
+
+  const symbol = instId.split('-')[0];
+  const cacheKeyUrl = new URL(url.origin + url.pathname);
+  cacheKeyUrl.searchParams.set('instId', instId);
+  const cacheKey = new Request(cacheKeyUrl.toString(), { method: 'GET' });
+  const cache = typeof caches !== 'undefined' && caches?.default ? caches.default : null;
+
+  if (cache && !refresh) {
+    try {
+      const cached = await cache.match(cacheKey);
+      if (cached) return cached;
+    } catch { /* ignore */ }
+  }
+
+  try {
+    const compact = rows => rows.map(r => [r[0], r[1], r[2], r[3], r[4], r[5], r[8] ?? '1']);
+    const tasks = [
+      fetchOkxJson(`/api/v5/market/candles?instId=${encodeURIComponent(instId)}&bar=4H&limit=60`),
+      fetchOkxJson(`/api/v5/market/candles?instId=${encodeURIComponent(instId)}&bar=1H&limit=60`),
+      ...(symbol !== 'BTC'
+        ? [fetchOkxJson('/api/v5/market/candles?instId=BTC-USDT-SWAP&bar=4H&limit=60')]
+        : []),
+    ];
+    const settled = await Promise.allSettled(tasks);
+    const candles4h = settled[0]?.status === 'fulfilled' ? compact(settled[0].value.data) : [];
+    const candles1h = settled[1]?.status === 'fulfilled' ? compact(settled[1].value.data) : [];
+    const btcCandles4h = settled[2]?.status === 'fulfilled' ? compact(settled[2].value.data) : [];
+
+    if (!candles4h.length && !candles1h.length) {
+      return reply({ error: `OKX 未找到 ${instId} 的 4H/1H 行情。`, instId, notFound: true }, 404);
+    }
+
+    const response = reply({
+      exchange: 'okx',
+      source: 'okx-worker',
+      symbol,
+      instId,
+      fetchedAt: new Date().toISOString(),
+      candles4h,
+      candles1h,
+      btcCandles4h,
+    }, 200, { 'Cache-Control': 'public, max-age=60' });
+
+    if (cache) {
+      try { await cache.put(cacheKey, response.clone()); } catch { /* ignore */ }
+    }
+    return response;
+  } catch (err) {
+    return reply({ error: `OKX 4H/1H 择时数据获取失败：${err?.message || '请稍后重试'}` }, 502);
+  }
+}
+
 // ---------- Binance (1d UTC + Funding History) ----------
 
 async function fetchBinanceJson(hosts, path) {
