@@ -9,27 +9,44 @@ function parseSize(size) {
   return match[2] === '%' ? {fraction: number(+match[1] / 100)} : {margin: number(+match[1])};
 }
 
-// Only combine amounts explicitly entered as margin. Legacy free text may be coins or contracts.
+// Combine margin/notional changes across executed adds & reduces.
+// Legacy free text (e.g. "0.5 BTC" or "10 张") returns empty from parseSize and clears exposure.
 export function currentExposure(parent, records) {
-  let invested = number(parent.psychology.decisionCheck?.investment);
   const entry = parent.psychology.decisionCheck;
-  let total = number(entry?.investment * (entry?.leverage ?? 1));
+  const entryLeverage = number(entry?.leverage) || 1;
+  let invested = number(entry?.investment);
+  let total = number(entry?.investment * entryLeverage);
   const events = records.filter(t => parentTradeId(t) === parent.id && positionRecordDetails(t).state === 'executed');
   const time = t => Date.parse(t.psychology.decisionCheck.executedAt || t.createdAt);
   for (const record of events.sort((a,b) => time(a) - time(b))) {
     const check = record.psychology.decisionCheck;
     const {margin, fraction} = parseSize(positionRecordDetails(record).size);
+    const effectiveLeverage = (total && invested ? total / invested : null) || entryLeverage;
     if (check.action === 'add') {
+      const addLeverage = number(check.leverage) || effectiveLeverage;
       if (check.beforeNotional > 0 && check.beforeNotional !== total) {
+        const baseLeverage = (total && invested ? total / invested : null) || number(entry?.leverage) || addLeverage;
         total = number(+check.beforeNotional);
-        invested = null;
+        invested = total ? number(total / baseLeverage) : null;
       }
-      const added = fraction ? number(total * fraction) : check.marginInput && number(margin * check.leverage);
+      const added = fraction ? number(total * fraction) : check.marginInput && number(margin * addLeverage);
       total = total && added ? number(total + added) : null;
-      invested = invested && added && check.leverage >= 1 ? number(invested + added / check.leverage) : null;
+      invested = invested && added && addLeverage >= 1 ? number(invested + added / addLeverage) : null;
     } else if (fraction && fraction < 1) {
       total = number(total * (1 - fraction));
       invested = number(invested * (1 - fraction));
+    } else if (margin) {
+      if (invested && margin < invested) {
+        const keep = (invested - margin) / invested;
+        invested = number(invested - margin);
+        total = total ? number(total * keep) : number(invested * effectiveLeverage);
+      } else if (total && margin < total) {
+        const keep = (total - margin) / total;
+        total = number(total - margin);
+        invested = invested ? number(invested * keep) : number(total / effectiveLeverage);
+      } else {
+        invested = total = null;
+      }
     } else {
       invested = total = null;
     }

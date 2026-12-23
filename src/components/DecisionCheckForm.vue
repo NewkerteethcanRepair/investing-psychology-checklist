@@ -319,7 +319,7 @@
           name="changeSize"
           maxlength="80"
           :required="changeSizeRequired"
-          :placeholder="form.action === 'reduce' ? '例如 50%（止损/止盈一半）或 150 USDT' : '例如 150 USDT 或 25%'"
+          :placeholder="form.action === 'reduce' ? '例如 50%（止损/止盈一半）或 150 USDT（保证金）' : '例如 150 USDT 或 25%'"
           @input="onChangeSizeInput"
         >
       </label>
@@ -689,7 +689,7 @@ const currentParentPlan = computed(() => {
 
 const changeSizeRequired = computed(() => isPositionAction.value && !form.planOnly && (!editingPosition.value || Boolean(editingPosition.value.size)));
 const sizeLabel = computed(() => {
-  const unit = form.action === 'add' ? '加仓保证金（USDT）或比例' : '数量 / 比例';
+  const unit = form.action === 'add' ? '加仓保证金（USDT）或比例' : '减仓保证金（USDT）或比例';
   return (form.planOnly ? '计划' : '实际') + unit + (changeSizeRequired.value ? '' : '（选填）');
 });
 

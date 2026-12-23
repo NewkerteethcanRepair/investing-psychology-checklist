@@ -90,3 +90,60 @@ const reducedSummary = summarizePortfolio({ rows: reducedRows, equity: '3500', f
 assert.equal(reducedSummary.realizedPnl, -40);
 assert.equal(reducedSummary.realizedLoss, 40);
 assert.equal(reducedSummary.realizedProfit, 0);
+
+// Reduce by USDT amount (margin) & subsequent add with custom beforeNotional preserves margin instead of wiping it to null.
+const sol = entry('SOL', 300, 3, '');
+const reduceByUsdt = {
+  id: 'reduce-usdt',
+  psychology: {
+    decisionCheck: {
+      action: 'reduce',
+      parentTradeId: 'SOL',
+      actualSize: '100 USDT',
+      realizedPnl: -16.6,
+      executedAt: '2026-11-20T01:00:00Z',
+    },
+  },
+};
+const afterReduceUsdt = holdingRows([sol, reduceByUsdt])[0];
+assert.equal(afterReduceUsdt.margin, 200);
+assert.equal(afterReduceUsdt.notional, 600);
+
+const addWithBefore = {
+  id: 'add-before',
+  psychology: {
+    decisionCheck: {
+      action: 'add',
+      parentTradeId: 'SOL',
+      marginInput: true,
+      actualSize: '200 USDT',
+      leverage: 3,
+      beforeNotional: 500,
+      executedAt: '2026-11-20T02:00:00Z',
+    },
+  },
+};
+const afterAddBefore = holdingRows([sol, reduceByUsdt, addWithBefore])[0];
+assert.equal(afterAddBefore.notional, 1100);
+assert.ok(Math.abs(afterAddBefore.margin - (500 / 3 + 200)) < 1e-9);
+
+// Reduce by notional USDT (> margin, < notional) scales both notional and margin proportionally.
+const reduceByNotional = {
+  id: 'reduce-notional',
+  psychology: {
+    decisionCheck: {
+      action: 'reduce',
+      parentTradeId: 'SOL',
+      actualSize: '450 USDT',
+      executedAt: '2026-11-20T01:00:00Z',
+    },
+  },
+};
+const afterReduceNotional = holdingRows([sol, reduceByNotional])[0];
+assert.equal(afterReduceNotional.notional, 450);
+assert.equal(afterReduceNotional.margin, 150);
+
+// Add preview with manually adjusted `before` still estimates margin instead of clearing it.
+const customBeforeAdd = { parent: 'BTC', size: '200', before: 1500, leverage: 5, plan: btc.psychology.decisionCheck.plan, edits: {} };
+const customPreview = summarize(account, customBeforeAdd, previewAdd(customBeforeAdd));
+assert.equal(customPreview.margin, (1500 / 5 + 200) + 300 + 350);

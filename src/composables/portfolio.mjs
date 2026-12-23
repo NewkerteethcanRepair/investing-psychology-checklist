@@ -81,11 +81,19 @@ function applyAddOverlay(rows, add, preview) {
         stop: nextStop,
       })
       : null;
+    const addLeverage = Number(add.leverage);
+    const beforeNotional = Number(add.before);
+    const baseLeverage = (row.margin && row.notional ? row.notional / row.margin : null)
+      || (row.leverage >= 1 ? row.leverage : null)
+      || (addLeverage >= 1 ? addLeverage : 1);
+    const baseMargin = row.margin && beforeNotional === row.notional
+      ? row.margin
+      : (beforeNotional > 0 ? beforeNotional / baseLeverage : null);
     return {
       ...row,
       ...stopRisk({...preview.values, stop: nextStop}, fallbackStopPnl),
-      margin: row.margin && +add.before === row.notional && preview.added && +add.leverage >= 1
-        ? row.margin + preview.added / +add.leverage : null,
+      margin: baseMargin && preview.added && addLeverage >= 1
+        ? baseMargin + preview.added / addLeverage : null,
       notional: preview.total,
     };
   });
