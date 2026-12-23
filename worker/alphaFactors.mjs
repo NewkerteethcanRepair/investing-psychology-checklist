@@ -3,6 +3,7 @@
 
 import {
   createMarketExchange,
+  normalizeSymbol,
   parseCustomSymbols,
   toOkxInstId,
 } from '../src/modules/alpha-factors/marketExchange.mjs';
@@ -111,11 +112,20 @@ export async function handleOkxTiming(request) {
 
   return withWorkerCache(cacheUrl, refresh, async () => {
     try {
-      const payload = await exchange.fetchOkxTiming(rawSymbol, { instType });
-      return reply({ ...payload, source: 'okx-worker' }, 200, { 'Cache-Control': 'public, max-age=60' });
+      const payload = await exchange.fetchEntryTiming(rawSymbol, { instType });
+      const source = payload.exchange === 'binance' ? 'binance-worker' : 'okx-worker';
+      return reply({ ...payload, available: true, source }, 200, { 'Cache-Control': 'public, max-age=60' });
     } catch (err) {
-      if (err?.notFound) return reply({ error: err.message, instId, notFound: true }, 404);
-      return reply({ error: `OKX 4H/1H 择时数据获取失败：${err?.message || '请稍后重试'}` }, err?.status || 502);
+      if (err?.notFound) {
+        return reply({
+          available: false,
+          notFound: true,
+          symbol: instId.split('-')[0],
+          instId,
+          fetchedAt: new Date().toISOString(),
+        }, 200, { 'Cache-Control': 'public, max-age=300' });
+      }
+      return reply({ error: `4H/1H 择时数据获取失败：${err?.message || '请稍后重试'}` }, err?.status || 502);
     }
   });
 }
@@ -137,6 +147,39 @@ export async function handleBinanceFactors(request) {
       return reply({ ...payload, source: 'binance-worker' });
     } catch (err) {
       return reply({ error: `Binance 行情获取失败：${err?.message || '请稍后重试'}` }, err?.status || 502);
+    }
+  });
+}
+
+export async function handleBinanceTiming(request) {
+  if (request.method !== 'GET') return reply({ error: '仅支持 GET 请求。' }, 405);
+  const url = new URL(request.url);
+  const instType = url.searchParams.get('instType') === 'SPOT' ? 'SPOT' : 'SWAP';
+  const rawSymbol = url.searchParams.get('symbol') || url.searchParams.get('instId');
+  const symbol = normalizeSymbol(rawSymbol);
+  const refresh = url.searchParams.get('refresh') === '1';
+  if (!symbol) return reply({ error: '请提供有效的币安标的代码（如 BTC 或 NVDA）。' }, 400);
+
+  const pair = `${symbol}USDT`;
+  const cacheUrl = new URL(url.origin + url.pathname);
+  cacheUrl.searchParams.set('symbol', pair);
+  cacheUrl.searchParams.set('instType', instType);
+
+  return withWorkerCache(cacheUrl, refresh, async () => {
+    try {
+      const payload = await exchange.fetchBinanceTiming(symbol, { instType });
+      return reply({ ...payload, available: true, source: 'binance-worker' }, 200, { 'Cache-Control': 'public, max-age=60' });
+    } catch (err) {
+      if (err?.notFound) {
+        return reply({
+          available: false,
+          notFound: true,
+          symbol,
+          instId: pair,
+          fetchedAt: new Date().toISOString(),
+        }, 200, { 'Cache-Control': 'public, max-age=300' });
+      }
+      return reply({ error: `Binance 4H/1H 择时数据获取失败：${err?.message || '请稍后重试'}` }, err?.status || 502);
     }
   });
 }

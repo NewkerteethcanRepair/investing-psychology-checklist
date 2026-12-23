@@ -8,13 +8,13 @@
       <div class="alpha-head">
         <div class="alpha-head-title">
           <div class="alpha-title-row">
-            <h2>{{ query.assetClass === 'stock' ? 'AF_1118 · 股票 5 因子日线监控' : 'AF_1118+ · 加密 7 因子双所日线监控' }}</h2>
+            <h2>{{ query.assetClass === 'stock' ? 'AF_1118 · 币安股票 5 因子日线监控' : 'AF_1118+ · 币安加密 7 因子日线监控' }}</h2>
             <el-tag
               type="info"
               effect="plain"
               round
             >
-              1D 日线（UTC 研究口径）
+              币安 1D 日线（UTC 口径）
             </el-tag>
             <el-tag
               v-if="report.coinCount"
@@ -22,13 +22,13 @@
               effect="light"
               round
             >
-              {{ query.assetClass === 'stock' ? '股票池' : '加密蓝筹池' }} {{ report.coinCount }} 标的{{ report.dualExchangeCount ? `（双所 ${report.dualExchangeCount}）` : '' }}
+              {{ query.assetClass === 'stock' ? '股票池' : '加密蓝筹池' }} {{ report.coinCount }} 标的
             </el-tag>
           </div>
           <p class="alpha-subtitle">
             {{ query.assetClass === 'stock'
-              ? '股票合约池严格仅使用 AF_1118 原 5 因子（BRK20 · RM12 · SEQ10 · CMF20 · DTI 20/60），OKX 与币安独立算因子后取均值，绝不混入加密因子。'
-              : '加密货币池默认市值前 15（≥ $30亿且过滤 Meme/空气币），OKX 与币安独立算因子后取均值（成交量与市值均不累加），展示 AF_1118 5 核心 + 残差动量 + 资金费率反向。' }}
+              ? '股票合约池严格仅使用 AF_1118 原 5 因子（BRK20 · RM12 · SEQ10 · CMF20 · DTI 20/60），基于币安 (Binance) 日线实时计算，绝不混入加密因子。'
+              : '加密货币池默认市值前 15（≥ $30亿且过滤 Meme/空气币），基于币安 (Binance) 日线与资金费率实时计算，展示 AF_1118 5 核心 + 残差动量 + 资金费率反向。' }}
           </p>
         </div>
         <div class="alpha-head-actions">
@@ -38,7 +38,7 @@
             effect="light"
             round
           >
-            {{ guestDemoOnly ? '访客演示模式（登录后解锁实时双所）' : '本地演示 Demo' }}
+            {{ guestDemoOnly ? '访客演示模式（登录后解锁币安实时行情）' : '本地演示 Demo' }}
           </el-tag>
           <span
             v-if="updatedLabel"
@@ -58,7 +58,7 @@
             :loading="loading"
             @click="onRefreshLive()"
           >
-            {{ loading ? '拉取双所日线中…' : (guestDemoOnly ? '登录解锁实时数据' : '刷新实时数据') }}
+            {{ loading ? '拉取币安日线中…' : (guestDemoOnly ? '登录解锁实时数据' : '刷新实时数据') }}
           </el-button>
         </div>
       </div>
@@ -85,28 +85,6 @@
       </div>
 
       <div class="alpha-controls">
-        <div class="control-item">
-          <label>数据源融合</label>
-          <el-select
-            v-model="query.exchangeMode"
-            size="small"
-            @change="onQueryChange()"
-          >
-            <el-option
-              label="OKX + 币安融合均值"
-              value="fused"
-            />
-            <el-option
-              label="仅 OKX"
-              value="okx"
-            />
-            <el-option
-              label="仅币安 (Binance)"
-              value="binance"
-            />
-          </el-select>
-        </div>
-
         <div class="control-item">
           <label>合约 / 现货</label>
           <el-select
@@ -316,7 +294,7 @@
         v-if="!rawCoins.length && !loading && !error"
         class="alpha-empty"
       >
-        <p>拉取 OKX + 币安日线实时计算，或点击「查看演示 Demo」立即预览 7 因子统计检验与单币透视。</p>
+        <p>拉取币安 (Binance) 日线实时计算，或点击「查看演示 Demo」立即预览 7 因子统计检验与单币透视。</p>
         <div class="alpha-empty-actions">
           <el-button
             plain
@@ -328,7 +306,7 @@
             type="primary"
             @click="onRefreshLive()"
           >
-            拉取双所实时数据
+            拉取币安实时数据
           </el-button>
         </div>
       </div>
@@ -525,7 +503,7 @@
           </el-table>
         </section>
 
-        <!-- 2. Single-Asset 7-Factor Detail Card with OKX vs Binance Breakdown -->
+        <!-- 2. Single-Asset 7-Factor Detail Card -->
         <section
           v-if="selectedCoin"
           class="alpha-block"
@@ -533,7 +511,7 @@
           <div class="block-head">
             <div>
               <h3>2. 单标的 {{ query.assetClass === 'stock' ? 'AF_1118 5 因子' : 'AF_1118+ 7 因子' }}透视面板</h3>
-              <small>双所融合标的展示 OKX 与币安独立计算后的均值，下方列出两所各自读数便于核对插针差异。</small>
+              <small>展示币安 (Binance) 最新日线各因子读数、池内横截面分位，并支持按需查看 4H/1H 入场节奏。</small>
             </div>
             <div class="coin-panel-actions">
               <el-select
@@ -1032,7 +1010,7 @@ const meta = reactive({
 
 const query = reactive({
   assetClass: 'crypto',
-  exchangeMode: 'fused',
+  exchangeMode: 'binance',
   instType: 'SWAP',
   limit: 15,
   bars: 300,
@@ -1229,9 +1207,9 @@ const latestBarLabel = computed(() => {
 
 const sourceLabel = computed(() => {
   if (meta.source === 'demo') {
-    return query.assetClass === 'stock' ? '演示 Demo（美股合约日线）' : '演示 Demo（加密双所日线）';
+    return query.assetClass === 'stock' ? '演示 Demo（币安美股合约日线）' : '演示 Demo（币安加密日线）';
   }
-  const ex = meta.activeExchanges.map(x => (x === 'okx' ? 'OKX' : '币安')).join(' + ') || '实时行情';
+  const ex = meta.activeExchanges.map(x => (x === 'okx' ? 'OKX' : '币安')).join(' + ') || '币安';
   const poolTag = query.assetClass === 'stock'
     ? '股票合约池'
     : (meta.mcapSource === 'coingecko' || meta.mcapSource === 'coingecko-cache')
@@ -1281,7 +1259,7 @@ async function fetchData(forceRefresh = false) {
     meta.fromLocalCache = Boolean(result.fromLocalCache);
     hasLoadedOnce.value = true;
   } catch (err) {
-    error.value = err?.message || '双所日线数据拉取失败。';
+    error.value = err?.message || '币安日线数据拉取失败。';
   } finally {
     loading.value = false;
   }

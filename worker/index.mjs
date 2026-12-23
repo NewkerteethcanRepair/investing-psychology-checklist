@@ -4,6 +4,7 @@ import {
   handleAlphaFactors,
   handleBinanceFactors,
   handleBinanceFunding,
+  handleBinanceTiming,
   handleOkxFunding,
   handleOkxTiming,
 } from './alphaFactors.mjs';
@@ -26,6 +27,7 @@ export default {
     if (url.pathname === '/api/factors/okx/timing') return await handleOkxTiming(request);
     if (url.pathname === '/api/factors/binance') return await handleBinanceFactors(request);
     if (url.pathname === '/api/factors/binance/funding') return await handleBinanceFunding(request);
+    if (url.pathname === '/api/factors/binance/timing') return await handleBinanceTiming(request);
     if (!env.DB) return error('D1 未配置。', 503);
     try {
       const route = url.pathname.match(/^\/api\/auth\/(login|register|logout|claim)$/);

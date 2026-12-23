@@ -516,10 +516,80 @@ export function createMarketExchange({
     return funding;
   }
 
+  async function fetchBinanceTiming(rawSymbol, { instType = 'SWAP' } = {}) {
+    const symbol = normalizeSymbol(rawSymbol);
+    if (!symbol) {
+      const err = new Error('请提供有效的标的代码（如 AVGO 或 ETH）。');
+      err.status = 400;
+      throw err;
+    }
+    const pair = `${symbol}USDT`;
+    const isFutures = instType === 'SWAP';
+    const tryTier = async (hosts, prefix) => {
+      const tasks = [
+        fetchBinanceJson(hosts, `${prefix}?symbol=${encodeURIComponent(pair)}&interval=4h&limit=60`),
+        fetchBinanceJson(hosts, `${prefix}?symbol=${encodeURIComponent(pair)}&interval=1h&limit=60`),
+        ...(symbol !== 'BTC'
+          ? [fetchBinanceJson(hosts, `${prefix}?symbol=BTCUSDT&interval=4h&limit=60`)]
+          : []),
+      ];
+      const settled = await Promise.allSettled(tasks);
+      const nowMs = now();
+      return {
+        candles4h: settled[0]?.status === 'fulfilled' ? compactBinanceCandles(settled[0].value.data, 1, nowMs) : [],
+        candles1h: settled[1]?.status === 'fulfilled' ? compactBinanceCandles(settled[1].value.data, 1, nowMs) : [],
+        btcCandles4h: settled[2]?.status === 'fulfilled' ? compactBinanceCandles(settled[2].value.data, 1, nowMs) : [],
+      };
+    };
+
+    let result = isFutures
+      ? await tryTier(BINANCE_FUTURES_HOSTS, '/fapi/v1/klines')
+      : await tryTier(BINANCE_SPOT_HOSTS, '/api/v3/klines');
+    if (isFutures && !result.candles4h.length && !result.candles1h.length) {
+      result = await tryTier(BINANCE_SPOT_HOSTS, '/api/v3/klines');
+    }
+    if (!result.candles4h.length && !result.candles1h.length) {
+      const err = new Error(`Binance 未找到 ${pair} 的 4H/1H 行情。`);
+      err.status = 404;
+      err.notFound = true;
+      err.instId = pair;
+      throw err;
+    }
+    return {
+      exchange: 'binance',
+      symbol,
+      instId: pair,
+      fetchedAt: new Date(now()).toISOString(),
+      ...result,
+    };
+  }
+
+  async function fetchEntryTiming(rawSymbol, { instType = 'SWAP' } = {}) {
+    try {
+      return await fetchOkxTiming(rawSymbol, { instType });
+    } catch (okxErr) {
+      if (okxErr?.status === 400) throw okxErr;
+      try {
+        return await fetchBinanceTiming(rawSymbol, { instType });
+      } catch (bnErr) {
+        if (okxErr?.notFound && bnErr?.notFound) {
+          const err = new Error(`OKX 与 Binance 均未找到 ${normalizeSymbol(rawSymbol)} 的 4H/1H 行情。`);
+          err.status = 404;
+          err.notFound = true;
+          err.instId = okxErr.instId || bnErr.instId;
+          throw err;
+        }
+        throw okxErr?.notFound ? bnErr : okxErr;
+      }
+    }
+  }
+
   return {
     fetchOkxUniverse,
     fetchOkxFunding,
     fetchOkxTiming,
+    fetchBinanceTiming,
+    fetchEntryTiming,
     fetchBinanceUniverse,
     fetchBinanceFunding,
   };

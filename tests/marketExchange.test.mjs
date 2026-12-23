@@ -147,4 +147,42 @@ assert.equal(Number(bnUniverse.coins[0].candles[0][4]), 0.0003);
 assert.equal(Number(bnUniverse.coins[0].candles[0][5]), 100000);
 assert.equal(bnUniverse.coins[0].candles[0][6], '1');
 
+// 5. 4H/1H entry timing: OKX missing (e.g. AVGO-USDT-SWAP) automatically falls back to Binance futures klines.
+const mockTimingFallbackFetch = async url => {
+  if (url.includes('okx.com')) {
+    return { ok: false, status: 400, async json() { return { code: '51001', msg: 'Instrument ID does not exist' }; } };
+  }
+  if (url.includes('fapi.binance.com') && url.includes('symbol=AVGOUSDT')) {
+    return {
+      ok: true,
+      status: 200,
+      async json() {
+        return [[1700000000000, '220', '225', '218', '223', '5000', 1700000400000]];
+      },
+    };
+  }
+  if (url.includes('fapi.binance.com') && url.includes('symbol=BTCUSDT')) {
+    return {
+      ok: true,
+      status: 200,
+      async json() {
+        return [[1700000000000, '90000', '91000', '89500', '90500', '100', 1700000400000]];
+      },
+    };
+  }
+  return { ok: false, status: 400, async json() { return {}; } };
+};
+const fallbackEx = createMarketExchange({ fetchImpl: mockTimingFallbackFetch, sleep: async () => {}, now: () => 1700000500000 });
+const avgoTiming = await fallbackEx.fetchEntryTiming('AVGO', { instType: 'SWAP' });
+assert.equal(avgoTiming.exchange, 'binance');
+assert.equal(avgoTiming.symbol, 'AVGO');
+assert.equal(avgoTiming.instId, 'AVGOUSDT');
+assert.equal(avgoTiming.candles4h.length, 1);
+assert.equal(avgoTiming.btcCandles4h.length, 1);
+
+await assert.rejects(
+  () => fallbackEx.fetchEntryTiming('UNKNOWNXYZ', { instType: 'SWAP' }),
+  err => Boolean(err?.notFound && err.status === 404),
+);
+
 console.log('Market exchange adapter (failover, 429 retry, spot fallback, 1000x scaling & stock preset order) tests passed.');
