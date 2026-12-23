@@ -110,6 +110,30 @@
                   已保本
                 </el-tag>
                 <el-tag
+                  v-if="row.realizedPnl !== null && row.realizedPnl < 0"
+                  type="danger"
+                  size="small"
+                  effect="light"
+                >
+                  已锁亏 −{{ showAmount(-row.realizedPnl) }}
+                </el-tag>
+                <el-tag
+                  v-else-if="row.realizedPnl !== null && row.realizedPnl > 0"
+                  type="success"
+                  size="small"
+                  effect="light"
+                >
+                  已锁盈 +{{ showAmount(row.realizedPnl) }}
+                </el-tag>
+                <el-tag
+                  v-else-if="row.realizedPnl === 0"
+                  type="info"
+                  size="small"
+                  effect="plain"
+                >
+                  减仓保本
+                </el-tag>
+                <el-tag
                   v-if="row.warning"
                   type="warning"
                   size="small"
@@ -159,6 +183,20 @@
                   class="metric-unprotected"
                 >未设止损（裸露 {{ showAmount(row.margin) }}）</b>
                 <b v-else>待补充</b>
+              </div>
+              <div
+                v-if="row.realizedPnl !== null"
+                class="holding-metric holding-metric--wide"
+              >
+                <small>
+                  减仓已锁定{{ Number.isFinite(row.stopPnl) ? ' / 若剩仓触及 SL 整笔合计' : '' }}
+                </small>
+                <b :class="row.realizedPnl < 0 ? 'metric-risk' : row.realizedPnl > 0 ? 'metric-locked' : 'metric-breakeven'">
+                  {{ row.realizedPnl < 0 ? '已锁亏 ' : row.realizedPnl > 0 ? '已锁盈 ' : '保本 ' }}{{ showSignedStop(row.realizedPnl) }}
+                  <template v-if="Number.isFinite(row.stopPnl)">
+                    · 整笔合计 {{ showSignedStop(row.realizedPnl + row.stopPnl) }}
+                  </template>
+                </b>
               </div>
             </div>
             <SymbolFactorStrip
@@ -293,6 +331,12 @@
             </small>
             <small v-else-if="after.stopNetPnl === 0">
               已全部推至保本位
+            </small>
+            <small v-if="after.realizedLoss > 0 || after.realizedProfit > 0">
+              减仓已锁定：
+              <template v-if="after.realizedLoss > 0">亏损 −{{ showAmount(after.realizedLoss) }}</template>
+              <template v-if="after.realizedLoss > 0 && after.realizedProfit > 0"> · </template>
+              <template v-if="after.realizedProfit > 0">盈利 +{{ showAmount(after.realizedProfit) }}</template>
             </small>
             <small v-if="after.unprotectedCount">
               另有 {{ after.unprotectedCount }} 笔未设止损{{ after.unprotectedMargin ? `（裸露 ${showAmount(after.unprotectedMargin)}）` : '' }}
@@ -666,6 +710,11 @@ function locate(id) {
   display: grid;
   gap: 3px;
   min-width: 0;
+}
+.holding-metric--wide {
+  grid-column: 1 / -1;
+  padding-top: 6px;
+  border-top: 1px dashed var(--line-soft, #dfeae6);
 }
 .holding-metric small {
   color: var(--muted, #57686b);

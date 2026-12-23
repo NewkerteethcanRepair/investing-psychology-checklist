@@ -99,9 +99,51 @@ assert.equal(addRes.kind, 'position');
 assert.equal(addRes.trade.psychology.decisionCheck.parentTradeId, 'e1');
 assert.equal(addRes.trade.psychology.decisionCheck.actualSize, '100 USDT');
 
-// 5. valuesFromTrade hydrates existing entry cleanly.
+// 5. Reduce position submission records locked loss / breakeven / locked profit.
+const reduceLossVals = {
+  ...createEmptyFormValues('reduce'),
+  parentTradeId: 'e1',
+  changeSize: '50%',
+  realizedMode: 'loss',
+  realizedPnl: '50',
+  positionReason: '止损一半降低敞口',
+};
+const reduceLossRes = buildDecisionSubmission({
+  values: reduceLossVals,
+  trades: [entry1],
+  at: '2026-12-22T11:00:00.000Z',
+  today: '2026-12-22',
+  id: () => 'reduce_loss',
+});
+assert.equal(reduceLossRes.ok, true);
+assert.equal(reduceLossRes.trade.psychology.decisionCheck.realizedPnl, -50);
+const hydratedReduce = valuesFromTrade(reduceLossRes.trade);
+assert.equal(hydratedReduce.values.realizedMode, 'loss');
+assert.equal(hydratedReduce.values.realizedPnl, '50');
+
+const reduceProfitRes = buildDecisionSubmission({
+  values: { ...reduceLossVals, realizedMode: 'profit', realizedPnl: '40' },
+  trades: [entry1],
+  at: '2026-12-22T11:05:00.000Z',
+  today: '2026-12-22',
+  id: () => 'reduce_profit',
+});
+assert.equal(reduceProfitRes.ok, true);
+assert.equal(reduceProfitRes.trade.psychology.decisionCheck.realizedPnl, 40);
+
+const reduceBreakevenRes = buildDecisionSubmission({
+  values: { ...reduceLossVals, realizedMode: 'breakeven', realizedPnl: '' },
+  trades: [entry1],
+  at: '2026-12-22T11:10:00.000Z',
+  today: '2026-12-22',
+  id: () => 'reduce_be',
+});
+assert.equal(reduceBreakevenRes.ok, true);
+assert.equal(reduceBreakevenRes.trade.psychology.decisionCheck.realizedPnl, 0);
+
+// 6. valuesFromTrade hydrates existing entry cleanly.
 const hydrated = valuesFromTrade(entry1);
 assert.equal(hydrated.values.asset, 'btc');
 assert.equal(hydrated.values.plan.stop, '92000');
 
-console.log('Decision form (deep in-process state machine, batch, duplicate & position add) tests passed.');
+console.log('Decision form (deep in-process state machine, batch, duplicate & position add/reduce) tests passed.');

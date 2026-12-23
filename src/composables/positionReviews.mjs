@@ -1,6 +1,6 @@
 import { hasExecuted } from './reconciliationReturns.mjs';
 
-export const positionChangeActions = { add: '加仓', reduce: '减仓 / 部分止盈' };
+export const positionChangeActions = { add: '加仓', reduce: '减仓 / 部分止盈·止损' };
 
 export const changesPosition = action => Object.hasOwn(positionChangeActions, action);
 export const parentTradeId = trade => trade.psychology?.decisionCheck?.parentTradeId;
@@ -40,6 +40,27 @@ export function groupPositionReviews(trades) {
     reviewsByParent.get(parent).push(trade);
   }
   return { parents, reviewsByParent };
+}
+
+export function realizedPositionPnl(parent, records = []) {
+  let total = 0;
+  let loss = 0;
+  let profit = 0;
+  let count = 0;
+  for (const record of records) {
+    const check = record.psychology?.decisionCheck;
+    if (!check || check.parentTradeId !== parent.id || check.action !== 'reduce') continue;
+    if (positionRecordDetails(record).state !== 'executed') continue;
+    const raw = check.realizedPnl;
+    if (raw === '' || raw == null) continue;
+    const pnl = Number(raw);
+    if (!Number.isFinite(pnl)) continue;
+    total += pnl;
+    if (pnl < 0) loss += -pnl;
+    else if (pnl > 0) profit += pnl;
+    count++;
+  }
+  return { total: count ? total : null, loss, profit, count };
 }
 
 // Keep live estimates separate from the entry budget used for R and reconciliation.

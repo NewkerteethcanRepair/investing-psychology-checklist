@@ -40,6 +40,8 @@ export function createEmptyFormValues(startingAction = 'entry') {
     },
     parentTradeId: '',
     changeSize: '',
+    realizedMode: 'loss',
+    realizedPnl: '',
     positionReason: '',
     planOnly: false,
     positionExit: {
@@ -103,6 +105,12 @@ export function valuesFromTrade(trade, startingAction = 'entry', parentId = '', 
 
   values.parentTradeId = check?.parentTradeId || parentId || '';
   values.changeSize = editingPosition?.size ?? sourcePlan?.changeSize ?? '';
+  const rawRealized = check?.realizedPnl ?? sourcePlan?.realizedPnl;
+  if (rawRealized != null && rawRealized !== '' && Number.isFinite(Number(rawRealized))) {
+    const num = Number(rawRealized);
+    values.realizedMode = num > 0 ? 'profit' : num === 0 ? 'breakeven' : 'loss';
+    values.realizedPnl = num === 0 ? '0' : String(Math.abs(num));
+  }
   values.positionReason = check?.thought ?? sourcePlan?.thought ?? '';
   values.planOnly = Boolean(editingPosition && editingPosition.state !== 'executed');
   const exitSource = (check || sourcePlan)?.positionExit || {};
@@ -139,11 +147,26 @@ export function hasDraftContent(values, queued = []) {
   if (values.entryMood || mindsetSummary(values.mindset).length) return true;
   if (values.alreadyClosed || values.asset || values.thought || values.judgment || values.direction ||
       values.leverage !== '' || values.investment !== '' || values.entryPrice !== '' ||
-      values.changeSize || values.positionReason || values.occurred) {
+      values.changeSize || values.positionReason || values.occurred ||
+      (values.realizedPnl !== '' && values.realizedPnl != null) || values.realizedMode === 'breakeven') {
     return true;
   }
   return Object.values(values.plan || {}).some(v => String(v || '').trim()) ||
     Object.values(values.positionExit || {}).some(v => String(v || '').trim());
+}
+
+export function parseRealizedPnl(raw, mode = '') {
+  if (mode === 'breakeven') return { ok: true, value: 0 };
+  if (raw === '' || raw == null) return { ok: true, value: undefined };
+  const text = String(raw).normalize('NFKC').trim().replaceAll(',', '').replaceAll('−', '-');
+  if (!text) return { ok: true, value: undefined };
+  const cleaned = text.replace(/\s*(?:USD|USDT|美元|刀)$/i, '');
+  const num = Number(cleaned);
+  if (!Number.isFinite(num)) return { ok: false, error: '已锁定盈亏请填写有效数字（单位 USDT）。' };
+  if (num === 0) return { ok: true, value: 0 };
+  if (mode === 'loss') return { ok: true, value: -Math.abs(num) };
+  if (mode === 'profit') return { ok: true, value: Math.abs(num) };
+  return { ok: true, value: num };
 }
 
 function optionalPositive(raw) {
@@ -213,6 +236,14 @@ export function buildDecisionSubmission({
       }
       check.positionExit = cleanExit;
       check.leverage = parent.psychology?.decisionCheck?.leverage;
+      if (!values.planOnly) {
+        const locked = parseRealizedPnl(values.realizedPnl, values.realizedMode);
+        if (!locked.ok) return { ok: false, error: locked.error, focus: 'realizedPnl' };
+        if (locked.value !== undefined) check.realizedPnl = locked.value;
+        else delete check.realizedPnl;
+      } else {
+        delete check.realizedPnl;
+      }
     }
 
     if (values.planOnly) {

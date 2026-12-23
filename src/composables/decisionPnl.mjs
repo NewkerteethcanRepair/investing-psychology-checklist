@@ -1,6 +1,6 @@
 import { readExpectedPnl, readExpectedDollars, readSignedStopPnl, lossBudget, initialRiskAmount, compareExitToPlan } from './reconciliationReturns.mjs';
 import { signedFormat, pnlDirections, usdtFormat, exitPlanFields, exitSummary } from './decisionFields.mjs';
-import { currentExitPlan } from './positionReviews.mjs';
+import { currentExitPlan, realizedPositionPnl } from './positionReviews.mjs';
 
 function expectationText(review) {
   const amount = readExpectedPnl(review);
@@ -66,6 +66,15 @@ function pnlComparison(trade, esc, records) {
   const reward = readExpectedDollars(plan.profitAtTake);
   const initialRisk = review.archivedAt ? lossBudget(trade.psychology) : initialRiskAmount(check);
   const ratios = [];
+  const realized = realizedPositionPnl(trade, records);
+  if (realized.total !== null) {
+    const lockedLabel = realized.total < 0 ? '减仓已锁定亏损' : realized.total > 0 ? '减仓已锁定盈利' : '减仓已锁定保本';
+    ratios.push(`${lockedLabel} <b class="${pnlClass(realized.total)}">${signedFormat.format(realized.total)} USDT</b>`);
+    if (!final && slSigned !== null) {
+      const combined = realized.total + slSigned;
+      ratios.push(`若剩仓触及 SL 整笔约 <b class="${pnlClass(combined)}">${signedFormat.format(combined)} USDT</b>`);
+    }
+  }
   if (risk > 0 && reward !== null) ratios.push('计划风险收益比 1 : ' + multipleFormat.format(reward / risk));
   if (initialRisk > 0 && Number.isFinite(amount)) {
     ratios.push(`${adjusted ? '初始 ' : ''}1R = ${usdtFormat.format(initialRisk)}`);

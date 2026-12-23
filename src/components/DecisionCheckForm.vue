@@ -134,20 +134,27 @@
           <option value="before">开仓前自检</option>
         </select>
       </label>
-      <label
+      <div
         v-if="showTimeField"
         class="field"
         data-time
       >
-        <span>实际发生时间（留空按现在）</span>
-        <input
+        <span>{{ isPositionAction ? '实际发生时间（留空按现在）' : '开仓时间（留空按现在）' }}</span>
+        <el-date-picker
           ref="occurredInput"
           v-model="form.occurred"
-          type="datetime-local"
-          name="occurred"
-          @input="onFormInput"
-        >
-      </label>
+          class="journal-date-picker"
+          type="datetime"
+          format="YYYY-MM-DD HH:mm"
+          value-format="YYYY-MM-DD[T]HH:mm"
+          value-on-clear=""
+          placeholder="留空按现在"
+          :disabled-date="isFutureDate"
+          :shortcuts="occurredShortcuts"
+          clearable
+          @change="onOccurredChange"
+        />
+      </div>
       <el-button
         v-if="showTimeField"
         size="small"
@@ -312,10 +319,47 @@
           name="changeSize"
           maxlength="80"
           :required="changeSizeRequired"
-          placeholder="例如 150 USDT 或 25%"
+          :placeholder="form.action === 'reduce' ? '例如 50%（止损/止盈一半）或 150 USDT' : '例如 150 USDT 或 25%'"
           @input="onChangeSizeInput"
         >
       </label>
+      <div
+        v-if="form.action === 'reduce' && !form.planOnly"
+        class="field reduce-realized-field"
+        :class="form.realizedMode === 'loss' ? 'expected-pnl-field pnl-loss' : form.realizedMode === 'profit' ? 'expected-pnl-field pnl-gain' : ''"
+      >
+        <span>本次减仓已锁定盈亏（如止损一半先亏多少，选填，USDT）</span>
+        <div class="reduce-realized-controls">
+          <el-radio-group
+            v-model="form.realizedMode"
+            size="small"
+            @change="onRealizedModeChange"
+          >
+            <el-radio-button value="loss">
+              锁定亏损 (−)
+            </el-radio-button>
+            <el-radio-button value="breakeven">
+              保本 (0)
+            </el-radio-button>
+            <el-radio-button value="profit">
+              锁定盈利 (+)
+            </el-radio-button>
+          </el-radio-group>
+          <input
+            ref="realizedPnlInput"
+            v-model="form.realizedPnl"
+            name="realizedPnl"
+            type="number"
+            inputmode="decimal"
+            min="0"
+            step="any"
+            :disabled="form.realizedMode === 'breakeven'"
+            :placeholder="form.realizedMode === 'profit' ? '如 40（已落袋盈利）' : '如 50（例如止损一半已亏 50 USDT）'"
+            @input="onFormInput"
+          >
+        </div>
+        <small>部分止损或部分止盈时填写；保存后会同步显示在当前持仓风控与复盘卡片中。</small>
+      </div>
       <label class="field">
         <span>原因（选填）</span>
         <textarea
@@ -357,7 +401,7 @@
           :key="key"
           class="field"
         >
-          <span>{{ cfg[0] }}（整仓，选填）</span>
+          <span>{{ cfg[0] }}（剩余仓位，选填）</span>
           <input
             v-model="form.positionExit[key]"
             :name="'position_' + key"
@@ -522,7 +566,8 @@
 
 <script setup>
 import { computed, nextTick, reactive, ref } from 'vue';
-import { ElButton } from 'element-plus';
+import { ElButton, ElDatePicker, ElRadioButton, ElRadioGroup } from 'element-plus';
+import { localDay } from '../composables/journalDates';
 import MindsetInput from './MindsetInput.vue';
 import EntryWarnings from './EntryWarnings.vue';
 import SymbolFactorStrip from '../modules/alpha-factors/SymbolFactorStrip.vue';
@@ -570,6 +615,24 @@ const assetInput = ref(null);
 const occurredInput = ref(null);
 const entryPriceInput = ref(null);
 const changeSizeInput = ref(null);
+const realizedPnlInput = ref(null);
+
+const occurredShortcuts = [
+  { text: '现在', value: () => new Date() },
+  { text: '1 小时前', value: () => new Date(Date.now() - 3600 * 1000) },
+  {
+    text: '昨天此时',
+    value: () => {
+      const date = new Date();
+      date.setDate(date.getDate() - 1);
+      return date;
+    },
+  },
+];
+
+function isFutureDate(date) {
+  return localDay(date) > localDay(new Date());
+}
 
 const form = reactive(createEmptyFormValues('entry'));
 const addState = reactive({ parent: '', leverage: '1', before: '', size: '', plan: {}, edits: {}, planned: false });
@@ -802,6 +865,8 @@ function cache() {
     judgment: form.judgment,
     parentTradeId: form.parentTradeId,
     changeSize: form.changeSize,
+    realizedMode: form.realizedMode,
+    realizedPnl: form.realizedPnl,
     positionReason: form.positionReason,
     planOnly: form.planOnly,
     ...form.plan,
@@ -875,7 +940,7 @@ function restore() {
   }
   if (!recordId.value && Object.hasOwn(actions, v.action)) form.action = v.action;
   if (!recordId.value) form.timing = v.timing || (changesPosition(v.action) ? 'after' : 'before');
-  for (const key of ['asset', 'occurred', 'direction', 'investment', 'leverage', 'entryPrice', 'thought', 'judgment', 'parentTradeId', 'changeSize', 'positionReason']) {
+  for (const key of ['asset', 'occurred', 'direction', 'investment', 'leverage', 'entryPrice', 'thought', 'judgment', 'parentTradeId', 'changeSize', 'realizedMode', 'realizedPnl', 'positionReason']) {
     if (Object.hasOwn(v, key)) form[key] = v[key];
   }
   form.alreadyClosed = Boolean(v.alreadyClosed);
@@ -904,6 +969,20 @@ function restore() {
 function onFormInput() {
   setFeedback();
   cache();
+}
+
+function onOccurredChange() {
+  if (form.occurred == null) form.occurred = '';
+  onFormInput();
+}
+
+function onRealizedModeChange() {
+  if (form.realizedMode === 'breakeven') {
+    form.realizedPnl = '0';
+  } else if (String(form.realizedPnl).trim() === '0') {
+    form.realizedPnl = '';
+  }
+  onFormInput();
 }
 
 function onActionChange() {
@@ -1111,6 +1190,7 @@ async function handleSubmit(queueOnly = false) {
     if (res.focus === 'asset') assetInput.value?.focus();
     else if (res.focus === 'occurred') occurredInput.value?.focus();
     else if (res.focus === 'changeSize') changeSizeInput.value?.focus();
+    else if (res.focus === 'realizedPnl') realizedPnlInput.value?.focus();
     return;
   }
 

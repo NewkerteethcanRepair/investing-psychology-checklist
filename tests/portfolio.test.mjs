@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {holdingRows, summarize} from '../src/composables/portfolio.mjs';
+import {holdingRows, summarize, summarizePortfolio} from '../src/composables/portfolio.mjs';
 import {previewAdd} from '../src/composables/addPosition.mjs';
 import {positionMatches, applyMatch} from '../src/composables/positionMatches.mjs';
 
@@ -64,3 +64,29 @@ const withFactorSnap = {
   },
 };
 assert.equal(holdingRows([withFactorSnap])[0].factorSnapshot.compositeScore, 80.2);
+
+// Partial stop-loss (e.g. reduce 50% with locked loss -40 USDT) surfaces in holdingRows & summarizePortfolio.
+const partialStop = {
+  id: 'reduce-half',
+  psychology: {
+    decisionCheck: {
+      action: 'reduce',
+      parentTradeId: 'BTC',
+      actualSize: '50%',
+      realizedPnl: -40,
+      executedAt: '2026-11-20T02:00:00Z',
+      positionExit: { riskAtStop: '40 USDT' },
+    },
+  },
+};
+const reducedRows = holdingRows([entry('BTC', 400, 5, '80 USDT'), partialStop]);
+assert.equal(reducedRows[0].margin, 200);
+assert.equal(reducedRows[0].notional, 1000);
+assert.equal(reducedRows[0].risk, 40);
+assert.equal(reducedRows[0].realizedPnl, -40);
+assert.equal(reducedRows[0].realizedLoss, 40);
+assert.equal(reducedRows[0].realizedProfit, 0);
+const reducedSummary = summarizePortfolio({ rows: reducedRows, equity: '3500', floating: '0', limit: '6' });
+assert.equal(reducedSummary.realizedPnl, -40);
+assert.equal(reducedSummary.realizedLoss, 40);
+assert.equal(reducedSummary.realizedProfit, 0);

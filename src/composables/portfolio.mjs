@@ -1,5 +1,5 @@
 import {currentExposure} from './addPosition.mjs';
-import {groupPositionReviews, currentExitPlan, canAttachPositionReview} from './positionReviews.mjs';
+import {groupPositionReviews, currentExitPlan, canAttachPositionReview, realizedPositionPnl} from './positionReviews.mjs';
 import {hasExecuted, readSignedStopPnl} from './reconciliationReturns.mjs';
 import {computeStopPnl} from './entrySizing.mjs';
 
@@ -45,6 +45,7 @@ export function holdingRows(trades) {
       })
       : null;
     const stopInfo = stopRisk(plan, fallbackStopPnl);
+    const realized = realizedPositionPnl(trade, children);
     rows.push({
       id: trade.id,
       asset: trade.asset || '',
@@ -58,6 +59,10 @@ export function holdingRows(trades) {
       name: [trade.asset, trade.direction, trade.date].filter(Boolean).join(' '),
       ...exposure,
       ...stopInfo,
+      realizedPnl: realized.total,
+      realizedLoss: realized.loss,
+      realizedProfit: realized.profit,
+      realizedCount: realized.count,
       estimated: estimates.has('riskAtStop') || stopInfo.autoComputed,
     });
   }
@@ -117,6 +122,9 @@ export function summarizePortfolio({rows, equity, floating, limit, riskMode = 'p
   const stopNet = partial('stopPnl');
   const principalLoss = partial('risk');
   const locked = partial('lockedProfit');
+  const realized = partial('realizedPnl');
+  const realizedLoss = items.reduce((sum, row) => sum + (Number.isFinite(row.realizedLoss) ? row.realizedLoss : 0), 0);
+  const realizedProfit = items.reduce((sum, row) => sum + (Number.isFinite(row.realizedProfit) ? row.realizedProfit : 0), 0);
   const unprotected = items.filter(row => !Number.isFinite(row.stopPnl));
   const unprotectedMargin = unprotected.reduce((sum, row) => sum + (Number.isFinite(row.margin) ? row.margin : 0), 0);
 
@@ -160,6 +168,10 @@ export function summarizePortfolio({rows, equity, floating, limit, riskMode = 'p
     stopNetPnl: stopNet.value,
     stopCount: stopNet.count,
     lockedProfit: locked.value ?? 0,
+    realizedPnl: realized.value,
+    realizedCount: realized.count,
+    realizedLoss,
+    realizedProfit,
     principalLoss: principalLoss.value,
     principalRemaining,
     principalPct,

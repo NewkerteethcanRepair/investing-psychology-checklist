@@ -23,6 +23,14 @@
         >
           {{ planHint }}
         </el-tag>
+        <el-tag
+          v-if="lockedPnl !== null"
+          :type="lockedPnl < 0 ? 'danger' : lockedPnl > 0 ? 'success' : 'info'"
+          size="small"
+          effect="light"
+        >
+          {{ lockedPnlLabel }}
+        </el-tag>
         <span class="archive-subtitle">{{ subtitleText }}</span>
       </div>
 
@@ -94,7 +102,7 @@
           <small v-else-if="options.length">同标的、同方向，相差不超过 24 小时，USD / USDT 等值带入。</small>
           <small v-else>暂未匹配到 OKX 仓位，可直接手填净盈亏，或导入仓位 CSV 后再关联。</small>
         </div>
-        <label class="field">
+        <div class="field">
           <span>最终实际净盈亏（USD，选填）</span>
           <input
             v-model.number="form.actualPnl"
@@ -104,7 +112,22 @@
             placeholder="含手续费，亏损填负数"
           >
           <small>亏损填负数，盈利填正数，持平填 0。</small>
-        </label>
+          <small
+            v-if="lockedPnl !== null"
+            class="archive-locked-hint"
+          >
+            {{ lockedPnlLabel }}；请填写含此前减仓在内的整笔合计净盈亏。
+            <el-button
+              v-if="!form.positionId"
+              link
+              type="primary"
+              size="small"
+              @click="form.actualPnl = lockedPnl"
+            >
+              带入已锁定金额
+            </el-button>
+          </small>
+        </div>
       </div>
 
       <!-- Unified Bias Tags -->
@@ -344,6 +367,7 @@ const amountsOnly = ref(false);
 const saving = ref(false);
 const asset = ref('');
 const planHint = ref('');
+const lockedPnl = ref(null);
 const showExit = ref(false);
 const wasExecuted = ref(false);
 const legacyOutcome = ref('');
@@ -374,6 +398,13 @@ const biasBadgeText = computed(() => (
       ? '建议记录偏离原因（选填）'
       : '选填，无偏差可留空'
 ));
+const lockedPnlLabel = computed(() => {
+  if (lockedPnl.value === null) return '';
+  const abs = Math.abs(lockedPnl.value).toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+  if (lockedPnl.value < 0) return `减仓已锁亏 −${abs} USDT`;
+  if (lockedPnl.value > 0) return `减仓已锁盈 +${abs} USDT`;
+  return '减仓已保本 0 USDT';
+});
 const hasExtraInitial = computed(() => Boolean(initial.evidence || initial.lesson || initial.method || initial.motive || initial.note));
 const dialogTitle = computed(() => (unified.value ? '平仓并复盘' : amountsOnly.value ? '更正盈亏' : editing.value ? '更正退出结果' : '归档复盘'));
 const subtitleText = computed(() => {
@@ -387,12 +418,13 @@ function choose(id) {
   form.actualPnl = options.value.find(item => item.id === id)?.net ?? manualAmount;
 }
 
-function open(trade, onSave, { correctAmounts = false, matches = [], draft = null } = {}) {
+function open(trade, onSave, { correctAmounts = false, matches = [], draft = null, realizedPnl = null } = {}) {
   const { exitReview, processReview = {}, decisionCheck = {} } = trade.psychology;
   const isArchived = Boolean(processReview.archivedAt);
   asset.value = [trade.asset, trade.direction].filter(Boolean).join(' · ');
   const sl = decisionCheck.plan?.riskAtStop;
   planHint.value = sl ? `计划 SL 预计亏 ${sl}` : '';
+  lockedPnl.value = Number.isFinite(realizedPnl) ? realizedPnl : null;
   unified.value = !isArchived && !correctAmounts;
   editing.value = isArchived;
   amountsOnly.value = correctAmounts;

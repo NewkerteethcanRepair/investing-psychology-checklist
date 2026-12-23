@@ -178,22 +178,7 @@
       />
     </section>
 
-    <dialog
-      id="decision-dialog"
-      aria-labelledby="decision-title"
-    >
-      <header class="draft-bar">
-        <h2 id="decision-title" />
-        <button
-          type="button"
-          class="quiet"
-          data-close
-        >
-          关闭
-        </button>
-      </header>
-      <section class="quick-entry" />
-    </dialog>
+    <div id="decision-dialog" />
     <TradeHistory :portfolio="portfolio" />
     <DecisionReconciliation :audit="audit" />
     <PsychologyAnalysis :audit="audit" />

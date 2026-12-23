@@ -249,8 +249,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
     });
     const options = {portfolio, preferences, getTrades: () => state.trades, tradeLabel, esc, id, today, stamp, save: saveQuickTrade, saveBatch, drafts, notifySaved: notifyJournalSaved};
     const decisionCheck = mountDecisionCheck($("#decision-check"), {...options, reopen: trade => cardEditor.open(trade, "reentry")});
-    const dialog = $("#decision-dialog");
-    const cardEditor = mountDecisionCheck($(".quick-entry", dialog), {...options, dialog, save: async (...args) => {
+    const cardEditor = mountDecisionCheck($("#decision-dialog"), {...options, dialog: true, save: async (...args) => {
       const saved = await saveQuickTrade(...args);
       if (saved) decisionCheck.refreshRecord(args[0]);
       return saved;

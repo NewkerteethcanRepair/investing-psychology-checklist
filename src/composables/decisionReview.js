@@ -86,9 +86,12 @@ export function positionRecordMarkup(trade, esc, missingParent = false, readOnly
   const timestamp = new Date(check.executedAt || recordedAt || trade.createdAt);
   const date = Number.isFinite(timestamp.getTime()) ? timestamp.toLocaleString('zh-CN', {hour12: false}) : trade.date;
   const status = {planned: '计划', skipped: '未执行', executed: '已执行'}[state];
+  const realizedTag = check.action === 'reduce' && Number.isFinite(check.realizedPnl)
+    ? `<span class="tag ${check.realizedPnl < 0 ? 'negative' : check.realizedPnl > 0 ? 'positive' : ''}">${check.realizedPnl < 0 ? '已锁定亏损 ' : check.realizedPnl > 0 ? '已锁定盈利 ' : '减仓保本 '}${esc(signedFormat.format(check.realizedPnl))} USDT</span>`
+    : '';
   return `<article class="panel position-record" data-id="${esc(trade.id)}">
     <div class="position-record-head"><strong>${esc(trade.asset)} · ${esc(positionChangeActions[check.action])}</strong><span class="tag">${status}</span>
-    ${size ? `<span>${esc(size)}</span>` : ''}${check.action === 'add' && Number.isFinite(check.leverage) ? `<span class="tag">${esc(check.leverage)}× 杠杆</span>` : ''}<time>${esc(date)}</time></div>
+    ${size ? `<span>${esc(size)}</span>` : ''}${realizedTag}${check.action === 'add' && Number.isFinite(check.leverage) ? `<span class="tag">${esc(check.leverage)}× 杠杆</span>` : ''}<time>${esc(date)}</time></div>
     ${check.thought ? `<p>${esc(check.thought)}</p>` : ''}
     ${exitSummary(check.positionExit, esc) ? `<p>整仓调整 · ${exitSummary(check.positionExit, esc)}</p>` : ''}
     ${check.judgment || review?.lesson ? `<details><summary>查看旧备注</summary>${check.judgment ? `<p>${esc(check.judgment)}</p>` : ''}${review?.lesson ? `<p>${esc(review.lesson)}</p>` : ''}</details>` : ''}
@@ -108,6 +111,7 @@ export function positionRecordEditorMarkup(trade, esc, parentOptions = '') {
     ${parentOptions ? `<label class="field"><span>关联原交易（选填）</span><select name="parentTradeId"><option value="">保持未关联</option>${parentOptions}</select></label>` : ''}
     <label class="field"><span>${label}${required ? '' : '（选填）'}</span><input name="size" maxlength="80" value="${esc(size)}" ${required ? 'required' : ''}></label>
     ${trade.psychology.decisionCheck.action === 'add' ? `<label class="field"><span>本次加仓杠杆（倍）</span><input name="addLeverage" type="number" min="1" step="any" required value="${esc(trade.psychology.decisionCheck.leverage ?? 1)}"></label>` : ''}
+    ${trade.psychology.decisionCheck.action === 'reduce' && state === 'executed' ? `<label class="field"><span>本次已锁定盈亏（USDT，亏损填负数，选填）</span><input name="realizedPnl" type="number" step="any" placeholder="如 -50 表示止损一半亏 50" value="${esc(trade.psychology.decisionCheck.realizedPnl ?? '')}"></label>` : ''}
     <label class="field"><span>原因（选填）</span><textarea name="reason" rows="1" maxlength="500">${esc(trade.psychology.decisionCheck.thought || '')}</textarea></label>
     ${positionExitFields(trade.psychology.decisionCheck.positionExit, esc)}
     <div class="position-record-actions"><button type="submit" class="primary">保存修改</button><button type="button" class="quiet" data-action="cancel-position-edit">取消</button></div>

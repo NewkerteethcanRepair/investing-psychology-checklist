@@ -1,5 +1,5 @@
 import { currentExposure } from './addPosition.mjs';
-import { changesPosition, positionRecordDetails, currentExitPlan } from './positionReviews.mjs';
+import { changesPosition, positionRecordDetails, currentExitPlan, realizedPositionPnl } from './positionReviews.mjs';
 import { readPositionExit } from './decisionFields.mjs';
 import { stamp, $ } from './journalFormat';
 import { canRecordExit } from './reconciliationReturns.mjs';
@@ -32,6 +32,11 @@ export function mountDecisionEditors({
     check.leverage = leverage;
     check.positionExit = exit;
     check.thought = form.elements.reason.value.trim();
+    if (check.action === 'reduce' && form.elements.realizedPnl) {
+      const lockedPnl = optionalNumber(form.elements.realizedPnl.value.trim());
+      if (lockedPnl !== undefined) check.realizedPnl = lockedPnl;
+      else delete check.realizedPnl;
+    }
     check[positionRecordDetails(trade).state === 'executed' ? 'actualSize' : 'changeSize'] = size;
     if (parent) {
       check.parentTradeId = parent.id;
@@ -92,7 +97,12 @@ export function mountDecisionEditors({
       } catch (error) {
         return error?.message || '保存失败，请重试。';
       }
-    }, { correctAmounts, matches: session.getPositionMatches(trade), draft: drafts.read('review:' + trade.id) });
+    }, {
+      correctAmounts,
+      matches: session.getPositionMatches(trade),
+      draft: drafts.read('review:' + trade.id),
+      realizedPnl: realizedPositionPnl(trade, state.trades).total,
+    });
   }
 
   function openAdjustments(trade) {
