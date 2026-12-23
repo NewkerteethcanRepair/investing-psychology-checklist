@@ -147,3 +147,42 @@ assert.equal(afterReduceNotional.margin, 150);
 const customBeforeAdd = { parent: 'BTC', size: '200', before: 1500, leverage: 5, plan: btc.psychology.decisionCheck.plan, edits: {} };
 const customPreview = summarize(account, customBeforeAdd, previewAdd(customBeforeAdd));
 assert.equal(customPreview.margin, (1500 / 5 + 200) + 300 + 350);
+
+// Full reduce to 0 (600 - 600 + 600 = 600) works for notional USDT, margin USDT, and 100%.
+const sol200 = entry('SOL600', 200, 3, '');
+for (const sizeText of ['600 USDT', '200 USDT', '100%']) {
+  const fullReduce = {
+    id: 'full-reduce',
+    psychology: { decisionCheck: { action: 'reduce', parentTradeId: 'SOL600', actualSize: sizeText, executedAt: '2026-11-20T01:00:00Z' } },
+  };
+  const reAdd = {
+    id: 're-add',
+    psychology: { decisionCheck: { action: 'add', parentTradeId: 'SOL600', marginInput: true, actualSize: '200 USDT', leverage: 3, executedAt: '2026-11-20T02:00:00Z' } },
+  };
+  const res = holdingRows([sol200, fullReduce, reAdd])[0];
+  assert.equal(res.notional, 600);
+  assert.equal(res.margin, 200);
+}
+assert.equal(previewAdd({ size: '200 USDT', leverage: 3, before: '0', plan: {}, edits: {} }).total, 600);
+
+// totalStopNetPnl includes both remaining SL net (-12 + 9 = -3) and locked partial reduction PnL (-16.6) => -19.6.
+const netRows = holdingRows([
+  entry('A', 200, 3, '12 USDT'),
+  entry('B', 200, 3, '+9 USDT'),
+  {
+    id: 'a-reduce',
+    psychology: {
+      decisionCheck: {
+        action: 'reduce',
+        parentTradeId: 'A',
+        actualSize: '25%',
+        realizedPnl: -16.6,
+        executedAt: '2026-11-20T01:00:00Z',
+        positionExit: { riskAtStop: '12 USDT' },
+      },
+    },
+  },
+]);
+const netSummary = summarizePortfolio({ rows: netRows, equity: '5000', floating: '0', limit: '5' });
+assert.equal(netSummary.stopNetPnl, -3);
+assert.ok(Math.abs(netSummary.totalStopNetPnl - (-19.6)) < 1e-9);

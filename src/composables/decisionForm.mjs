@@ -221,8 +221,10 @@ export function buildDecisionSubmission({
       check.leverage = lev;
       check.marginInput = true;
       const expectedBefore = currentNotional(parent, trades.filter(t => t.id !== previous?.id));
-      if (Number(addState?.before) > 0 && Number(addState.before) !== expectedBefore) {
-        check.beforeNotional = Number(addState.before);
+      const rawBefore = String(addState?.before ?? '').trim();
+      const beforeNum = rawBefore === '' ? null : Number(rawBefore);
+      if (beforeNum !== null && Number.isFinite(beforeNum) && beforeNum >= 0 && beforeNum !== expectedBefore) {
+        check.beforeNotional = beforeNum;
       } else {
         delete check.beforeNotional;
       }

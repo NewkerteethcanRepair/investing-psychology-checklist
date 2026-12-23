@@ -314,16 +314,19 @@
           <div
             class="risk-kpi"
             :class="{
-              'risk-kpi--safe': after.stopNetPnl !== null && after.stopNetPnl >= 0,
-              'risk-kpi--warn': after.stopNetPnl !== null && after.stopNetPnl < 0,
+              'risk-kpi--safe': after.totalStopNetPnl !== null && after.totalStopNetPnl >= 0,
+              'risk-kpi--warn': after.totalStopNetPnl !== null && after.totalStopNetPnl < 0,
             }"
           >
-            <small>{{ after.lockedProfit > 0 || after.stopNetPnl === 0 ? '触及 SL 预计净结果' : '已设止损预计亏损' }}</small>
+            <small>{{ after.realizedCount > 0 ? '触及 SL 预计总净结果（含已锁定）' : (after.lockedProfit > 0 || after.stopNetPnl === 0 ? '触及 SL 预计净结果' : '已设止损预计亏损') }}</small>
             <b>
-              {{ showSignedStop(before.stopNetPnl) }}
-              <template v-if="add"> → {{ showSignedStop(after.stopNetPnl) }}</template>
+              {{ showSignedStop(before.totalStopNetPnl) }}
+              <template v-if="add"> → {{ showSignedStop(after.totalStopNetPnl) }}</template>
             </b>
-            <small v-if="after.lockedProfit > 0 && after.principalLoss > 0">
+            <small v-if="after.realizedCount > 0 && after.stopNetPnl !== null">
+              剩余仓位 SL：{{ showSignedStop(after.stopNetPnl) }}<template v-if="after.lockedProfit > 0 && after.principalLoss > 0">（亏 {{ showAmount(after.principalLoss) }} · 锁盈 +{{ showAmount(after.lockedProfit) }}）</template>
+            </small>
+            <small v-else-if="after.lockedProfit > 0 && after.principalLoss > 0">
               亏损敞口 {{ showAmount(after.principalLoss) }} · 已锁盈 +{{ showAmount(after.lockedProfit) }}
             </small>
             <small v-else-if="after.lockedProfit > 0">

@@ -2,6 +2,7 @@ import {readExpectedDollars, readSignedStopPnl} from './reconciliationReturns.mj
 import {positionRecordDetails, parentTradeId} from './positionReviews.mjs';
 
 const number = value => Number.isFinite(value) && value > 0 ? value : null;
+const nonNegative = value => Number.isFinite(value) && value >= 0 ? value : null;
 
 function parseSize(size) {
   const match = String(size ?? '').normalize('NFKC').trim().match(/^(\d+(?:\.\d+)?|\.\d+)\s*(USDT|USD|%)?$/i);
@@ -24,26 +25,37 @@ export function currentExposure(parent, records) {
     const effectiveLeverage = (total && invested ? total / invested : null) || entryLeverage;
     if (check.action === 'add') {
       const addLeverage = number(check.leverage) || effectiveLeverage;
-      if (check.beforeNotional > 0 && check.beforeNotional !== total) {
+      const hasBeforeOverride = check.beforeNotional !== undefined && check.beforeNotional !== null && check.beforeNotional !== '';
+      const beforeVal = hasBeforeOverride ? nonNegative(+check.beforeNotional) : null;
+      if (beforeVal !== null && beforeVal !== total) {
         const baseLeverage = (total && invested ? total / invested : null) || number(entry?.leverage) || addLeverage;
-        total = number(+check.beforeNotional);
-        invested = total ? number(total / baseLeverage) : null;
+        total = beforeVal;
+        invested = beforeVal === 0 ? 0 : number(beforeVal / baseLeverage);
       }
-      const added = fraction ? number(total * fraction) : check.marginInput && number(margin * addLeverage);
-      total = total && added ? number(total + added) : null;
-      invested = invested && added && addLeverage >= 1 ? number(invested + added / addLeverage) : null;
+      const added = fraction ? (total > 0 ? number(total * fraction) : null) : check.marginInput && number(margin * addLeverage);
+      total = total !== null && added ? number(total + added) : null;
+      invested = invested !== null && added && addLeverage >= 1 ? number(invested + added / addLeverage) : null;
     } else if (fraction && fraction < 1) {
-      total = number(total * (1 - fraction));
-      invested = number(invested * (1 - fraction));
+      total = total !== null ? nonNegative(total * (1 - fraction)) : null;
+      invested = invested !== null ? nonNegative(invested * (1 - fraction)) : null;
+    } else if (fraction && Math.abs(fraction - 1) <= 1e-9) {
+      total = 0;
+      invested = 0;
     } else if (margin) {
-      if (invested && margin < invested) {
+      if (invested !== null && invested > 0 && margin < invested - 1e-9) {
         const keep = (invested - margin) / invested;
         invested = number(invested - margin);
-        total = total ? number(total * keep) : number(invested * effectiveLeverage);
-      } else if (total && margin < total) {
+        total = total !== null ? number(total * keep) : number(invested * effectiveLeverage);
+      } else if (invested !== null && invested > 0 && Math.abs(margin - invested) <= 1e-9) {
+        invested = 0;
+        total = 0;
+      } else if (total !== null && total > 0 && margin < total - 1e-9) {
         const keep = (total - margin) / total;
         total = number(total - margin);
-        invested = invested ? number(invested * keep) : number(total / effectiveLeverage);
+        invested = invested !== null ? number(invested * keep) : number(total / effectiveLeverage);
+      } else if (total !== null && total > 0 && Math.abs(margin - total) <= 1e-9) {
+        invested = 0;
+        total = 0;
       } else {
         invested = total = null;
       }
@@ -60,10 +72,11 @@ export function currentNotional(parent, records) {
 
 export function previewAdd({size, leverage, before, plan, edits}) {
   const {margin, fraction} = parseSize(size);
-  const base = number(Number(before));
-  const added = fraction ? (base ? base * fraction : null) : number(margin * Number(leverage));
-  const ratio = fraction || (base && added ? added / base : null);
-  const total = base && added ? number(base + added) : null;
+  const rawBefore = String(before ?? '').trim();
+  const base = rawBefore === '' ? null : nonNegative(Number(rawBefore));
+  const added = fraction ? (base > 0 ? base * fraction : null) : number(margin * Number(leverage));
+  const ratio = fraction || (base > 0 && added ? added / base : null);
+  const total = base !== null && added ? number(base + added) : null;
   const values = {};
   const patch = {};
   const estimates = [];

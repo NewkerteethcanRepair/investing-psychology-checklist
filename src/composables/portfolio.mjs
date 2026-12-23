@@ -82,17 +82,18 @@ function applyAddOverlay(rows, add, preview) {
       })
       : null;
     const addLeverage = Number(add.leverage);
-    const beforeNotional = Number(add.before);
+    const rawBefore = String(add.before ?? '').trim();
+    const beforeNotional = rawBefore === '' ? null : Number(rawBefore);
     const baseLeverage = (row.margin && row.notional ? row.notional / row.margin : null)
       || (row.leverage >= 1 ? row.leverage : null)
       || (addLeverage >= 1 ? addLeverage : 1);
-    const baseMargin = row.margin && beforeNotional === row.notional
+    const baseMargin = Number.isFinite(row.margin) && beforeNotional === row.notional
       ? row.margin
-      : (beforeNotional > 0 ? beforeNotional / baseLeverage : null);
+      : (beforeNotional !== null && Number.isFinite(beforeNotional) && beforeNotional >= 0 ? beforeNotional / baseLeverage : null);
     return {
       ...row,
       ...stopRisk({...preview.values, stop: nextStop}, fallbackStopPnl),
-      margin: baseMargin && preview.added && addLeverage >= 1
+      margin: baseMargin !== null && preview.added && addLeverage >= 1
         ? baseMargin + preview.added / addLeverage : null,
       notional: preview.total,
     };
@@ -133,6 +134,9 @@ export function summarizePortfolio({rows, equity, floating, limit, riskMode = 'p
   const realized = partial('realizedPnl');
   const realizedLoss = items.reduce((sum, row) => sum + (Number.isFinite(row.realizedLoss) ? row.realizedLoss : 0), 0);
   const realizedProfit = items.reduce((sum, row) => sum + (Number.isFinite(row.realizedProfit) ? row.realizedProfit : 0), 0);
+  const totalStopNetPnl = stopNet.value !== null || realized.value !== null
+    ? (stopNet.value ?? 0) + (realized.value ?? 0)
+    : null;
   const unprotected = items.filter(row => !Number.isFinite(row.stopPnl));
   const unprotectedMargin = unprotected.reduce((sum, row) => sum + (Number.isFinite(row.margin) ? row.margin : 0), 0);
 
@@ -174,6 +178,7 @@ export function summarizePortfolio({rows, equity, floating, limit, riskMode = 'p
     riskCount: principalLoss.count,
     riskComplete: principalLoss.complete,
     stopNetPnl: stopNet.value,
+    totalStopNetPnl,
     stopCount: stopNet.count,
     lockedProfit: locked.value ?? 0,
     realizedPnl: realized.value,
