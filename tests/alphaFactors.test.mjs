@@ -9,6 +9,7 @@ import {
   parseOkxCandles,
 } from '../src/modules/alpha-factors/factors.mjs';
 import {
+  REGIME_RAW_WEIGHTS,
   evaluateFactorUniverse,
   neweyWestTTest,
   spearmanRankIC,
@@ -422,6 +423,51 @@ assert.equal(cryptoCore.factorWeights.dti, 0);
 assert.ok(Math.abs(cryptoCore.factorWeights.brk - 0.2) < 1e-12);
 assert.ok(Math.abs(cryptoCore.factorWeights.resmom - 0.2) < 1e-12);
 assert.ok(Math.abs(cryptoCore.factorWeights.carry - 0.2) < 1e-12);
-assert.equal(liveSnap.scoreMode, 'core');
+assert.equal(liveSnap.scoreMode, 'regime');
 
-console.log('Alpha factors (7-factor dual-exchange crypto/stock split + MAE + 4H/1H entry timing) tests passed.');
+// 11. Real-time market weather adaptive weighting ('regime' default): zero-lag trend vs defensive switch.
+const makeTrendCoins = (dailyDrift, rangePct) => ['BTC', 'ETH', 'SOL', 'BNB', 'XRP'].map((sym, idx) => {
+  let p = 100 * (idx + 1);
+  const bars = [];
+  for (let i = 0; i < 100; i++) {
+    p *= Math.exp(dailyDrift + (idx % 2 === 0 ? 0.0005 : -0.0003));
+    bars.push({
+      ts: BASE_TS + i * DAY_MS,
+      open: p * (1 - rangePct * 0.2),
+      high: p * (1 + rangePct * 0.5),
+      low: p * (1 - rangePct * 0.5),
+      close: p,
+      volume: 1000,
+      confirmed: true,
+    });
+  }
+  return { symbol: sym, instId: `${sym}-USDT-SWAP`, exchanges: { binance: bars } };
+});
+
+const bullEval = evaluateFactorUniverse(makeTrendCoins(0.006, 0.025), { assetClass: 'crypto', scoreMode: 'regime', horizon: 5, lookback: 30 });
+assert.equal(bullEval.scoreMode, 'regime');
+assert.equal(bullEval.marketWeather.state, 'trend');
+assert.ok(bullEval.factorWeights.brk > bullEval.factorWeights.dti);
+assert.ok(bullEval.factorWeights.dti > 0);
+const trendSum = Object.values(REGIME_RAW_WEIGHTS.trend).reduce((a, b) => a + b, 0);
+assert.ok(Math.abs(bullEval.factorWeights.brk - REGIME_RAW_WEIGHTS.trend.brk / trendSum) < 1e-12);
+
+const bearEval = evaluateFactorUniverse(makeTrendCoins(-0.006, 0.03), { assetClass: 'crypto', scoreMode: 'regime', horizon: 5, lookback: 30 });
+assert.equal(bearEval.marketWeather.state, 'defensive');
+assert.ok(bearEval.factorWeights.dti > bearEval.factorWeights.brk);
+assert.ok(bearEval.factorWeights.carry > bearEval.factorWeights.brk);
+const defSum = Object.values(REGIME_RAW_WEIGHTS.defensive).reduce((a, b) => a + b, 0);
+assert.ok(Math.abs(bearEval.factorWeights.dti - REGIME_RAW_WEIGHTS.defensive.dti / defSum) < 1e-12);
+
+// Volatility spike alone forces defensive mode even during an uptrend.
+const highVolBull = evaluateFactorUniverse(makeTrendCoins(0.005, 0.08), { assetClass: 'crypto', scoreMode: 'regime', horizon: 5, lookback: 30 });
+assert.equal(highVolBull.marketWeather.state, 'defensive');
+assert.equal(highVolBull.marketWeather.highVol, true);
+
+// Stock pool also supports regime mode without crypto extensions.
+const stockRegime = evaluateFactorUniverse(stockDemo.coins, { assetClass: 'stock', horizon: 5, lookback: 60 });
+assert.equal(stockRegime.scoreMode, 'regime');
+assert.ok(['trend', 'balanced', 'defensive'].includes(stockRegime.marketWeather.state));
+assert.ok(stockRegime.factorWeights.dti > 0 && stockRegime.factorWeights.cmf > 0);
+
+console.log('Alpha factors (7-factor dual-exchange crypto/stock split + regime weather + MAE + 4H/1H entry timing) tests passed.');

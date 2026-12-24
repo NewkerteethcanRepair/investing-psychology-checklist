@@ -16,6 +16,12 @@ export const OBSERVATION_FACTOR_KEYS = Object.freeze(['cmf', 'dti']);
 const OBSERVATION_SET = new Set(OBSERVATION_FACTOR_KEYS);
 
 export const SCORE_WEIGHT_MODES = Object.freeze({
+  regime: {
+    key: 'regime',
+    label: '大盘天气自适应（推荐）',
+    shortLabel: '天气自适应',
+    description: '按实时基准趋势（20/50日均线）、池内宽度与波动率自动切换权重：顺风偏动量趋势，弱势/高波自动拉高 DTI 与防御因子，不写死 0%',
+  },
   core: {
     key: 'core',
     label: '核心聚焦（CMF/DTI 仅观察）',
@@ -36,17 +42,54 @@ export const SCORE_WEIGHT_MODES = Object.freeze({
   },
 });
 
+export const REGIME_RAW_WEIGHTS = Object.freeze({
+  trend: Object.freeze({
+    brk: 1.3,
+    rm12: 1.3,
+    seq: 1.0,
+    cmf: 0.35,
+    dti: 0.35,
+    resmom: 1.3,
+    carry: 0.9,
+  }),
+  balanced: Object.freeze({
+    brk: 1.0,
+    rm12: 1.0,
+    seq: 1.1,
+    cmf: 0.5,
+    dti: 0.75,
+    resmom: 1.0,
+    carry: 1.1,
+  }),
+  defensive: Object.freeze({
+    brk: 0.5,
+    rm12: 0.7,
+    seq: 1.3,
+    cmf: 0.75,
+    dti: 1.5,
+    resmom: 0.8,
+    carry: 1.4,
+  }),
+});
+
 export function normalizeScoreMode(mode) {
-  return Object.hasOwn(SCORE_WEIGHT_MODES, mode) ? mode : 'core';
+  return Object.hasOwn(SCORE_WEIGHT_MODES, mode) ? mode : 'regime';
 }
 
-export function resolveFactorWeights(activeKeys = [], scoreMode = 'core') {
+export function resolveFactorWeights(activeKeys = [], scoreMode = 'regime', marketWeather = null) {
   const mode = normalizeScoreMode(scoreMode);
   const rawWeights = {};
   let total = 0;
+  const regimeKey = marketWeather?.state && Object.hasOwn(REGIME_RAW_WEIGHTS, marketWeather.state)
+    ? marketWeather.state
+    : 'balanced';
+  const regimeTable = REGIME_RAW_WEIGHTS[regimeKey];
+
   for (const key of activeKeys) {
     let w = 1;
-    if (OBSERVATION_SET.has(key)) {
+    if (mode === 'regime') {
+      w = Number.isFinite(regimeTable[key]) ? regimeTable[key] : 1;
+    } else if (OBSERVATION_SET.has(key)) {
       if (mode === 'core') w = 0;
       else if (mode === 'damped') w = 0.25;
     }
@@ -57,7 +100,155 @@ export function resolveFactorWeights(activeKeys = [], scoreMode = 'core') {
   for (const key of activeKeys) {
     normalizedWeights[key] = total > 0 ? rawWeights[key] / total : 0;
   }
-  return { scoreMode: mode, rawWeights, normalizedWeights };
+  return { scoreMode: mode, regimeState: mode === 'regime' ? regimeKey : null, rawWeights, normalizedWeights };
+}
+
+function emaLast(values, period) {
+  if (!Array.isArray(values) || values.length < period || period < 1) return null;
+  const k = 2 / (period + 1);
+  let ema = 0;
+  for (let i = 0; i < period; i++) ema += values[i];
+  ema /= period;
+  for (let i = period; i < values.length; i++) {
+    ema = values[i] * k + ema * (1 - k);
+  }
+  return ema;
+}
+
+/**
+ * Detect real-time 1D market weather (zero 180D IC lag) from benchmark EMA20/50 trend,
+ * pool breadth (% above 20D EMA), and pool 1D ATR% vs its trailing 60D baseline.
+ */
+export function detectMarketWeather(prepared, latestTs, assetClass = 'crypto') {
+  if (!Array.isArray(prepared) || !prepared.length) return null;
+  const cls = assetClass === 'stock' ? 'stock' : 'crypto';
+  const btcCoin = cls === 'crypto' ? prepared.find(c => c.symbol === 'BTC') : null;
+
+  let benchmarkLabel = btcCoin ? 'BTC' : (cls === 'stock' ? '股票池等权指数' : '加密池等权指数');
+  let benchCloses = [];
+  if (btcCoin) {
+    benchCloses = btcCoin.series
+      .filter(p => (latestTs ? p.ts <= latestTs : true) && Number.isFinite(p.close) && p.close > 0)
+      .map(p => p.close);
+  } else {
+    const retBuckets = new Map();
+    for (const coin of prepared) {
+      for (const p of coin.series) {
+        if (latestTs && p.ts > latestTs) continue;
+        if (!Number.isFinite(p.logRet)) continue;
+        if (!retBuckets.has(p.ts)) retBuckets.set(p.ts, []);
+        retBuckets.get(p.ts).push(p.logRet);
+      }
+    }
+    const sortedTs = [...retBuckets.keys()].sort((a, b) => a - b);
+    let idxVal = 100;
+    benchCloses = [idxVal];
+    for (const ts of sortedTs) {
+      const avgRet = mean(retBuckets.get(ts));
+      if (Number.isFinite(avgRet)) {
+        idxVal *= Math.exp(avgRet);
+        benchCloses.push(idxVal);
+      }
+    }
+  }
+
+  const benchClose = benchCloses.length ? benchCloses[benchCloses.length - 1] : null;
+  const ema20 = benchCloses.length >= 20 ? emaLast(benchCloses, 20) : null;
+  const ema50 = benchCloses.length >= 50 ? emaLast(benchCloses, 50) : null;
+
+  let benchmarkTrend = 'range';
+  if (Number.isFinite(benchClose) && Number.isFinite(ema20)) {
+    if (benchClose > ema20 && (ema50 === null || ema20 >= ema50)) benchmarkTrend = 'up';
+    else if (benchClose < ema20 && (ema50 === null || ema20 <= ema50)) benchmarkTrend = 'down';
+  }
+
+  // Pool breadth: fraction of assets currently above their own 20D EMA.
+  let aboveCount = 0;
+  let breadthTotal = 0;
+  const latestAtrs = [];
+  const baselineAtrs = [];
+  for (const coin of prepared) {
+    const validSeries = coin.series.filter(p => (latestTs ? p.ts <= latestTs : true) && Number.isFinite(p.close) && p.close > 0);
+    if (!validSeries.length) continue;
+    const latestPoint = validSeries[validSeries.length - 1];
+    if (validSeries.length >= 20) {
+      const cEma20 = emaLast(validSeries.map(p => p.close), 20);
+      if (Number.isFinite(cEma20)) {
+        breadthTotal++;
+        if (latestPoint.close > cEma20) aboveCount++;
+      }
+    }
+    if (Number.isFinite(latestPoint.atr14Pct) && latestPoint.atr14Pct > 0) {
+      latestAtrs.push(latestPoint.atr14Pct);
+    }
+    const recentAtrVals = validSeries
+      .slice(-60)
+      .map(p => p.atr14Pct)
+      .filter(v => Number.isFinite(v) && v > 0);
+    if (recentAtrVals.length >= 10) {
+      baselineAtrs.push(mean(recentAtrVals));
+    }
+  }
+
+  const aboveEma20Ratio = breadthTotal > 0 ? aboveCount / breadthTotal : null;
+  const poolAtr1dPct = latestAtrs.length ? mean(latestAtrs) : null;
+  const baselineAtr1dPct = baselineAtrs.length ? mean(baselineAtrs) : null;
+  const volRatio = Number.isFinite(poolAtr1dPct) && Number.isFinite(baselineAtr1dPct) && baselineAtr1dPct > 1e-6
+    ? poolAtr1dPct / baselineAtr1dPct
+    : null;
+
+  const absHighVol = Number.isFinite(poolAtr1dPct) && (cls === 'crypto' ? poolAtr1dPct >= 0.065 : poolAtr1dPct >= 0.045);
+  const highVol = (Number.isFinite(volRatio) && volRatio >= 1.25) || absHighVol;
+
+  let state = 'balanced';
+  if (benchmarkTrend === 'down' || (aboveEma20Ratio !== null && aboveEma20Ratio <= 0.35) || highVol) {
+    state = 'defensive';
+  } else if (benchmarkTrend === 'up' && !highVol && (aboveEma20Ratio === null || aboveEma20Ratio >= 0.55)) {
+    state = 'trend';
+  }
+
+  const stateMeta = {
+    trend: {
+      label: '趋势顺风',
+      tagType: 'success',
+      tiltText: '动量/趋势主导，DTI/CMF 保持 0.35× 轻底权',
+    },
+    balanced: {
+      label: '常规震荡',
+      tagType: 'info',
+      tiltText: '动量与防御均衡配置，DTI 0.75× / SEQ·CARRY 1.1×',
+    },
+    defensive: {
+      label: '弱势/高波防御',
+      tagType: 'warning',
+      tiltText: '拉高 DTI 1.5× / CARRY 1.4× / SEQ 1.3×，压低 BRK20 0.5× 防假突破',
+    },
+  }[state];
+
+  const trendText = benchmarkTrend === 'up'
+    ? `${benchmarkLabel} 站上 20/50日线`
+    : benchmarkTrend === 'down'
+      ? `${benchmarkLabel} 跌破均线偏弱`
+      : `${benchmarkLabel} 均线缠绕震荡`;
+  const breadthText = aboveEma20Ratio !== null ? `池内 ${Math.round(aboveEma20Ratio * 100)}% 标的在 20日线上方` : '';
+  const volText = Number.isFinite(poolAtr1dPct)
+    ? `1D 均波幅 ${(poolAtr1dPct * 100).toFixed(1)}%${highVol ? '（偏高）' : '（正常）'}`
+    : '';
+  const summary = [trendText, breadthText, volText, stateMeta.tiltText].filter(Boolean).join(' · ');
+
+  return {
+    state,
+    label: stateMeta.label,
+    tagType: stateMeta.tagType,
+    benchmark: benchmarkLabel,
+    benchmarkTrend,
+    aboveEma20Ratio,
+    poolAtr1dPct,
+    baselineAtr1dPct,
+    volRatio,
+    highVol,
+    summary,
+  };
 }
 
 function weightedPercentileMean(percentiles, keys, rawWeights) {
@@ -471,6 +662,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
       lookback,
       scoreMode,
       scoreModeLabel: SCORE_WEIGHT_MODES[scoreMode].label,
+      marketWeather: null,
       factorWeights: {},
       leaderboard: [],
       coins: [],
@@ -481,7 +673,6 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
     ? FACTOR_META.filter(m => !m.extension)
     : FACTOR_META;
   const activeFactorKeys = activeFactorMeta.map(m => m.key);
-  const { rawWeights, normalizedWeights } = resolveFactorWeights(activeFactorKeys, scoreMode);
   const equalRawWeights = Object.fromEntries(activeFactorKeys.map(k => [k, 1]));
 
   // Build BTC benchmark log-return map for RESMOM20 (crypto pool only; stock pool uses pure AF_1118 5 factors).
@@ -522,6 +713,8 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
     .sort((a, b) => a - b);
 
   const latestTs = timeline.length ? timeline[timeline.length - 1] : prepared[0].series[prepared[0].series.length - 1].ts;
+  const marketWeather = detectMarketWeather(prepared, latestTs, assetClass);
+  const { rawWeights, normalizedWeights } = resolveFactorWeights(activeFactorKeys, scoreMode, marketWeather);
 
   // 1. Latest cross-section per asset
   const coinRows = prepared.map(coin => {
@@ -585,6 +778,14 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
     row.af1118Score = weightedPercentileMean(row.percentiles, CORE_KEYS, rawWeights);
     row.compositeScore = weightedPercentileMean(row.percentiles, activeFactorKeys, rawWeights);
     row.equalScore = weightedPercentileMean(row.percentiles, activeFactorKeys, equalRawWeights);
+    // Low overall momentum rank, yet behavioral rejection (SEQ10) + contrarian/defensive signal already strong.
+    const seqStrong = Number.isFinite(row.percentiles.seq) && row.percentiles.seq >= 70;
+    const contrarianStrong = assetClass === 'crypto'
+      ? ((Number.isFinite(row.percentiles.carry) && row.percentiles.carry >= 70)
+        || (!Number.isFinite(row.percentiles.carry) && Number.isFinite(row.percentiles.dti) && row.percentiles.dti >= 70))
+      : ((Number.isFinite(row.percentiles.dti) && row.percentiles.dti >= 70)
+        || (Number.isFinite(row.percentiles.cmf) && row.percentiles.cmf >= 70));
+    row.reversalWatch = Number.isFinite(row.compositeScore) && row.compositeScore < 55 && seqStrong && contrarianStrong;
   }
 
   // 2. Rolling factor evaluation over the last `lookback` strictly-confirmed dates
@@ -732,6 +933,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
     lookback,
     scoreMode,
     scoreModeLabel: SCORE_WEIGHT_MODES[scoreMode].label,
+    marketWeather,
     factorWeights: normalizedWeights,
     leaderboard,
     coins: coinRows,

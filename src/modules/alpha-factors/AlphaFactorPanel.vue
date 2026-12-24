@@ -209,7 +209,11 @@
             size="small"
           >
             <el-option
-              label="核心聚焦（CMF/DTI 仅观察 · 推荐）"
+              label="大盘天气自适应（推荐）"
+              value="regime"
+            />
+            <el-option
+              label="核心聚焦（CMF/DTI 仅观察）"
               value="core"
             />
             <el-option
@@ -333,6 +337,34 @@
       </div>
 
       <template v-if="report.coinCount">
+        <!-- Real-Time Market Weather Banner -->
+        <div
+          v-if="report.marketWeather"
+          class="weather-bar"
+          :class="`weather-bar--${report.marketWeather.state}`"
+        >
+          <div class="weather-bar-main">
+            <el-tag
+              :type="report.marketWeather.tagType"
+              size="small"
+              effect="dark"
+              round
+            >
+              实时天气 · {{ report.marketWeather.label }}
+            </el-tag>
+            <span class="weather-bar-text">{{ report.marketWeather.summary }}</span>
+          </div>
+          <el-tooltip
+            :content="weatherRuleTooltip"
+            placement="top"
+            :show-after="120"
+          >
+            <span class="weather-bar-rule">
+              {{ evalOpts.scoreMode === 'regime' ? '已自动切换配比 · 查看判定规则' : '当前非天气模式 · 仅作参考' }}
+            </span>
+          </el-tooltip>
+        </div>
+
         <!-- 1. 7-Factor Statistical & Regime Leaderboard -->
         <section class="alpha-block">
           <div class="block-head">
@@ -405,7 +437,7 @@
                   </el-tag>
                   <el-tag
                     size="small"
-                    :type="row.observationOnly ? 'info' : row.rawWeight < 1 ? 'warning' : 'success'"
+                    :type="factorWeightTagType(row)"
                     effect="plain"
                   >
                     {{ factorWeightLabel(row) }}
@@ -619,6 +651,10 @@
                       v-else-if="isDampedFactor(factor.key)"
                       class="obs-badge obs-badge--warn"
                     >降权</em>
+                    <em
+                      v-else-if="Number.isFinite(report.factorWeights?.[factor.key])"
+                      class="obs-badge"
+                    >权 {{ Math.round(report.factorWeights[factor.key] * 100) }}%</em>
                   </span>
                   <el-tag
                     v-if="selectedCoin.ranks[factor.key]"
@@ -735,9 +771,17 @@
           <div class="block-head">
             <div>
               <h3>3. {{ query.assetClass === 'stock' ? '股票合约池 · 5 因子横截面排名' : '加密货币蓝筹池 · 7 因子横截面排名' }}</h3>
-              <small>点击任意行查看单标的明细；1D / 4D ATR 波动直接由日线本地计算，零额外请求，可用于评估正常振幅与止损宽幅。</small>
+              <small>点击任意行查看单标的明细；前 5 候选自动检测 4H/1H 买点（防追高吃 5% 回踩），低排名但 SEQ10 + 反拥挤转强标的会标出「反转观察」。</small>
             </div>
             <div class="coin-table-tools">
+              <el-button
+                size="small"
+                plain
+                :loading="batchTimingLoading"
+                @click="loadBatchTiming(true)"
+              >
+                {{ batchTimingLoading ? `扫描 4H/1H (${batchTimingProgress.done}/${batchTimingProgress.total})…` : '扫描全部 4H/1H 买点' }}
+              </el-button>
               <el-select
                 v-model="activeCoinSort"
                 size="small"
@@ -812,6 +856,20 @@
                   >
                     {{ exchangeBadge(row.exchanges) }}
                   </el-tag>
+                  <el-tooltip
+                    v-if="row.reversalWatch"
+                    content="综合分靠后，但 SEQ10 影线确认与反拥挤/防御分位已进入前 30%，可留意早期反转"
+                    placement="top"
+                    :show-after="120"
+                  >
+                    <el-tag
+                      size="small"
+                      type="warning"
+                      effect="plain"
+                    >
+                      反转观察
+                    </el-tag>
+                  </el-tooltip>
                 </div>
                 <div class="cell-sub">
                   <template v-if="row.mcapUsd">
@@ -852,6 +910,60 @@
                 >
                   等权 {{ row.equalScore !== null ? row.equalScore.toFixed(1) : '—' }}
                 </div>
+              </template>
+            </el-table-column>
+
+            <el-table-column
+              label="4H/1H 入场提示"
+              min-width="156"
+              align="left"
+            >
+              <template #default="{ row }">
+                <el-tooltip
+                  v-if="timingHintForRow(row)"
+                  :content="timingTooltipForRow(row)"
+                  placement="top"
+                  :show-after="140"
+                >
+                  <div class="timing-cell">
+                    <div class="timing-cell-top">
+                      <el-tag
+                        :type="timingHintForRow(row).tagType"
+                        size="small"
+                        effect="light"
+                      >
+                        {{ timingHintForRow(row).badge }}
+                      </el-tag>
+                      <span
+                        v-if="timingHintForRow(row).safeLev"
+                        class="timing-lev"
+                      >
+                        ≤{{ timingHintForRow(row).safeLev }}×
+                      </span>
+                    </div>
+                    <div
+                      v-if="timingHintForRow(row).subText"
+                      class="cell-sub timing-cell-sub"
+                    >
+                      {{ timingHintForRow(row).subText }}
+                    </div>
+                  </div>
+                </el-tooltip>
+                <span
+                  v-else-if="factorState.timingLoading[row.symbol]"
+                  class="cell-sub"
+                >
+                  获取 4H/1H 中…
+                </span>
+                <el-button
+                  v-else
+                  link
+                  type="primary"
+                  size="small"
+                  @click.stop="refreshCoinTiming(row.symbol)"
+                >
+                  查 4H/1H
+                </el-button>
               </template>
             </el-table-column>
 
@@ -1027,6 +1139,7 @@ import { buildDemoUniverse } from './demoUniverse.mjs';
 import {
   atrStopPrice,
   ensureEntryTiming,
+  ensureEntryTimingsBatch,
   factorMetaForClass,
   factorState,
   formatAssetPrice as formatPrice,
@@ -1079,8 +1192,13 @@ const evalOpts = reactive({
   scoreMode: readPreferredScoreMode(),
 });
 
-const activeScoreModeMeta = computed(() => SCORE_WEIGHT_MODES[evalOpts.scoreMode] || SCORE_WEIGHT_MODES.core);
+const activeScoreModeMeta = computed(() => SCORE_WEIGHT_MODES[evalOpts.scoreMode] || SCORE_WEIGHT_MODES.regime);
 const observationSet = new Set(OBSERVATION_FACTOR_KEYS);
+
+const weatherRuleTooltip = computed(() => {
+  const absCut = query.assetClass === 'stock' ? '4.5%' : '6.5%';
+  return `判定口径（无 180 日滞后）：① 弱势/高波防御 = 基准跌破 20/50日线，或池内 ≤35% 标的站上 20日线，或 1D 均波幅较 60日常态放大 ≥1.25×（或 ≥${absCut}）；② 趋势顺风 = 基准站上 20/50日线、池内 ≥55% 站上 20日线且波动正常；③ 其余为常规震荡。`;
+});
 
 watch(() => evalOpts.scoreMode, mode => {
   writePreferredScoreMode(mode);
@@ -1094,10 +1212,18 @@ function isDampedFactor(key) {
   return evalOpts.scoreMode === 'damped' && observationSet.has(key);
 }
 
+function factorWeightTagType(row) {
+  if (row?.observationOnly) return 'info';
+  if (row?.rawWeight > 1.05) return 'success';
+  if (row?.rawWeight < 0.95) return 'warning';
+  return 'primary';
+}
+
 function factorWeightLabel(row) {
   const pct = Number.isFinite(row?.weight) ? Math.round(row.weight * 100) : 0;
   if (row?.observationOnly) return '仅观察 0%';
-  if (row?.rawWeight < 1) return `降权 ${pct}%`;
+  if (row?.rawWeight > 1.05) return `提权 ${pct}%`;
+  if (row?.rawWeight < 0.95) return `降权 ${pct}%`;
   return `权重 ${pct}%`;
 }
 
@@ -1105,6 +1231,67 @@ const activeCoinSort = ref('composite');
 const symbolFilter = ref('');
 const selectedInstId = ref('');
 const pendingFocusSymbol = ref('');
+const batchTimingLoading = ref(false);
+const batchTimingProgress = reactive({ done: 0, total: 0 });
+let lastAutoTimingKey = '';
+
+function timingHintForRow(row) {
+  if (!row?.symbol) return null;
+  const timing = factorState.timingBySymbol[row.symbol];
+  if (!timing) return null;
+  return summarizeTimingHint(timing, {
+    direction: '做多',
+    atr1dPct: row.atr14Pct ?? null,
+    score1d: row.compositeScore ?? null,
+  });
+}
+
+function timingTooltipForRow(row) {
+  const hint = timingHintForRow(row);
+  if (!hint) return '';
+  const extra = [];
+  if (hint.pullbackZone) extra.push(`回踩参考区：${hint.pullbackZone}`);
+  if (hint.safeLev) extra.push(`防洗盘杠杆建议 ≤ ${hint.safeLev}×`);
+  return [hint.tooltip, ...extra].filter(Boolean).join('；');
+}
+
+function refreshCoinTiming(symbol) {
+  if (!symbol) return;
+  void ensureEntryTiming(symbol, {
+    instType: query.instType,
+    refresh: true,
+    allowDemo: meta.source === 'demo',
+  });
+}
+
+async function loadBatchTiming(scanAll = false, forceRefresh = false) {
+  const targetList = (scanAll ? filteredCoins.value : sortedCoins.value.slice(0, 5))
+    .map(c => c.symbol)
+    .filter(Boolean);
+  if (!targetList.length) return;
+  if (scanAll) {
+    if (batchTimingLoading.value) return;
+    batchTimingLoading.value = true;
+    batchTimingProgress.done = 0;
+    batchTimingProgress.total = targetList.length;
+  }
+  const shouldForce = forceRefresh || (scanAll && targetList.every(sym => Boolean(factorState.timingBySymbol[sym])));
+  try {
+    await ensureEntryTimingsBatch(targetList, {
+      instType: query.instType,
+      refresh: shouldForce,
+      allowDemo: meta.source === 'demo',
+      concurrency: 3,
+      delayMs: 120,
+      onProgress: scanAll ? ({ done, total }) => {
+        batchTimingProgress.done = done;
+        batchTimingProgress.total = total;
+      } : null,
+    });
+  } finally {
+    if (scanAll) batchTimingLoading.value = false;
+  }
+}
 
 const selectedTiming = computed(() => {
   const sym = selectedCoin.value?.symbol;
@@ -1190,6 +1377,7 @@ watch(
       horizon: rep.horizon,
       lookback: rep.lookback,
       scoreMode: rep.scoreMode,
+      marketWeather: rep.marketWeather,
       factorWeights: rep.factorWeights,
     });
   },
@@ -1256,11 +1444,15 @@ watch(sortedCoins, list => {
     if (target) {
       selectedInstId.value = target.instId;
       pendingFocusSymbol.value = '';
-      return;
     }
   }
   if (!list.some(c => c.instId === selectedInstId.value)) {
     selectedInstId.value = list[0].instId;
+  }
+  const topKey = `${query.assetClass}:${query.instType}:${meta.source}:${list.slice(0, 5).map(c => c.symbol).join(',')}`;
+  if (topKey !== lastAutoTimingKey) {
+    lastAutoTimingKey = topKey;
+    void loadBatchTiming(false, false);
   }
 });
 
@@ -1842,8 +2034,61 @@ watch(
   font-size: 11px;
   color: var(--muted, #57686b);
 }
+.timing-cell {
+  display: grid;
+  gap: 2px;
+}
+.timing-cell-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.timing-lev {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted, #57686b);
+  font-variant-numeric: tabular-nums;
+}
 .timing-cell-sub {
   font-variant-numeric: tabular-nums;
+}
+.weather-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line-soft, #d7e7e1);
+  background: var(--surface-soft, #f5faf8);
+  font-size: 12.5px;
+}
+.weather-bar--trend {
+  border-color: #b7dfc9;
+  background: #f3fbf7;
+}
+.weather-bar--defensive {
+  border-color: #f0d8a8;
+  background: #fffaf0;
+}
+.weather-bar-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  min-width: 0;
+}
+.weather-bar-text {
+  color: var(--ink, #172e28);
+  line-height: 1.45;
+}
+.weather-bar-rule {
+  font-size: 11.5px;
+  color: var(--muted, #57686b);
+  border-bottom: 1px dashed var(--muted, #57686b);
+  cursor: help;
+  white-space: nowrap;
 }
 @media (max-width: 640px) {
   .alpha-panel {

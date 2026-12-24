@@ -77,6 +77,7 @@ export function createFactorWorkspace({
     horizon = DEFAULT_FACTOR_EVAL_OPTS.horizon,
     lookback = DEFAULT_FACTOR_EVAL_OPTS.lookback,
     scoreMode = readPreferredScoreMode(),
+    marketWeather = null,
     factorWeights = null,
   } = {}) {
     const cls = assetClass === 'stock' ? 'stock' : 'crypto';
@@ -90,6 +91,7 @@ export function createFactorWorkspace({
       horizon,
       lookback,
       scoreMode: normalizeScoreMode(scoreMode),
+      marketWeather,
       factorWeights,
       fetchedAt: fetchedAt || new Date(now()).toISOString(),
     };
@@ -117,6 +119,7 @@ export function createFactorWorkspace({
       horizon: evaluated.horizon,
       lookback: evaluated.lookback,
       scoreMode: evaluated.scoreMode,
+      marketWeather: evaluated.marketWeather,
       factorWeights: evaluated.factorWeights,
       source: (cached.sources || []).join(',') || 'cache',
       fetchedAt: cached.fetchedAt,
@@ -154,6 +157,7 @@ export function createFactorWorkspace({
         horizon: evaluated.horizon,
         lookback: evaluated.lookback,
         scoreMode: evaluated.scoreMode,
+        marketWeather: evaluated.marketWeather,
         factorWeights: evaluated.factorWeights,
         source: 'demo',
         fetchedAt: demo.fetchedAt,
@@ -189,6 +193,7 @@ export function createFactorWorkspace({
           horizon: evaluated.horizon,
           lookback: evaluated.lookback,
           scoreMode: evaluated.scoreMode,
+          marketWeather: evaluated.marketWeather,
           factorWeights: evaluated.factorWeights,
           source: (result.sources || []).join(',') || 'live',
           fetchedAt: result.fetchedAt,

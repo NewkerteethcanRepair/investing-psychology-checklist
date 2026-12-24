@@ -65,6 +65,15 @@
           </el-tag>
 
           <el-tag
+            v-if="item.marketWeather"
+            size="small"
+            :type="item.marketWeather.tagType || 'info'"
+            effect="plain"
+          >
+            天气·{{ item.marketWeather.label }}
+          </el-tag>
+
+          <el-tag
             v-if="item.poolRegime"
             size="small"
             :type="regimeTagType(item.poolRegime.status)"
@@ -364,13 +373,16 @@ function regimeTagType(status) {
 }
 
 const QUICK_KEYS_CRYPTO_CORE = ['brk', 'rm12', 'seq', 'resmom', 'carry'];
+const QUICK_KEYS_CRYPTO_DEFENSIVE = ['dti', 'carry', 'seq', 'rm12', 'resmom'];
 const QUICK_KEYS_CRYPTO_ALL = ['brk', 'rm12', 'cmf', 'dti', 'carry'];
 const QUICK_KEYS_STOCK_CORE = ['brk', 'rm12', 'seq'];
 const QUICK_KEYS_STOCK_ALL = ['brk', 'rm12', 'seq', 'cmf', 'dti'];
 
-function quickKeysFor(assetClass, scoreMode) {
+function quickKeysFor(assetClass, scoreMode, weatherState = '') {
   if (assetClass === 'stock') return scoreMode === 'core' ? QUICK_KEYS_STOCK_CORE : QUICK_KEYS_STOCK_ALL;
-  return scoreMode === 'core' ? QUICK_KEYS_CRYPTO_CORE : QUICK_KEYS_CRYPTO_ALL;
+  if (scoreMode === 'regime' && weatherState === 'defensive') return QUICK_KEYS_CRYPTO_DEFENSIVE;
+  if (scoreMode === 'regime' || scoreMode === 'core') return QUICK_KEYS_CRYPTO_CORE;
+  return QUICK_KEYS_CRYPTO_ALL;
 }
 
 function buildItemFromMatch(match, direction, entrySnapshot = null) {
@@ -380,14 +392,15 @@ function buildItemFromMatch(match, direction, entrySnapshot = null) {
     factorMeta,
     factorStats = {},
     poolRegime = null,
+    marketWeather = null,
     isDemo,
     latestTs,
     poolSize,
     horizon = 5,
     lookback = 180,
-    scoreMode = 'core',
+    scoreMode = 'regime',
   } = match;
-  const quickKeys = quickKeysFor(assetClass, scoreMode);
+  const quickKeys = quickKeysFor(assetClass, scoreMode, marketWeather?.state);
   const allFactors = factorMeta.map(m => {
     const okxVal = coin.byExchange?.okx && m.key !== 'resmom' && Number.isFinite(coin.byExchange.okx[m.key])
       ? coin.byExchange.okx[m.key]
@@ -454,6 +467,7 @@ function buildItemFromMatch(match, direction, entrySnapshot = null) {
     timingLoading: Boolean(factorState.timingLoading[coin.symbol]),
     entryTimingLabel: entrySnapshot?.timing?.verdictLabel || '',
     poolRegime,
+    marketWeather,
     quickFactors,
     allFactors,
     horizon,
@@ -496,12 +510,13 @@ function buildTimingOnlyItem(symbol, assetClass, direction) {
     timingLoading,
     entryTimingLabel: '',
     poolRegime: null,
+    marketWeather: null,
     quickFactors: [],
     allFactors: [],
     horizon: 5,
     lookback: 180,
-    scoreMode: 'core',
-    scoreModeLabel: scoreModeMeta('core').label,
+    scoreMode: 'regime',
+    scoreModeLabel: scoreModeMeta('regime').label,
     barDate: '',
     capturedDate: '',
   };
@@ -555,6 +570,7 @@ function buildItemFromSnapshotOnly(snapshot) {
     timingLoading: false,
     entryTimingLabel: snapshot.timing?.verdictLabel || '',
     poolRegime: null,
+    marketWeather: null,
     quickFactors,
     allFactors,
     horizon: 5,

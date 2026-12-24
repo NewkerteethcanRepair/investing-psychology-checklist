@@ -11,7 +11,7 @@ import {
 
 export { SCORE_WEIGHT_MODES, classifyFactorAsset, normalizeFactorSymbol, normalizeScoreMode };
 
-export const SCORE_MODE_STORAGE_KEY = 'journal:alphaScoreMode';
+export const SCORE_MODE_STORAGE_KEY = 'journal:alphaScoreMode:v2';
 
 export const DEFAULT_FACTOR_EVAL_OPTS = Object.freeze({
   closedOnly: false,
@@ -20,7 +20,7 @@ export const DEFAULT_FACTOR_EVAL_OPTS = Object.freeze({
   horizon: 5,
   lookback: 180,
   sortBy: 'tstat',
-  scoreMode: 'core',
+  scoreMode: 'regime',
 });
 
 export function readPreferredScoreMode() {
@@ -110,6 +110,7 @@ export function lookupFactorInPools(pools, rawAsset, { allowDemo = false } = {})
       horizon: Number.isFinite(pool.horizon) ? pool.horizon : DEFAULT_FACTOR_EVAL_OPTS.horizon,
       lookback: Number.isFinite(pool.lookback) ? pool.lookback : DEFAULT_FACTOR_EVAL_OPTS.lookback,
       scoreMode: normalizeScoreMode(pool.scoreMode),
+      marketWeather: pool.marketWeather || null,
       factorWeights: pool.factorWeights || null,
       poolSize: pool.coins.length,
       factorMeta: factorMetaForClass(cls),
@@ -145,6 +146,7 @@ export function buildFactorSnapshot(match, capturedAt = new Date().toISOString()
     symbol: coin.symbol,
     assetClass,
     scoreMode: normalizeScoreMode(match.scoreMode),
+    weatherState: match.marketWeather?.state || null,
     compositeScore: Number.isFinite(coin.compositeScore) ? Number(coin.compositeScore.toFixed(1)) : null,
     af1118Score: Number.isFinite(coin.af1118Score) ? Number(coin.af1118Score.toFixed(1)) : null,
     atr1dPct: Number.isFinite(coin.atr14Pct) ? Number(coin.atr14Pct.toFixed(5)) : null,
