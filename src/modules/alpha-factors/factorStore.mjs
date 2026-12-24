@@ -13,6 +13,8 @@ import {
   classifyFactorAsset,
   lookupFactorInPools,
   normalizeFactorSymbol,
+  normalizeScoreMode,
+  readPreferredScoreMode,
 } from './factorLookup.mjs';
 
 export * from './factorLookup.mjs';
@@ -74,6 +76,8 @@ export function createFactorWorkspace({
     fetchedAt = '',
     horizon = DEFAULT_FACTOR_EVAL_OPTS.horizon,
     lookback = DEFAULT_FACTOR_EVAL_OPTS.lookback,
+    scoreMode = readPreferredScoreMode(),
+    factorWeights = null,
   } = {}) {
     const cls = assetClass === 'stock' ? 'stock' : 'crypto';
     if (!Array.isArray(coins) || !coins.length) return;
@@ -85,6 +89,8 @@ export function createFactorWorkspace({
       source,
       horizon,
       lookback,
+      scoreMode: normalizeScoreMode(scoreMode),
+      factorWeights,
       fetchedAt: fetchedAt || new Date(now()).toISOString(),
     };
   }
@@ -99,6 +105,7 @@ export function createFactorWorkspace({
 
     const evaluated = evaluateFactorUniverse(cached.coins, {
       ...DEFAULT_FACTOR_EVAL_OPTS,
+      scoreMode: readPreferredScoreMode(),
       assetClass: cls,
     });
     if (!evaluated.coins.length) return null;
@@ -109,6 +116,8 @@ export function createFactorWorkspace({
       latestTs: evaluated.latestTs,
       horizon: evaluated.horizon,
       lookback: evaluated.lookback,
+      scoreMode: evaluated.scoreMode,
+      factorWeights: evaluated.factorWeights,
       source: (cached.sources || []).join(',') || 'cache',
       fetchedAt: cached.fetchedAt,
     });
@@ -135,6 +144,7 @@ export function createFactorWorkspace({
       });
       const evaluated = evaluateFactorUniverse(demo.coins, {
         ...DEFAULT_FACTOR_EVAL_OPTS,
+        scoreMode: readPreferredScoreMode(),
         assetClass: cls,
       });
       setPool(cls, {
@@ -143,6 +153,8 @@ export function createFactorWorkspace({
         latestTs: evaluated.latestTs,
         horizon: evaluated.horizon,
         lookback: evaluated.lookback,
+        scoreMode: evaluated.scoreMode,
+        factorWeights: evaluated.factorWeights,
         source: 'demo',
         fetchedAt: demo.fetchedAt,
       });
@@ -166,6 +178,7 @@ export function createFactorWorkspace({
     }).then(result => {
       const evaluated = evaluateFactorUniverse(result.coins, {
         ...DEFAULT_FACTOR_EVAL_OPTS,
+        scoreMode: readPreferredScoreMode(),
         assetClass: cls,
       });
       if (evaluated.coins.length) {
@@ -175,6 +188,8 @@ export function createFactorWorkspace({
           latestTs: evaluated.latestTs,
           horizon: evaluated.horizon,
           lookback: evaluated.lookback,
+          scoreMode: evaluated.scoreMode,
+          factorWeights: evaluated.factorWeights,
           source: (result.sources || []).join(',') || 'live',
           fetchedAt: result.fetchedAt,
         });

@@ -1333,7 +1333,12 @@ header {
 [data-draft-confirm]:not(:empty) { display: block; margin: 8px 0; color: var(--green-dark); }
 .entry-timing { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; margin: 12px 0; }
 .entry-timing .field { margin: 0; min-width: 0; }
-.entry-timing .field[data-time] { flex: 0 1 225px; min-width: 195px; }
+.entry-timing .field[data-time] { flex: 1 1 380px; min-width: 0; max-width: 100%; }
+.occurred-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.occurred-preset-group { flex: 0 0 auto; }
+.occurred-preset-group .el-radio-button__inner { height: 40px; line-height: 38px; padding: 0 12px; display: inline-flex; align-items: center; }
+.occurred-date-picker.el-date-editor { width: 148px; flex: 0 0 auto; }
+.occurred-time-picker.el-date-editor { width: 106px; flex: 0 0 auto; }
 .entry-timing .check { align-items: center; min-height: 40px; }
 .entry-notes > summary { font-weight: 600; color: var(--green); }
 .reduce-realized-field { margin: 12px 0; }
@@ -1347,7 +1352,8 @@ header {
 @media (max-width: 560px) {
   .entry-timing .field,
   .entry-timing .field[data-time] { flex: 1 0 100%; }
-  .entry-timing input[type=datetime-local] { min-width: 0; width: 100%; }
+  .occurred-date-picker.el-date-editor { flex: 1 1 140px; width: auto; }
+  .occurred-time-picker.el-date-editor { flex: 0 1 112px; width: auto; }
   .exit-plan-inputs .field { min-width: 0; }
 }
 

@@ -139,38 +139,50 @@
         class="field"
         data-time
       >
-        <span>{{ isPositionAction ? '实际发生时间（留空按现在）' : '开仓时间（留空按现在）' }}</span>
-        <el-date-picker
-          ref="occurredInput"
-          v-model="form.occurred"
-          class="journal-date-picker"
-          type="datetime"
-          format="YYYY-MM-DD HH:mm"
-          value-format="YYYY-MM-DD[T]HH:mm"
-          value-on-clear=""
-          placeholder="留空按现在"
-          :disabled-date="isFutureDate"
-          :shortcuts="occurredShortcuts"
-          clearable
-          @change="onOccurredChange"
-        />
+        <span>{{ isPositionAction ? '实际发生日期与时间' : '开仓日期与时间' }}</span>
+        <div class="occurred-controls">
+          <el-radio-group
+            :model-value="occurredPreset"
+            size="small"
+            class="occurred-preset-group"
+            @change="onOccurredPresetChange"
+          >
+            <el-radio-button value="now">
+              现在
+            </el-radio-button>
+            <el-radio-button value="yesterday">
+              昨天
+            </el-radio-button>
+            <el-radio-button value="twoDaysAgo">
+              前天
+            </el-radio-button>
+          </el-radio-group>
+          <el-date-picker
+            ref="occurredInput"
+            :model-value="occurredDate"
+            class="journal-date-picker occurred-date-picker"
+            type="date"
+            format="YYYY-MM-DD"
+            value-format="YYYY-MM-DD"
+            value-on-clear=""
+            placeholder="今天（按现在）"
+            :disabled-date="isFutureDate"
+            :editable="false"
+            clearable
+            @update:model-value="onOccurredDateChange"
+          />
+          <el-time-picker
+            :model-value="occurredTime"
+            class="journal-date-picker occurred-time-picker"
+            format="HH:mm"
+            value-format="HH:mm"
+            value-on-clear=""
+            placeholder="当前时间"
+            :clearable="false"
+            @update:model-value="onOccurredTimeChange"
+          />
+        </div>
       </div>
-      <el-button
-        v-if="showTimeField"
-        size="small"
-        plain
-        @click="setYesterday"
-      >
-        昨天
-      </el-button>
-      <el-button
-        v-if="showTimeField"
-        size="small"
-        text
-        @click="clearOccurred"
-      >
-        现在
-      </el-button>
       <label
         v-if="isAfterEntry"
         class="check"
@@ -566,7 +578,7 @@
 
 <script setup>
 import { computed, nextTick, reactive, ref } from 'vue';
-import { ElButton, ElDatePicker, ElRadioButton, ElRadioGroup } from 'element-plus';
+import { ElButton, ElDatePicker, ElRadioButton, ElRadioGroup, ElTimePicker } from 'element-plus';
 import { localDay } from '../composables/journalDates';
 import MindsetInput from './MindsetInput.vue';
 import EntryWarnings from './EntryWarnings.vue';
@@ -585,10 +597,14 @@ import { normalizeAssetInput } from '../composables/entryDecision.mjs';
 import {
   buildDecisionSubmission,
   createEmptyFormValues,
+  detectOccurredPreset,
   duplicateValuesFromTrade,
   findLatestEntryTrade,
   hasDraftContent,
   parseSymbolList,
+  shiftOccurredDay,
+  updateOccurredDate,
+  updateOccurredTime,
   valuesFromTrade,
 } from '../composables/decisionForm.mjs';
 import { notifyError, notifyInfo, notifySaved as notifyLocalSaved, notifyWarning } from '../composables/journalDialogs';
@@ -617,24 +633,14 @@ const entryPriceInput = ref(null);
 const changeSizeInput = ref(null);
 const realizedPnlInput = ref(null);
 
-const occurredShortcuts = [
-  { text: '现在', value: () => new Date() },
-  { text: '1 小时前', value: () => new Date(Date.now() - 3600 * 1000) },
-  {
-    text: '昨天此时',
-    value: () => {
-      const date = new Date();
-      date.setDate(date.getDate() - 1);
-      return date;
-    },
-  },
-];
-
 function isFutureDate(date) {
   return localDay(date) > localDay(new Date());
 }
 
 const form = reactive(createEmptyFormValues('entry'));
+const occurredDate = computed(() => (form.occurred ? form.occurred.slice(0, 10) : ''));
+const occurredTime = computed(() => (form.occurred && form.occurred.length >= 16 ? form.occurred.slice(11, 16) : ''));
+const occurredPreset = computed(() => detectOccurredPreset(form.occurred));
 const addState = reactive({ parent: '', leverage: '1', before: '', size: '', plan: {}, edits: {}, planned: false });
 const queued = ref([]);
 const recordId = ref(null);
@@ -855,7 +861,7 @@ function cache() {
     action: form.action,
     asset: form.asset,
     timing: form.timing,
-    occurred: showTimeField.value && !form.occurred ? localMinute(new Date()) : form.occurred,
+    occurred: form.occurred,
     alreadyClosed: form.alreadyClosed,
     direction: form.direction,
     investment: form.investment,
@@ -971,8 +977,20 @@ function onFormInput() {
   cache();
 }
 
-function onOccurredChange() {
-  if (form.occurred == null) form.occurred = '';
+function onOccurredDateChange(value) {
+  form.occurred = updateOccurredDate(form.occurred, value || '');
+  onFormInput();
+}
+
+function onOccurredTimeChange(value) {
+  form.occurred = updateOccurredTime(form.occurred, value || '');
+  onFormInput();
+}
+
+function onOccurredPresetChange(preset) {
+  if (preset === 'now') form.occurred = '';
+  else if (preset === 'yesterday') form.occurred = shiftOccurredDay(form.occurred, 1);
+  else if (preset === 'twoDaysAgo') form.occurred = shiftOccurredDay(form.occurred, 2);
   onFormInput();
 }
 
@@ -1039,19 +1057,6 @@ function onMindsetChange(value) {
 function onLegacyMoodClear() {
   if (!form.entryMood) return;
   form.entryMood = '';
-  cache();
-}
-
-function setYesterday() {
-  const date = new Date();
-  date.setDate(date.getDate() - 1);
-  form.occurred = localMinute(date).slice(0, 10) + (form.occurred || localMinute(date)).slice(10);
-  cache();
-  occurredInput.value?.focus();
-}
-
-function clearOccurred() {
-  form.occurred = '';
   cache();
 }
 

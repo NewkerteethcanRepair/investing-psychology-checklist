@@ -2,10 +2,14 @@ import assert from 'node:assert/strict';
 import {
   buildDecisionSubmission,
   createEmptyFormValues,
+  detectOccurredPreset,
   duplicateValuesFromTrade,
   findLatestEntryTrade,
   hasDraftContent,
   parseSymbolList,
+  shiftOccurredDay,
+  updateOccurredDate,
+  updateOccurredTime,
   valuesFromTrade,
 } from '../src/composables/decisionForm.mjs';
 
@@ -145,5 +149,22 @@ assert.equal(reduceBreakevenRes.trade.psychology.decisionCheck.realizedPnl, 0);
 const hydrated = valuesFromTrade(entry1);
 assert.equal(hydrated.values.asset, 'btc');
 assert.equal(hydrated.values.plan.stop, '92000');
+
+// 7. Quick occurred date/time helpers (now / yesterday / two days ago, preserve time, clamp future time on today).
+const fixedNow = new Date(2026, 11, 24, 13, 30, 0);
+assert.equal(detectOccurredPreset('', fixedNow), 'now');
+const yest = shiftOccurredDay('', 1, fixedNow);
+assert.equal(yest, '2026-12-23T13:30');
+assert.equal(detectOccurredPreset(yest, fixedNow), 'yesterday');
+const yestEvening = updateOccurredTime(yest, '21:45', fixedNow);
+assert.equal(yestEvening, '2026-12-23T21:45');
+const twoDays = shiftOccurredDay(yestEvening, 2, fixedNow);
+assert.equal(twoDays, '2026-12-22T21:45');
+assert.equal(detectOccurredPreset(twoDays, fixedNow), 'twoDaysAgo');
+// Switching back to today clamps a later evening time to current minute so submit never fails future validation.
+assert.equal(updateOccurredDate(yestEvening, '2026-12-24', fixedNow), '2026-12-24T13:30');
+assert.equal(detectOccurredPreset('2026-12-24T13:30', fixedNow), '');
+assert.equal(updateOccurredDate(yestEvening, '', fixedNow), '');
+assert.equal(shiftOccurredDay(yestEvening, null, fixedNow), '');
 
 console.log('Decision form (deep in-process state machine, batch, duplicate & position add/reduce) tests passed.');

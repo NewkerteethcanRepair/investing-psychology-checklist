@@ -39,6 +39,7 @@
             :editable="false"
             :clearable="false"
             :disabled-date="isFuture"
+            :shortcuts="backfillDateShortcuts"
           />
         </el-form-item>
         <el-form-item
@@ -224,6 +225,26 @@ const rules = {
   action: [{ required: true, message: '请选择操作' }],
   outcome: [{ required: true, message: '请选择实际行动' }],
 };
+
+const backfillDateShortcuts = [
+  { text: '今天', value: () => new Date() },
+  {
+    text: '昨天',
+    value: () => {
+      const d = new Date();
+      d.setDate(d.getDate() - 1);
+      return d;
+    },
+  },
+  {
+    text: '前天',
+    value: () => {
+      const d = new Date();
+      d.setDate(d.getDate() - 2);
+      return d;
+    },
+  },
+];
 
 function isFuture(date) {
   return localDay(date) > localDay(new Date());

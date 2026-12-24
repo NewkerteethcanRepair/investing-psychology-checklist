@@ -388,4 +388,40 @@ assert.equal(
 );
 assert.equal(atrStopPrice({ close: 100, atr14Pct: 0.05 }), 95);
 
+// 10. Plan A static core weights & observation-only demotion (core / damped / equal).
+const stockCore = evaluateFactorUniverse(stockDemo.coins, { assetClass: 'stock', scoreMode: 'core', horizon: 5, lookback: 60 });
+assert.equal(stockCore.scoreMode, 'core');
+assert.equal(stockCore.factorWeights.cmf, 0);
+assert.equal(stockCore.factorWeights.dti, 0);
+assert.ok(Math.abs(stockCore.factorWeights.brk - 1 / 3) < 1e-12);
+assert.equal(stockCore.leaderboard.find(r => r.key === 'cmf').observationOnly, true);
+assert.equal(stockCore.leaderboard.find(r => r.key === 'dti').observationOnly, true);
+assert.equal(stockCore.leaderboard.find(r => r.key === 'brk').observationOnly, false);
+for (const c of stockCore.coins) {
+  const expectedCore = (c.percentiles.brk + c.percentiles.rm12 + c.percentiles.seq) / 3;
+  assert.ok(Math.abs(c.compositeScore - expectedCore) < 1e-9);
+  assert.ok(Math.abs(c.af1118Score - expectedCore) < 1e-9);
+}
+
+const stockDamped = evaluateFactorUniverse(stockDemo.coins, { assetClass: 'stock', scoreMode: 'damped', horizon: 5, lookback: 60 });
+assert.equal(stockDamped.scoreMode, 'damped');
+assert.ok(Math.abs(stockDamped.factorWeights.cmf - 0.25 / 3.5) < 1e-12);
+assert.ok(Math.abs(stockDamped.factorWeights.dti - 0.25 / 3.5) < 1e-12);
+assert.ok(Math.abs(stockDamped.factorWeights.brk - 1 / 3.5) < 1e-12);
+
+const stockEqual = evaluateFactorUniverse(stockDemo.coins, { assetClass: 'stock', scoreMode: 'equal', horizon: 5, lookback: 60 });
+assert.equal(stockEqual.scoreMode, 'equal');
+assert.ok(Math.abs(stockEqual.factorWeights.cmf - 0.2) < 1e-12);
+for (const c of stockEqual.coins) {
+  assert.ok(Math.abs(c.compositeScore - c.equalScore) < 1e-9);
+}
+
+const cryptoCore = evaluateFactorUniverse(cryptoDemo.coins, { assetClass: 'crypto', scoreMode: 'core', horizon: 5, lookback: 60 });
+assert.equal(cryptoCore.factorWeights.cmf, 0);
+assert.equal(cryptoCore.factorWeights.dti, 0);
+assert.ok(Math.abs(cryptoCore.factorWeights.brk - 0.2) < 1e-12);
+assert.ok(Math.abs(cryptoCore.factorWeights.resmom - 0.2) < 1e-12);
+assert.ok(Math.abs(cryptoCore.factorWeights.carry - 0.2) < 1e-12);
+assert.equal(liveSnap.scoreMode, 'core');
+
 console.log('Alpha factors (7-factor dual-exchange crypto/stock split + MAE + 4H/1H entry timing) tests passed.');

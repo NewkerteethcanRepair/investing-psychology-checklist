@@ -55,6 +55,65 @@ export function createEmptyFormValues(startingAction = 'entry') {
   };
 }
 
+function localDayString(date) {
+  return localMinute(date).slice(0, 10);
+}
+
+function localTimeString(date) {
+  return localMinute(date).slice(11, 16);
+}
+
+function extractTimePart(occurred) {
+  const match = String(occurred || '').match(/^\d{4}-\d{2}-\d{2}T(\d{2}:\d{2})/);
+  return match ? match[1] : '';
+}
+
+export function shiftOccurredDay(currentOccurred, daysAgo, now = new Date()) {
+  if (daysAgo === null || daysAgo === undefined) return '';
+  const target = new Date(now.getTime());
+  target.setDate(target.getDate() - Number(daysAgo));
+  const day = localDayString(target);
+  const nowDay = localDayString(now);
+  const nowTime = localTimeString(now);
+  let time = extractTimePart(currentOccurred) || nowTime;
+  if (day === nowDay && time > nowTime) time = nowTime;
+  return `${day}T${time}`;
+}
+
+export function updateOccurredDate(currentOccurred, nextDate, now = new Date()) {
+  const day = String(nextDate || '').trim();
+  if (!day) return '';
+  const nowDay = localDayString(now);
+  const nowTime = localTimeString(now);
+  let time = extractTimePart(currentOccurred) || nowTime;
+  if (day === nowDay && time > nowTime) time = nowTime;
+  return `${day}T${time}`;
+}
+
+export function updateOccurredTime(currentOccurred, nextTime, now = new Date()) {
+  const time = String(nextTime || '').trim();
+  const currentDay = String(currentOccurred || '').slice(0, 10);
+  if (!time) {
+    if (!currentDay) return '';
+    return `${currentDay}T${localTimeString(now)}`;
+  }
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(currentDay) ? currentDay : localDayString(now);
+  return `${day}T${time}`;
+}
+
+export function detectOccurredPreset(occurred, now = new Date()) {
+  const text = String(occurred || '').trim();
+  if (!text) return 'now';
+  const day = text.slice(0, 10);
+  const yesterday = new Date(now.getTime());
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (day === localDayString(yesterday)) return 'yesterday';
+  const twoDaysAgo = new Date(now.getTime());
+  twoDaysAgo.setDate(twoDaysAgo.getDate() - 2);
+  if (day === localDayString(twoDaysAgo)) return 'twoDaysAgo';
+  return '';
+}
+
 export function parseSymbolList(raw, batchEnabled = true) {
   const text = String(raw || '');
   if (!batchEnabled) {

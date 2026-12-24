@@ -202,6 +202,27 @@
           </el-select>
         </div>
 
+        <div class="control-item">
+          <label>综合分权重模式</label>
+          <el-select
+            v-model="evalOpts.scoreMode"
+            size="small"
+          >
+            <el-option
+              label="核心聚焦（CMF/DTI 仅观察 · 推荐）"
+              value="core"
+            />
+            <el-option
+              label="核心加权（CMF/DTI 降权 0.25×）"
+              value="damped"
+            />
+            <el-option
+              label="原版等权（全因子均权）"
+              value="equal"
+            />
+          </el-select>
+        </div>
+
         <div class="control-item control-item--wide">
           <label>自定义标的（留空按当前品类默认池）</label>
           <div class="custom-symbols-row">
@@ -318,7 +339,7 @@
             <div>
               <h3>1. {{ activeFactorMeta.length }} 因子风格与统计检验榜（{{ query.assetClass === 'stock' ? '股票合约池 · 纯 AF_1118' : '加密货币蓝筹池' }} · 主近 {{ evalOpts.lookback }} 日 / 辅近 30 日 · T+{{ evalOpts.horizon }}）</h3>
               <small>
-                主窗口近 {{ evalOpts.lookback }} 日（T+{{ evalOpts.horizon }}，Newey-West lag={{ Math.max(0, evalOpts.horizon - 1) }}）检验长期有效性（仅用已收盘日线），近 30 日 IC 作为当下风格顺逆风辅助参考；下方单标的因子值与综合分为最新{{ evalOpts.closedOnly ? '已收盘' : '实时' }} 1D 日线池内等权分位，不依赖 T+N。
+                主窗口近 {{ evalOpts.lookback }} 日（T+{{ evalOpts.horizon }}，Newey-West lag={{ Math.max(0, evalOpts.horizon - 1) }}）检验长期有效性（仅用已收盘日线），近 30 日 IC 作为当下风格顺逆风辅助参考；下方综合分当前采用「{{ activeScoreModeMeta.label }}」（{{ activeScoreModeMeta.description }}，不依赖 T+N）。
               </small>
             </div>
             <el-radio-group
@@ -381,6 +402,13 @@
                     effect="plain"
                   >
                     {{ row.extension ? '扩展 · ' + row.category : row.category }}
+                  </el-tag>
+                  <el-tag
+                    size="small"
+                    :type="row.observationOnly ? 'info' : row.rawWeight < 1 ? 'warning' : 'success'"
+                    effect="plain"
+                  >
+                    {{ factorWeightLabel(row) }}
                   </el-tag>
                   <el-tag
                     v-if="activeCoinSort === row.key"
@@ -578,9 +606,20 @@
                 v-for="factor in activeFactorMeta"
                 :key="factor.key"
                 class="af-factor-item"
+                :class="{ 'is-observation': isObservationFactor(factor.key) }"
               >
                 <div class="af-factor-top">
-                  <span>{{ factor.category }} · {{ factor.name }}</span>
+                  <span>
+                    {{ factor.category }} · {{ factor.name }}
+                    <em
+                      v-if="isObservationFactor(factor.key)"
+                      class="obs-badge"
+                    >仅观察</em>
+                    <em
+                      v-else-if="isDampedFactor(factor.key)"
+                      class="obs-badge obs-badge--warn"
+                    >降权</em>
+                  </span>
                   <el-tag
                     v-if="selectedCoin.ranks[factor.key]"
                     size="small"
@@ -674,8 +713,9 @@
               <span v-if="query.assetClass === 'crypto' && Number.isFinite(selectedCoin.latestFundingRate)">
                 最新 8h 均费率：<b :class="numTone(-selectedCoin.latestFundingRate)">{{ formatPct(selectedCoin.latestFundingRate, 4, true) }}</b>
               </span>
-              <span>AF_1118 5因子分：<b>{{ selectedCoin.af1118Score !== null ? selectedCoin.af1118Score.toFixed(1) : '—' }}</b></span>
-              <span v-if="query.assetClass === 'crypto'">7 因子综合分：<b>{{ selectedCoin.compositeScore !== null ? selectedCoin.compositeScore.toFixed(1) : '—' }}</b></span>
+              <span>{{ evalOpts.scoreMode === 'core' ? 'AF 核心3因子分' : 'AF_1118 5因子分' }}：<b>{{ selectedCoin.af1118Score !== null ? selectedCoin.af1118Score.toFixed(1) : '—' }}</b></span>
+              <span v-if="query.assetClass === 'crypto'">{{ activeScoreModeMeta.shortLabel }}综合分：<b>{{ selectedCoin.compositeScore !== null ? selectedCoin.compositeScore.toFixed(1) : '—' }}</b></span>
+              <span v-if="evalOpts.scoreMode !== 'equal'">原版等权对照：<b>{{ selectedCoin.equalScore !== null ? selectedCoin.equalScore.toFixed(1) : '—' }}</b></span>
               <el-button
                 v-if="!selectedTimingEval"
                 link
@@ -704,12 +744,12 @@
                 style="width: 195px"
               >
                 <el-option
-                  :label="query.assetClass === 'stock' ? '按 5 因子综合分' : '按 7 因子综合分'"
+                  :label="`${activeScoreModeMeta.shortLabel}综合分`"
                   value="composite"
                 />
                 <el-option
                   v-if="query.assetClass === 'crypto'"
-                  label="按 AF_1118 (仅 5 因子)"
+                  :label="evalOpts.scoreMode === 'core' ? '按 AF 核心 (3因子)' : '按 AF_1118 (5因子)'"
                   value="af1118"
                 />
                 <el-option
@@ -794,8 +834,8 @@
             </el-table-column>
 
             <el-table-column
-              :label="query.assetClass === 'stock' ? '5因子综合分' : '7因子 / AF5核心'"
-              width="118"
+              :label="query.assetClass === 'stock' ? `${activeScoreModeMeta.shortLabel}分` : `${activeScoreModeMeta.shortLabel} / AF`"
+              width="124"
               align="right"
             >
               <template #default="{ row }">
@@ -804,7 +844,13 @@
                   v-if="query.assetClass === 'crypto'"
                   class="cell-sub"
                 >
-                  AF5 {{ row.af1118Score !== null ? row.af1118Score.toFixed(1) : '—' }}
+                  {{ evalOpts.scoreMode === 'core' ? 'AF3' : 'AF5' }} {{ row.af1118Score !== null ? row.af1118Score.toFixed(1) : '—' }}
+                </div>
+                <div
+                  v-else-if="evalOpts.scoreMode !== 'equal'"
+                  class="cell-sub"
+                >
+                  等权 {{ row.equalScore !== null ? row.equalScore.toFixed(1) : '—' }}
                 </div>
               </template>
             </el-table-column>
@@ -883,8 +929,8 @@
             </el-table-column>
 
             <el-table-column
-              label="CMF20 资金流"
-              width="110"
+              :label="evalOpts.scoreMode === 'core' ? 'CMF20 (观察)' : 'CMF20 资金流'"
+              width="114"
               align="right"
             >
               <template #default="{ row }">
@@ -896,8 +942,8 @@
             </el-table-column>
 
             <el-table-column
-              label="DTI 尾部改善"
-              width="108"
+              :label="evalOpts.scoreMode === 'core' ? 'DTI (观察)' : 'DTI 尾部改善'"
+              width="110"
               align="right"
             >
               <template #default="{ row }">
@@ -975,7 +1021,7 @@ import {
   ElTag,
   ElTooltip,
 } from 'element-plus';
-import { evaluateFactorUniverse } from './evaluation.mjs';
+import { OBSERVATION_FACTOR_KEYS, SCORE_WEIGHT_MODES, evaluateFactorUniverse } from './evaluation.mjs';
 import { loadMarketUniverse } from './okxMarket.mjs';
 import { buildDemoUniverse } from './demoUniverse.mjs';
 import {
@@ -989,7 +1035,9 @@ import {
   isAlphaLiveAllowed,
   rangeLabel as rangeText,
   rangeTagType,
+  readPreferredScoreMode,
   setFactorPool,
+  writePreferredScoreMode,
 } from './factorStore.mjs';
 import { evaluateEntryTiming, formatTimingPrice, summarizeTimingHint } from './entryTiming.mjs';
 import { journalNav } from '../../composables/journalNavigation';
@@ -1028,7 +1076,30 @@ const evalOpts = reactive({
   horizon: 5,
   lookback: 180,
   sortBy: 'tstat',
+  scoreMode: readPreferredScoreMode(),
 });
+
+const activeScoreModeMeta = computed(() => SCORE_WEIGHT_MODES[evalOpts.scoreMode] || SCORE_WEIGHT_MODES.core);
+const observationSet = new Set(OBSERVATION_FACTOR_KEYS);
+
+watch(() => evalOpts.scoreMode, mode => {
+  writePreferredScoreMode(mode);
+});
+
+function isObservationFactor(key) {
+  return evalOpts.scoreMode === 'core' && observationSet.has(key);
+}
+
+function isDampedFactor(key) {
+  return evalOpts.scoreMode === 'damped' && observationSet.has(key);
+}
+
+function factorWeightLabel(row) {
+  const pct = Number.isFinite(row?.weight) ? Math.round(row.weight * 100) : 0;
+  if (row?.observationOnly) return '仅观察 0%';
+  if (row?.rawWeight < 1) return `降权 ${pct}%`;
+  return `权重 ${pct}%`;
+}
 
 const activeCoinSort = ref('composite');
 const symbolFilter = ref('');
@@ -1118,6 +1189,8 @@ watch(
       fetchedAt,
       horizon: rep.horizon,
       lookback: rep.lookback,
+      scoreMode: rep.scoreMode,
+      factorWeights: rep.factorWeights,
     });
   },
   { immediate: true },
@@ -1628,6 +1701,24 @@ watch(
   border-radius: 10px;
   background: var(--surface-elevated, #fff);
   border: 1px solid var(--line-soft, #dbe9e3);
+}
+.af-factor-item.is-observation {
+  border-style: dashed;
+  opacity: 0.78;
+}
+.obs-badge {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-style: normal;
+  font-size: 10.5px;
+  background: var(--surface-subtle, #eef5f2);
+  color: var(--muted, #57686b);
+}
+.obs-badge--warn {
+  background: var(--surface-warn, #fff8eb);
+  color: var(--surface-warn-ink, #9a5b08);
 }
 .af-factor-top {
   display: flex;

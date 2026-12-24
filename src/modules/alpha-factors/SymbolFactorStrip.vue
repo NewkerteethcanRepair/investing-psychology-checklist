@@ -176,9 +176,13 @@
             v-for="f in item.allFactors"
             :key="f.key"
             class="factor-detail-cell"
+            :class="{ 'is-observation': f.observationOnly }"
           >
             <div class="factor-detail-top">
-              <span>{{ f.code }} · {{ f.category }}</span>
+              <span>{{ f.code }} · {{ f.category }}<em
+                v-if="f.observationOnly"
+                class="obs-inline"
+              >观察</em></span>
               <small v-if="f.rank">#{{ f.rank }}{{ f.total ? `/${f.total}` : '' }}</small>
             </div>
             <b :class="numTone(f.value)">{{ formatFactorDetailed(f.value, f.format) }}</b>
@@ -220,7 +224,7 @@
               开仓 4H/1H 择时：<b>{{ item.entryTimingLabel }}</b>
             </span>
             <span v-if="item.assetClass === 'crypto' && Number.isFinite(item.af1118Score)">
-              AF_1118 5因子分：{{ item.af1118Score.toFixed(1) }}
+              {{ item.scoreMode === 'core' ? 'AF 核心3因子分' : 'AF_1118 5因子分' }}：{{ item.af1118Score.toFixed(1) }}
             </span>
             <span v-if="item.poolRegime">
               池均IC(T+{{ item.horizon }})：{{ item.lookback }}日主
@@ -228,7 +232,7 @@
               · 近30日辅
               <b :class="numTone(item.poolRegime.meanIC30)">{{ formatIC(item.poolRegime.meanIC30) }}</b>（{{ item.poolRegime.label }}）
             </span>
-            <span>综合分=池内等权分位（不含 T+N）</span>
+            <span>综合分={{ item.scoreModeLabel }}（不含 T+N）</span>
           </div>
           <el-button
             v-if="item.live"
@@ -263,6 +267,7 @@ import {
   openInFactorPanel,
   rangeLabel,
   rangeTagType,
+  scoreModeMeta,
   scoreTagType,
 } from './factorStore.mjs';
 import { evaluateEntryTiming, formatTimingPrice } from './entryTiming.mjs';
@@ -358,8 +363,15 @@ function regimeTagType(status) {
   return 'info';
 }
 
-const QUICK_KEYS_CRYPTO = ['brk', 'rm12', 'cmf', 'dti', 'carry'];
-const QUICK_KEYS_STOCK = ['brk', 'rm12', 'seq', 'cmf', 'dti'];
+const QUICK_KEYS_CRYPTO_CORE = ['brk', 'rm12', 'seq', 'resmom', 'carry'];
+const QUICK_KEYS_CRYPTO_ALL = ['brk', 'rm12', 'cmf', 'dti', 'carry'];
+const QUICK_KEYS_STOCK_CORE = ['brk', 'rm12', 'seq'];
+const QUICK_KEYS_STOCK_ALL = ['brk', 'rm12', 'seq', 'cmf', 'dti'];
+
+function quickKeysFor(assetClass, scoreMode) {
+  if (assetClass === 'stock') return scoreMode === 'core' ? QUICK_KEYS_STOCK_CORE : QUICK_KEYS_STOCK_ALL;
+  return scoreMode === 'core' ? QUICK_KEYS_CRYPTO_CORE : QUICK_KEYS_CRYPTO_ALL;
+}
 
 function buildItemFromMatch(match, direction, entrySnapshot = null) {
   const {
@@ -373,8 +385,9 @@ function buildItemFromMatch(match, direction, entrySnapshot = null) {
     poolSize,
     horizon = 5,
     lookback = 180,
+    scoreMode = 'core',
   } = match;
-  const quickKeys = assetClass === 'stock' ? QUICK_KEYS_STOCK : QUICK_KEYS_CRYPTO;
+  const quickKeys = quickKeysFor(assetClass, scoreMode);
   const allFactors = factorMeta.map(m => {
     const okxVal = coin.byExchange?.okx && m.key !== 'resmom' && Number.isFinite(coin.byExchange.okx[m.key])
       ? coin.byExchange.okx[m.key]
@@ -398,6 +411,7 @@ function buildItemFromMatch(match, direction, entrySnapshot = null) {
       recent30IC: Number.isFinite(stats.recent30IC) ? stats.recent30IC : null,
       recent30Status: stats.recent30Status || 'insufficient',
       recent30Label: stats.recent30Label || '',
+      observationOnly: Boolean(stats.observationOnly),
     };
   });
 
@@ -444,6 +458,8 @@ function buildItemFromMatch(match, direction, entrySnapshot = null) {
     allFactors,
     horizon,
     lookback,
+    scoreMode,
+    scoreModeLabel: scoreModeMeta(scoreMode).label,
     barDate: formatUtcDate(latestTs),
     capturedDate: '',
   };
@@ -484,6 +500,8 @@ function buildTimingOnlyItem(symbol, assetClass, direction) {
     allFactors: [],
     horizon: 5,
     lookback: 180,
+    scoreMode: 'core',
+    scoreModeLabel: scoreModeMeta('core').label,
     barDate: '',
     capturedDate: '',
   };
@@ -492,8 +510,9 @@ function buildTimingOnlyItem(symbol, assetClass, direction) {
 function buildItemFromSnapshotOnly(snapshot) {
   if (!snapshot || !snapshot.symbol) return null;
   const assetClass = snapshot.assetClass === 'stock' ? 'stock' : 'crypto';
+  const scoreMode = snapshot.scoreMode || 'equal';
   const factorMeta = factorMetaForClass(assetClass);
-  const quickKeys = assetClass === 'stock' ? QUICK_KEYS_STOCK : QUICK_KEYS_CRYPTO;
+  const quickKeys = quickKeysFor(assetClass, scoreMode);
 
   const allFactors = factorMeta.map(m => ({
     key: m.key,
@@ -510,6 +529,7 @@ function buildItemFromSnapshotOnly(snapshot) {
     recent30IC: null,
     recent30Status: 'insufficient',
     recent30Label: '',
+    observationOnly: scoreMode === 'core' && ['cmf', 'dti'].includes(m.key),
   }));
 
   const quickFactors = quickKeys
@@ -539,6 +559,8 @@ function buildItemFromSnapshotOnly(snapshot) {
     allFactors,
     horizon: 5,
     lookback: 180,
+    scoreMode,
+    scoreModeLabel: scoreModeMeta(scoreMode).label,
     barDate: formatUtcDate(snapshot.latestTs),
     capturedDate: formatLocalDate(snapshot.capturedAt),
   };
@@ -723,6 +745,19 @@ const items = computed(() => {
   background: var(--surface-elevated, #fff);
   border: 1px solid var(--line-soft, #e1ede8);
   font-variant-numeric: tabular-nums;
+}
+.factor-detail-cell.is-observation {
+  border-style: dashed;
+  opacity: 0.78;
+}
+.obs-inline {
+  margin-left: 4px;
+  font-style: normal;
+  font-size: 10px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--surface-subtle, #eef5f2);
+  color: var(--muted, #57686b);
 }
 .factor-detail-top {
   display: flex;

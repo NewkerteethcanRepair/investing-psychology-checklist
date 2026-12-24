@@ -12,6 +12,67 @@ import {
 
 const CORE_KEYS = FACTOR_META.filter(m => !m.extension).map(m => m.key);
 
+export const OBSERVATION_FACTOR_KEYS = Object.freeze(['cmf', 'dti']);
+const OBSERVATION_SET = new Set(OBSERVATION_FACTOR_KEYS);
+
+export const SCORE_WEIGHT_MODES = Object.freeze({
+  core: {
+    key: 'core',
+    label: '核心聚焦（CMF/DTI 仅观察）',
+    shortLabel: '核心聚焦',
+    description: 'CMF20 与 DTI 20/60 降为仅观察（0% 权重，保留原始值与 IC 监控），综合分仅按核心因子等权计算',
+  },
+  damped: {
+    key: 'damped',
+    label: '核心加权（CMF/DTI 降权 0.25×）',
+    shortLabel: '核心加权',
+    description: '核心因子 1.0×，CMF20 与 DTI 20/60 降为 0.25× 轻权参考',
+  },
+  equal: {
+    key: 'equal',
+    label: '原版等权（全因子均权）',
+    shortLabel: '原版等权',
+    description: '全部因子按 1.0× 原版池内等权分位计算综合分',
+  },
+});
+
+export function normalizeScoreMode(mode) {
+  return Object.hasOwn(SCORE_WEIGHT_MODES, mode) ? mode : 'core';
+}
+
+export function resolveFactorWeights(activeKeys = [], scoreMode = 'core') {
+  const mode = normalizeScoreMode(scoreMode);
+  const rawWeights = {};
+  let total = 0;
+  for (const key of activeKeys) {
+    let w = 1;
+    if (OBSERVATION_SET.has(key)) {
+      if (mode === 'core') w = 0;
+      else if (mode === 'damped') w = 0.25;
+    }
+    rawWeights[key] = w;
+    total += w;
+  }
+  const normalizedWeights = {};
+  for (const key of activeKeys) {
+    normalizedWeights[key] = total > 0 ? rawWeights[key] / total : 0;
+  }
+  return { scoreMode: mode, rawWeights, normalizedWeights };
+}
+
+function weightedPercentileMean(percentiles, keys, rawWeights) {
+  let weightedSum = 0;
+  let weightTotal = 0;
+  for (const k of keys) {
+    const val = percentiles?.[k];
+    const w = Number(rawWeights?.[k] ?? 0);
+    if (!Number.isFinite(val) || !(w > 0)) continue;
+    weightedSum += val * w;
+    weightTotal += w;
+  }
+  return weightTotal > 0 ? weightedSum / weightTotal : null;
+}
+
 function averageRanks(values) {
   const n = values.length;
   const indexed = values.map((v, idx) => ({ v, idx })).sort((a, b) => a.v - b.v);
@@ -366,6 +427,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
   const horizon = Math.max(1, Math.min(20, Math.round(Number(options.horizon) || 5)));
   const lookback = Math.max(5, Math.min(220, Math.round(Number(options.lookback) || 180)));
   const sortBy = ['ic', 'tstat', 'ls', 'top5', 'icir'].includes(options.sortBy) ? options.sortBy : 'ic';
+  const scoreMode = normalizeScoreMode(options.scoreMode);
 
   const factorOptions = { closedOnly, weightRecent, halfLifeBars };
   const prepared = [];
@@ -407,6 +469,9 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
       dualExchangeCount: 0,
       horizon,
       lookback,
+      scoreMode,
+      scoreModeLabel: SCORE_WEIGHT_MODES[scoreMode].label,
+      factorWeights: {},
       leaderboard: [],
       coins: [],
     };
@@ -416,6 +481,8 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
     ? FACTOR_META.filter(m => !m.extension)
     : FACTOR_META;
   const activeFactorKeys = activeFactorMeta.map(m => m.key);
+  const { rawWeights, normalizedWeights } = resolveFactorWeights(activeFactorKeys, scoreMode);
+  const equalRawWeights = Object.fromEntries(activeFactorKeys.map(k => [k, 1]));
 
   // Build BTC benchmark log-return map for RESMOM20 (crypto pool only; stock pool uses pure AF_1118 5 factors).
   if (assetClass === 'crypto') {
@@ -495,6 +562,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
       totals: {},
       af1118Score: null,
       compositeScore: null,
+      equalScore: null,
     };
   });
 
@@ -514,10 +582,9 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
   }
 
   for (const row of coinRows) {
-    const corePcts = CORE_KEYS.map(k => row.percentiles[k]).filter(Number.isFinite);
-    const activePcts = activeFactorKeys.map(k => row.percentiles[k]).filter(Number.isFinite);
-    row.af1118Score = corePcts.length ? mean(corePcts) : null;
-    row.compositeScore = activePcts.length ? mean(activePcts) : null;
+    row.af1118Score = weightedPercentileMean(row.percentiles, CORE_KEYS, rawWeights);
+    row.compositeScore = weightedPercentileMean(row.percentiles, activeFactorKeys, rawWeights);
+    row.equalScore = weightedPercentileMean(row.percentiles, activeFactorKeys, equalRawWeights);
   }
 
   // 2. Rolling factor evaluation over the last `lookback` strictly-confirmed dates
@@ -615,6 +682,9 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
 
     return {
       ...meta,
+      weight: normalizedWeights[meta.key] ?? 0,
+      rawWeight: rawWeights[meta.key] ?? 1,
+      observationOnly: (rawWeights[meta.key] ?? 1) === 0,
       periods: ics.length,
       meanIC,
       icir,
@@ -660,6 +730,9 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
     dualExchangeCount: coinRows.filter(c => c.dualExchange).length,
     horizon,
     lookback,
+    scoreMode,
+    scoreModeLabel: SCORE_WEIGHT_MODES[scoreMode].label,
+    factorWeights: normalizedWeights,
     leaderboard,
     coins: coinRows,
   };

@@ -2,13 +2,16 @@
 // shared between AlphaFactorPanel, Trade Entry Decision and Live Portfolio Risk.
 
 import { FACTOR_META } from './factors.mjs';
+import { SCORE_WEIGHT_MODES, normalizeScoreMode } from './evaluation.mjs';
 import { evaluateEntryTiming } from './entryTiming.mjs';
 import {
   classifyAsset as classifyFactorAsset,
   normalizeSymbol as normalizeFactorSymbol,
 } from './marketExchange.mjs';
 
-export { classifyFactorAsset, normalizeFactorSymbol };
+export { SCORE_WEIGHT_MODES, classifyFactorAsset, normalizeFactorSymbol, normalizeScoreMode };
+
+export const SCORE_MODE_STORAGE_KEY = 'journal:alphaScoreMode';
 
 export const DEFAULT_FACTOR_EVAL_OPTS = Object.freeze({
   closedOnly: false,
@@ -17,7 +20,30 @@ export const DEFAULT_FACTOR_EVAL_OPTS = Object.freeze({
   horizon: 5,
   lookback: 180,
   sortBy: 'tstat',
+  scoreMode: 'core',
 });
+
+export function readPreferredScoreMode() {
+  if (typeof localStorage === 'undefined') return DEFAULT_FACTOR_EVAL_OPTS.scoreMode;
+  try {
+    return normalizeScoreMode(localStorage.getItem(SCORE_MODE_STORAGE_KEY));
+  } catch {
+    return DEFAULT_FACTOR_EVAL_OPTS.scoreMode;
+  }
+}
+
+export function writePreferredScoreMode(mode) {
+  const clean = normalizeScoreMode(mode);
+  if (typeof localStorage === 'undefined') return clean;
+  try {
+    localStorage.setItem(SCORE_MODE_STORAGE_KEY, clean);
+  } catch { /* ignore */ }
+  return clean;
+}
+
+export function scoreModeMeta(mode) {
+  return SCORE_WEIGHT_MODES[normalizeScoreMode(mode)];
+}
 
 export function factorMetaForClass(assetClass) {
   return assetClass === 'stock'
@@ -56,6 +82,8 @@ export function lookupFactorInPools(pools, rawAsset, { allowDemo = false } = {})
         recent30Label: row.recent30Label || '',
         status: row.status || 'neutral',
         statusLabel: row.statusLabel || '',
+        weight: Number.isFinite(row.weight) ? row.weight : null,
+        observationOnly: Boolean(row.observationOnly),
       };
       if (Number.isFinite(row.meanIC)) mainIcs.push(row.meanIC);
       if (Number.isFinite(row.recent30IC)) recent30Ics.push(row.recent30IC);
@@ -81,6 +109,8 @@ export function lookupFactorInPools(pools, rawAsset, { allowDemo = false } = {})
       latestTs: pool.latestTs || null,
       horizon: Number.isFinite(pool.horizon) ? pool.horizon : DEFAULT_FACTOR_EVAL_OPTS.horizon,
       lookback: Number.isFinite(pool.lookback) ? pool.lookback : DEFAULT_FACTOR_EVAL_OPTS.lookback,
+      scoreMode: normalizeScoreMode(pool.scoreMode),
+      factorWeights: pool.factorWeights || null,
       poolSize: pool.coins.length,
       factorMeta: factorMetaForClass(cls),
       factorStats,
@@ -114,6 +144,7 @@ export function buildFactorSnapshot(match, capturedAt = new Date().toISOString()
   return {
     symbol: coin.symbol,
     assetClass,
+    scoreMode: normalizeScoreMode(match.scoreMode),
     compositeScore: Number.isFinite(coin.compositeScore) ? Number(coin.compositeScore.toFixed(1)) : null,
     af1118Score: Number.isFinite(coin.af1118Score) ? Number(coin.af1118Score.toFixed(1)) : null,
     atr1dPct: Number.isFinite(coin.atr14Pct) ? Number(coin.atr14Pct.toFixed(5)) : null,
