@@ -4,9 +4,12 @@ import {
   attachResidualMomentum,
   computeFactorSeries,
   computeFundingCarryAtTs,
+  computeOiDivergenceAtTs,
+  computeSmartMoneyAtTs,
   parseBinanceCandles,
   parseFundingHistory,
   parseOkxCandles,
+  parseTimeValueSeries,
 } from '../src/modules/alpha-factors/factors.mjs';
 import {
   REGIME_RAW_WEIGHTS,
@@ -26,8 +29,8 @@ import {
 const DAY_MS = 86400000;
 const BASE_TS = Date.UTC(2026, 0, 1);
 
-// 0. All 7 factors present (AF_1118 5 core + RESMOM20 + CARRY3D).
-assert.deepEqual(FACTOR_META.map(m => m.key), ['brk', 'rm12', 'seq', 'cmf', 'dti', 'resmom', 'carry']);
+// 0. All 10 factors present (AF_1118 5 core + RESMOM20 + CARRY3D + OIDIV5 + SMARTLS + VOLC).
+assert.deepEqual(FACTOR_META.map(m => m.key), ['brk', 'rm12', 'seq', 'cmf', 'dti', 'resmom', 'carry', 'oidiv', 'smartls', 'volc']);
 
 // 1. Parse both OKX and Binance candles with confirm flags.
 const parsedFull = parseOkxCandles([
@@ -136,7 +139,7 @@ assert.ok(!cryptoDemo.coins.some(c => ['NVDA', 'TSLA', 'AAPL', 'SHIB', 'DOGE', '
 const cryptoEval = evaluateFactorUniverse(cryptoDemo.coins, { assetClass: 'crypto', weightRecent: true, horizon: 7, lookback: 120, sortBy: 'tstat' });
 assert.equal(cryptoEval.coinCount, 15);
 assert.equal(cryptoEval.dualExchangeCount, 15);
-assert.equal(cryptoEval.leaderboard.length, 7);
+assert.equal(cryptoEval.leaderboard.length, 10);
 assert.ok(cryptoEval.leaderboard.every(f => Number.isFinite(f.meanIC) && Number.isFinite(f.tStat) && Number.isFinite(f.pValue)));
 
 const stockDemo = buildDemoUniverse({ assetClass: 'stock', exchangeMode: 'fused', instType: 'SWAP', limit: 15, bars: 300 });
@@ -146,7 +149,7 @@ const stockEval = evaluateFactorUniverse(stockDemo.coins, { assetClass: 'stock',
 assert.equal(stockEval.coinCount, 15);
 assert.equal(stockEval.leaderboard.length, 5);
 assert.deepEqual(stockEval.leaderboard.map(f => f.key).sort(), ['brk', 'cmf', 'dti', 'rm12', 'seq']);
-assert.ok(stockEval.coins.every(c => c.resmom === null && c.carry === null));
+assert.ok(stockEval.coins.every(c => c.resmom === null && c.carry === null && c.oidiv === null && c.smartls === null && c.volc === null));
 
 // 7. Unconfirmed forming bar (closedOnly=false) never leaks into historical leaderboard.
 const withForming = cryptoDemo.coins.map((coin, idx) => {
@@ -207,7 +210,7 @@ const btcMatch = lookupFactorInPools(livePools, 'btc-usdt-swap');
 assert.ok(btcMatch);
 assert.equal(btcMatch.symbol, 'BTC');
 assert.equal(btcMatch.assetClass, 'crypto');
-assert.equal(btcMatch.factorMeta.length, 7);
+assert.equal(btcMatch.factorMeta.length, 10);
 
 const nvdaMatch = lookupFactorInPools(livePools, 'nvda');
 assert.ok(nvdaMatch);
@@ -420,9 +423,12 @@ for (const c of stockEqual.coins) {
 const cryptoCore = evaluateFactorUniverse(cryptoDemo.coins, { assetClass: 'crypto', scoreMode: 'core', horizon: 5, lookback: 60 });
 assert.equal(cryptoCore.factorWeights.cmf, 0);
 assert.equal(cryptoCore.factorWeights.dti, 0);
-assert.ok(Math.abs(cryptoCore.factorWeights.brk - 0.2) < 1e-12);
-assert.ok(Math.abs(cryptoCore.factorWeights.resmom - 0.2) < 1e-12);
-assert.ok(Math.abs(cryptoCore.factorWeights.carry - 0.2) < 1e-12);
+assert.ok(Math.abs(cryptoCore.factorWeights.brk - 1 / 8) < 1e-12);
+assert.ok(Math.abs(cryptoCore.factorWeights.resmom - 1 / 8) < 1e-12);
+assert.ok(Math.abs(cryptoCore.factorWeights.carry - 1 / 8) < 1e-12);
+assert.ok(Math.abs(cryptoCore.factorWeights.oidiv - 1 / 8) < 1e-12);
+assert.ok(Math.abs(cryptoCore.factorWeights.smartls - 1 / 8) < 1e-12);
+assert.ok(Math.abs(cryptoCore.factorWeights.volc - 1 / 8) < 1e-12);
 assert.equal(liveSnap.scoreMode, 'regime');
 
 // 11. Real-time market weather adaptive weighting ('regime' default): zero-lag trend vs defensive switch.
@@ -470,4 +476,41 @@ assert.equal(stockRegime.scoreMode, 'regime');
 assert.ok(['trend', 'balanced', 'defensive'].includes(stockRegime.marketWeather.state));
 assert.ok(stockRegime.factorWeights.dti > 0 && stockRegime.factorWeights.cmf > 0);
 
-console.log('Alpha factors (7-factor dual-exchange crypto/stock split + regime weather + MAE + 4H/1H entry timing) tests passed.');
+// 12. New orthogonal crypto factors: OIDIV5 (4-quadrant OI-price), SMARTLS (whale vs retail Z), VOLC (compression).
+const makeOiTest = (priceEnd, oiEnd) => {
+  const s = Array.from({ length: 10 }, (_, i) => ({
+    ts: BASE_TS + i * DAY_MS,
+    close: i < 5 ? 100 : 100 + ((priceEnd - 100) * (i - 4)) / 5,
+    atr14Pct: 0.03,
+  }));
+  const oi = parseTimeValueSeries(
+    Array.from({ length: 10 }, (_, i) => [BASE_TS + i * DAY_MS, i < 5 ? 1000 : 1000 + ((oiEnd - 1000) * (i - 4)) / 5]),
+  );
+  return computeOiDivergenceAtTs(s, oi, DAY_MS, 5).get(s[9].ts);
+};
+assert.ok(makeOiTest(115, 1250) > 0, 'price up + OI up => real inflow (+)');
+assert.ok(makeOiTest(115, 780) < 0, 'price up + OI down => short-covering exhaustion (-)');
+assert.ok(makeOiTest(85, 780) > 0, 'price down + OI down => leverage washout (+)');
+assert.ok(makeOiTest(85, 1250) < 0, 'price down + OI up => fresh short buildup (-)');
+
+const lsTs = Array.from({ length: 25 }, (_, i) => BASE_TS + i * DAY_MS);
+const topPosBull = parseTimeValueSeries(lsTs.map((ts, i) => [ts, i < 20 ? 1.1 + (i % 2) * 0.02 : 1.75]));
+const allAcctBear = parseTimeValueSeries(lsTs.map((ts, i) => [ts, i < 20 ? 1.2 + (i % 2) * 0.02 : 0.85]));
+const smartMap = computeSmartMoneyAtTs(lsTs, topPosBull, allAcctBear, DAY_MS, 20);
+assert.ok(smartMap.get(lsTs[24]) > 1.5, 'whales accumulating vs retail fearful => strong positive SMARTLS');
+
+const quietBars = Array.from({ length: 40 }, (_, i) => {
+  const spread = i < 30 ? 8 : 2;
+  return { ts: BASE_TS + i * DAY_MS, open: 100, high: 100 + spread, low: 100 - spread, close: 100, volume: 100, confirmed: true };
+});
+const quietSeries = computeFactorSeries(quietBars);
+assert.ok(quietSeries[39].volc > 0.5, 'contracted 7D ATR vs 30D ATR => positive VOLC');
+
+const noisyBars = Array.from({ length: 40 }, (_, i) => {
+  const spread = i < 30 ? 2 : 9;
+  return { ts: BASE_TS + i * DAY_MS, open: 100, high: 100 + spread, low: 100 - spread, close: 100, volume: 100, confirmed: true };
+});
+const noisySeries = computeFactorSeries(noisyBars);
+assert.ok(noisySeries[39].volc < -0.5, 'expanded 7D ATR vs 30D ATR => negative VOLC');
+
+console.log('Alpha factors (10-factor crypto / 5-factor stock split + OI/SMARTLS/VOLC + regime weather + MAE + 4H/1H entry timing) tests passed.');

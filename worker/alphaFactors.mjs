@@ -98,6 +98,26 @@ export async function handleOkxFunding(request) {
   });
 }
 
+export async function handleOkxDerivatives(request) {
+  if (request.method !== 'GET') return reply({ error: '仅支持 GET 请求。' }, 405);
+  const url = new URL(request.url);
+  const instIds = [...new Set(parseRawList(url.searchParams.get('instIds')).filter(id => id.endsWith('-USDT-SWAP')))].slice(0, 30);
+  const refresh = url.searchParams.get('refresh') === '1';
+  if (!instIds.length) return reply({ derivatives: {}, fetchedAt: new Date().toISOString() });
+
+  const cacheUrl = new URL(url.origin + url.pathname);
+  cacheUrl.searchParams.set('instIds', [...instIds].sort().join(','));
+
+  return withWorkerCache(cacheUrl, refresh, async () => {
+    try {
+      const derivatives = await exchange.fetchOkxDerivatives(instIds);
+      return reply({ exchange: 'okx', fetchedAt: new Date().toISOString(), derivatives }, 200, { 'Cache-Control': 'public, max-age=600' });
+    } catch (err) {
+      return reply({ error: `OKX 衍生品指标拉取失败：${err?.message || '请稍后重试'}` }, 502);
+    }
+  });
+}
+
 export async function handleOkxTiming(request) {
   if (request.method !== 'GET') return reply({ error: '仅支持 GET 请求。' }, 405);
   const url = new URL(request.url);

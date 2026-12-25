@@ -5,6 +5,7 @@ import {
   handleBinanceFactors,
   handleBinanceFunding,
   handleBinanceTiming,
+  handleOkxDerivatives,
   handleOkxFunding,
   handleOkxTiming,
 } from './alphaFactors.mjs';
@@ -24,6 +25,7 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === '/api/factors/okx') return await handleAlphaFactors(request);
     if (url.pathname === '/api/factors/okx/funding') return await handleOkxFunding(request);
+    if (url.pathname === '/api/factors/okx/derivatives') return await handleOkxDerivatives(request);
     if (url.pathname === '/api/factors/okx/timing') return await handleOkxTiming(request);
     if (url.pathname === '/api/factors/binance') return await handleBinanceFactors(request);
     if (url.pathname === '/api/factors/binance/funding') return await handleBinanceFunding(request);

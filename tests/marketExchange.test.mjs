@@ -85,6 +85,33 @@ const mockOkxFetch = async url => {
       },
     };
   }
+  if (url.includes('/api/v5/rubik/stat/contracts/open-interest-history')) {
+    return {
+      ok: true,
+      status: 200,
+      async json() {
+        return { code: '0', data: [['1700000000000', '2125419', '21254.19', '1154000000']] };
+      },
+    };
+  }
+  if (url.includes('/api/v5/rubik/stat/contracts/long-short-position-ratio-contract-top-trader')) {
+    return {
+      ok: true,
+      status: 200,
+      async json() {
+        return { code: '0', data: [['1700000000000', '1.42']] };
+      },
+    };
+  }
+  if (url.includes('/api/v5/rubik/stat/contracts/long-short-account-ratio-contract')) {
+    return {
+      ok: true,
+      status: 200,
+      async json() {
+        return { code: '0', data: [['1700000000000', '1.15']] };
+      },
+    };
+  }
   return { ok: false, status: 404, async json() { return {}; } };
 };
 
@@ -96,6 +123,11 @@ assert.equal(candle429Count, 1);
 
 const okxFunding = await okxEx.fetchOkxFunding(['BTC-USDT-SWAP'], { batchDelayMs: 0 });
 assert.deepEqual(okxFunding['BTC-USDT-SWAP'], [['1700000000000', '0.0001']]);
+
+const okxDerivs = await okxEx.fetchOkxDerivatives(['BTC-USDT-SWAP'], { pages: 1, batchDelayMs: 0 });
+assert.deepEqual(okxDerivs['BTC-USDT-SWAP'].oi, [['1700000000000', '21254.19']]);
+assert.deepEqual(okxDerivs['BTC-USDT-SWAP'].topPos, [['1700000000000', '1.42']]);
+assert.deepEqual(okxDerivs['BTC-USDT-SWAP'].allAcct, [['1700000000000', '1.15']]);
 
 const timing = await okxEx.fetchOkxTiming('eth', { instType: 'SWAP' });
 assert.equal(timing.symbol, 'ETH');

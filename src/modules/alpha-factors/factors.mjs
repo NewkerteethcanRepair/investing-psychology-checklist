@@ -68,6 +68,38 @@ export const FACTOR_META = [
     extension: true,
     swapOnly: true,
   },
+  {
+    key: 'oidiv',
+    code: 'OIDIV5',
+    category: '持仓量',
+    name: 'OIDIV5 OI 价仓确认',
+    enName: 'OIDIV5 OI-Price confirmation',
+    description: '5 日币本位持仓量 (OI) 对数变化 × 波动率归一价格方向：价涨仓增（真资金）与价跌仓降（杠杆出清洗盘）为正，空头回补虚涨与增仓杀跌为负，仅永续合约。',
+    format: 'percent',
+    extension: true,
+    swapOnly: true,
+  },
+  {
+    key: 'smartls',
+    code: 'SMARTLS',
+    category: '大户多空',
+    name: 'SMARTLS 聪明钱偏离',
+    enName: 'SMARTLS Top-trader spread Z',
+    description: 'OKX 前 5% 大户持仓多空比相对全市场账户人数多空比的对数差（近 20 日 Z-Score）：大户偏多且散户偏空为正，散户拥挤接盘为负，仅永续合约。',
+    format: 'raw',
+    extension: true,
+    swapOnly: true,
+  },
+  {
+    key: 'volc',
+    code: 'VOLC',
+    category: '波动收敛',
+    name: 'VOLC 低波蓄势',
+    enName: 'VOLC Volatility compression',
+    description: 'ln(30日均值波幅 / 7日均值波幅)：正值代表短期波动率收敛蓄势、洗盘噪音低；负值代表短期波动率爆发、追高插针风险高。',
+    format: 'raw',
+    extension: true,
+  },
 ];
 
 function strictSum(series, index, length) {
@@ -153,6 +185,7 @@ export function computeFactorSeries(rawCandles, options = {}) {
 
   const n = candles.length;
   const tr = new Array(n).fill(null);
+  const trPct = new Array(n).fill(null);
   const tr4 = new Array(n).fill(null);
   const migrationBar = new Array(n).fill(null);
   const bullRej = new Array(n).fill(null);
@@ -175,6 +208,7 @@ export function computeFactorSeries(rawCandles, options = {}) {
     tr[i] = prev
       ? Math.max(width, Math.abs(high - prev.close), Math.abs(low - prev.close))
       : width;
+    trPct[i] = Number.isFinite(tr[i]) && close > 0 ? tr[i] / close : null;
     if (i >= 3) {
       let high4 = -Infinity;
       let low4 = Infinity;
@@ -263,6 +297,15 @@ export function computeFactorSeries(rawCandles, options = {}) {
       }
     }
 
+    // 6. Volatility Compression (VOLC): ln(ATR30% / ATR7%)
+    const atr7PctSum = strictSum(trPct, i, 7);
+    const atr30PctSum = strictSum(trPct, i, 30);
+    const atr7Pct = atr7PctSum !== null ? atr7PctSum / 7.0 : null;
+    const atr30Pct = atr30PctSum !== null ? atr30PctSum / 30.0 : null;
+    const volc = atr7Pct !== null && atr30Pct !== null && atr7Pct > 1e-8 && atr30Pct > 1e-8
+      ? Math.log(atr30Pct / atr7Pct)
+      : null;
+
     let rangePosition = 'unknown';
     if (prevHigh !== null && prevLow !== null) {
       if (close > prevHigh) rangePosition = 'above';
@@ -293,6 +336,9 @@ export function computeFactorSeries(rawCandles, options = {}) {
       dti,
       resmom: null,
       carry: null,
+      oidiv: null,
+      smartls: null,
+      volc,
     };
   }
 
@@ -401,6 +447,130 @@ export function computeFundingCarryAtTs(timestamps, fundingHistory, barStepMs = 
     }
     const count = right - left;
     result.set(timestamps[i], count >= 3 ? -sum : null);
+  }
+  return result;
+}
+
+/**
+ * Parse compact [ts, value] tuples or { ts, value } rows into ascending deduplicated points.
+ */
+export function parseTimeValueSeries(rows, valueIdx = 1) {
+  if (!Array.isArray(rows)) return [];
+  const byTs = new Map();
+  for (const row of rows) {
+    let ts;
+    let value;
+    if (Array.isArray(row) && row.length > valueIdx) {
+      ts = Number(row[0]);
+      value = Number(row[valueIdx]);
+    } else if (row && typeof row === 'object') {
+      ts = Number(row.ts);
+      value = Number(row.value);
+    }
+    if (Number.isFinite(ts) && Number.isFinite(value) && value > 0) {
+      byTs.set(ts, { ts, value });
+    }
+  }
+  return [...byTs.values()].sort((a, b) => a.ts - b.ts);
+}
+
+function alignLatestCausalSeries(timestamps, history, barStepMs = 86400000, maxLagMs = 3 * 86400000) {
+  const aligned = new Array(timestamps.length).fill(null);
+  if (!Array.isArray(timestamps) || !Array.isArray(history) || !history.length) return aligned;
+  let ptr = -1;
+  const n = history.length;
+  for (let i = 0; i < timestamps.length; i++) {
+    const endExclusive = timestamps[i] + barStepMs;
+    while (ptr + 1 < n && history[ptr + 1].ts < endExclusive) {
+      ptr++;
+    }
+    if (ptr >= 0 && endExclusive - history[ptr].ts <= maxLagMs) {
+      aligned[i] = history[ptr].value;
+    }
+  }
+  return aligned;
+}
+
+/**
+ * Strictly causal 5D Coin-OI vs volatility-normalized price confirmation / washout factor (OIDIV5).
+ * + : price up + OI up (real capital inflow) OR price down + OI down (leverage washout)
+ * - : price up + OI down (hollow short-covering) OR price down + OI up (short buildup / trapped longs)
+ */
+export function computeOiDivergenceAtTs(series, oiHistory, barStepMs = 86400000, lookback = 5) {
+  const result = new Map();
+  if (!Array.isArray(series) || !series.length || !Array.isArray(oiHistory) || !oiHistory.length) return result;
+  const timestamps = series.map(p => p.ts);
+  const alignedOi = alignLatestCausalSeries(timestamps, oiHistory, barStepMs);
+
+  for (let i = 0; i < series.length; i++) {
+    if (i < lookback) {
+      result.set(series[i].ts, null);
+      continue;
+    }
+    const oiNow = alignedOi[i];
+    const oiPrev = alignedOi[i - lookback];
+    const closeNow = series[i].close;
+    const closePrev = series[i - lookback].close;
+    if (!(oiNow > 0) || !(oiPrev > 0) || !(closeNow > 0) || !(closePrev > 0)) {
+      result.set(series[i].ts, null);
+      continue;
+    }
+    const oiChg = Math.log(oiNow / oiPrev);
+    const ret = Math.log(closeNow / closePrev);
+    const atrPct = Number.isFinite(series[i].atr14Pct) && series[i].atr14Pct > 0 ? series[i].atr14Pct : 0.025;
+    const scale = 2 * Math.max(atrPct, 0.01);
+    const val = Math.tanh(ret / scale) * oiChg;
+    result.set(series[i].ts, Number.isFinite(val) ? Math.max(-1, Math.min(1, val)) : null);
+  }
+  return result;
+}
+
+/**
+ * Strictly causal 20D Z-score of ln(topTraderPositionRatio / allAccountRatio) (SMARTLS).
+ * + : Top 5% whale positions leaning more long relative to retail accounts than 20D norm.
+ * - : Retail accounts crowded long relative to whale positions.
+ */
+export function computeSmartMoneyAtTs(timestamps, topPosHistory, allAcctHistory = [], barStepMs = 86400000, zWindow = 20) {
+  const result = new Map();
+  if (!Array.isArray(timestamps) || !timestamps.length || !Array.isArray(topPosHistory) || !topPosHistory.length) {
+    return result;
+  }
+  const alignedTop = alignLatestCausalSeries(timestamps, topPosHistory, barStepMs);
+  const alignedAll = Array.isArray(allAcctHistory) && allAcctHistory.length
+    ? alignLatestCausalSeries(timestamps, allAcctHistory, barStepMs)
+    : new Array(timestamps.length).fill(null);
+
+  const spreads = timestamps.map((_, i) => {
+    const top = alignedTop[i];
+    if (!(top > 0)) return null;
+    const all = alignedAll[i];
+    return all > 0 ? Math.log(top / all) : Math.log(top);
+  });
+
+  const minObs = Math.max(8, Math.floor(zWindow / 2));
+  for (let i = 0; i < timestamps.length; i++) {
+    const cur = spreads[i];
+    if (!Number.isFinite(cur)) {
+      result.set(timestamps[i], null);
+      continue;
+    }
+    const start = Math.max(0, i - zWindow + 1);
+    const win = [];
+    for (let j = start; j <= i; j++) {
+      if (Number.isFinite(spreads[j])) win.push(spreads[j]);
+    }
+    if (win.length < minObs) {
+      result.set(timestamps[i], null);
+      continue;
+    }
+    let avg = 0;
+    for (const x of win) avg += x;
+    avg /= win.length;
+    let varSum = 0;
+    for (const x of win) varSum += (x - avg) * (x - avg);
+    const std = Math.sqrt(varSum / (win.length - 1));
+    const z = std > 1e-9 ? (cur - avg) / std : 0;
+    result.set(timestamps[i], Math.max(-4, Math.min(4, z)));
   }
   return result;
 }

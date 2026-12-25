@@ -7,7 +7,10 @@ import {
   attachResidualMomentum,
   computeFactorSeries,
   computeFundingCarryAtTs,
+  computeOiDivergenceAtTs,
+  computeSmartMoneyAtTs,
   parseFundingHistory,
+  parseTimeValueSeries,
 } from './factors.mjs';
 
 const CORE_KEYS = FACTOR_META.filter(m => !m.extension).map(m => m.key);
@@ -51,6 +54,9 @@ export const REGIME_RAW_WEIGHTS = Object.freeze({
     dti: 0.35,
     resmom: 1.3,
     carry: 0.9,
+    oidiv: 1.1,
+    smartls: 0.9,
+    volc: 0.5,
   }),
   balanced: Object.freeze({
     brk: 1.0,
@@ -60,6 +66,9 @@ export const REGIME_RAW_WEIGHTS = Object.freeze({
     dti: 0.75,
     resmom: 1.0,
     carry: 1.1,
+    oidiv: 1.2,
+    smartls: 1.2,
+    volc: 1.0,
   }),
   defensive: Object.freeze({
     brk: 0.5,
@@ -69,6 +78,9 @@ export const REGIME_RAW_WEIGHTS = Object.freeze({
     dti: 1.5,
     resmom: 0.8,
     carry: 1.4,
+    oidiv: 1.3,
+    smartls: 1.3,
+    volc: 1.3,
   }),
 });
 
@@ -484,39 +496,74 @@ function classifyFactorState(meanIC, avgLsReturn, tStat, pValue, periods, horizo
   return { status: 'neutral', statusLabel: '常规震荡' };
 }
 
-function buildFusedCoinSeries(coin, factorOptions) {
+function buildFusedCoinSeries(coin, factorOptions, assetClass = 'crypto') {
+  const isCrypto = assetClass === 'crypto';
+  const buildEntry = (exName, rawCandles) => {
+    const series = computeFactorSeries(rawCandles, factorOptions);
+    if (!series.length) return null;
+    const byTs = new Map(series.map(p => [p.ts, p]));
+    const timestamps = series.map(p => p.ts);
+    const fHist = isCrypto ? parseFundingHistory(coin.fundingByExchange?.[exName] || coin.fundingHistory) : [];
+    const carryByTs = fHist.length ? computeFundingCarryAtTs(timestamps, fHist, 86400000) : new Map();
+
+    const rawDeriv = isCrypto ? (coin.derivativesByExchange?.[exName] || coin.derivatives || null) : null;
+    const oiHist = rawDeriv ? parseTimeValueSeries(rawDeriv.oi, 1) : [];
+    const topPosHist = rawDeriv ? parseTimeValueSeries(rawDeriv.topPos, 1) : [];
+    const allAcctHist = rawDeriv ? parseTimeValueSeries(rawDeriv.allAcct, 1) : [];
+    const oidivByTs = oiHist.length ? computeOiDivergenceAtTs(series, oiHist, 86400000, 5) : new Map();
+    const smartlsByTs = topPosHist.length
+      ? computeSmartMoneyAtTs(timestamps, topPosHist, allAcctHist, 86400000, 20)
+      : new Map();
+
+    return {
+      name: exName,
+      series,
+      byTs,
+      carryByTs,
+      oidivByTs,
+      smartlsByTs,
+      fundingHistory: fHist,
+      topPosHistory: topPosHist,
+      allAcctHistory: allAcctHist,
+    };
+  };
+
   const exchangeEntries = [];
   if (coin.exchanges && typeof coin.exchanges === 'object') {
     for (const [exName, rawCandles] of Object.entries(coin.exchanges)) {
       if (!Array.isArray(rawCandles) || !rawCandles.length) continue;
-      const series = computeFactorSeries(rawCandles, factorOptions);
-      if (!series.length) continue;
-      const byTs = new Map(series.map(p => [p.ts, p]));
-      const fHist = parseFundingHistory(coin.fundingByExchange?.[exName]);
-      const carryByTs = fHist.length
-        ? computeFundingCarryAtTs(series.map(p => p.ts), fHist, 86400000)
-        : new Map();
-      exchangeEntries.push({ name: exName, series, byTs, carryByTs, fundingHistory: fHist });
+      const entry = buildEntry(exName, rawCandles);
+      if (entry) exchangeEntries.push(entry);
     }
   } else if (Array.isArray(coin.candles) && coin.candles.length) {
-    const series = computeFactorSeries(coin.candles, factorOptions);
-    if (series.length) {
-      const exName = coin.exchange || 'okx';
-      const byTs = new Map(series.map(p => [p.ts, p]));
-      const fHist = parseFundingHistory(coin.fundingHistory || coin.fundingByExchange?.[exName]);
-      const carryByTs = fHist.length
-        ? computeFundingCarryAtTs(series.map(p => p.ts), fHist, 86400000)
-        : new Map();
-      exchangeEntries.push({ name: exName, series, byTs, carryByTs, fundingHistory: fHist });
-    }
+    const entry = buildEntry(coin.exchange || 'okx', coin.candles);
+    if (entry) exchangeEntries.push(entry);
   }
 
-  if (!exchangeEntries.length) return { series: [], exchangeNames: [], latestFundingRate: null };
+  if (!exchangeEntries.length) {
+    return {
+      series: [],
+      exchangeNames: [],
+      latestFundingRate: null,
+      latestTopPosRatio: null,
+      latestAllAcctRatio: null,
+    };
+  }
 
   const latestRates = exchangeEntries
     .map(ex => (ex.fundingHistory.length ? ex.fundingHistory[ex.fundingHistory.length - 1].rate : null))
     .filter(Number.isFinite);
   const latestFundingRate = latestRates.length ? mean(latestRates) : null;
+
+  const latestTopPos = exchangeEntries
+    .map(ex => (ex.topPosHistory.length ? ex.topPosHistory[ex.topPosHistory.length - 1].value : null))
+    .filter(Number.isFinite);
+  const latestTopPosRatio = latestTopPos.length ? mean(latestTopPos) : null;
+
+  const latestAllAcct = exchangeEntries
+    .map(ex => (ex.allAcctHistory.length ? ex.allAcctHistory[ex.allAcctHistory.length - 1].value : null))
+    .filter(Number.isFinite);
+  const latestAllAcctRatio = latestAllAcct.length ? mean(latestAllAcct) : null;
 
   const allTs = new Set();
   for (const ex of exchangeEntries) {
@@ -529,12 +576,21 @@ function buildFusedCoinSeries(coin, factorOptions) {
     const ts = sortedTs[idx];
     const points = [];
     const carryVals = [];
+    const oidivVals = [];
+    const smartlsVals = [];
+    const volcVals = [];
     const byExchange = {};
     for (const ex of exchangeEntries) {
       const p = ex.byTs.get(ts);
       if (!p) continue;
       const exCarry = ex.carryByTs.has(ts) ? ex.carryByTs.get(ts) : null;
+      const exOidiv = ex.oidivByTs.has(ts) ? ex.oidivByTs.get(ts) : null;
+      const exSmartls = ex.smartlsByTs.has(ts) ? ex.smartlsByTs.get(ts) : null;
+      const exVolc = isCrypto && Number.isFinite(p.volc) ? p.volc : null;
       if (Number.isFinite(exCarry)) carryVals.push(exCarry);
+      if (Number.isFinite(exOidiv)) oidivVals.push(exOidiv);
+      if (Number.isFinite(exSmartls)) smartlsVals.push(exSmartls);
+      if (Number.isFinite(exVolc)) volcVals.push(exVolc);
       points.push(p);
       byExchange[ex.name] = {
         close: p.close,
@@ -544,6 +600,9 @@ function buildFusedCoinSeries(coin, factorOptions) {
         cmf: p.cmf,
         dti: p.dti,
         carry: exCarry,
+        oidiv: exOidiv,
+        smartls: exSmartls,
+        volc: exVolc,
       };
     }
     if (!points.length) continue;
@@ -587,6 +646,9 @@ function buildFusedCoinSeries(coin, factorOptions) {
       byExchange,
       resmom: null,
       carry: carryVals.length ? mean(carryVals) : null,
+      oidiv: oidivVals.length ? mean(oidivVals) : null,
+      smartls: smartlsVals.length ? mean(smartlsVals) : null,
+      volc: volcVals.length ? mean(volcVals) : null,
     };
 
     for (const key of CORE_KEYS) {
@@ -601,6 +663,8 @@ function buildFusedCoinSeries(coin, factorOptions) {
     series: fused,
     exchangeNames: exchangeEntries.map(ex => ex.name),
     latestFundingRate,
+    latestTopPosRatio,
+    latestAllAcctRatio,
   };
 }
 
@@ -626,7 +690,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
   const confirmedTsCounts = new Map();
 
   for (const coin of Array.isArray(rawCoins) ? rawCoins : []) {
-    const { series, exchangeNames, latestFundingRate } = buildFusedCoinSeries(coin, factorOptions);
+    const { series, exchangeNames, latestFundingRate, latestTopPosRatio, latestAllAcctRatio } = buildFusedCoinSeries(coin, factorOptions, assetClass);
     if (!series.length) continue;
     const byTs = new Map();
     for (const point of series) {
@@ -647,6 +711,8 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
       change24h: Number.isFinite(Number(coin.change24h)) ? Number(coin.change24h) : null,
       exchanges: exchangeNames,
       latestFundingRate,
+      latestTopPosRatio,
+      latestAllAcctRatio,
       series,
       byTs,
     });
@@ -739,6 +805,8 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
       volByExchange: coin.volByExchange,
       change24h: coin.change24h ?? barChange,
       latestFundingRate: coin.latestFundingRate,
+      latestTopPosRatio: coin.latestTopPosRatio,
+      latestAllAcctRatio: coin.latestAllAcctRatio,
       barCount: coin.series.length,
       prevHigh: latest.prevHigh,
       prevLow: latest.prevLow,
@@ -750,6 +818,9 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
       dti: latest.dti,
       resmom: latest.resmom,
       carry: latest.carry,
+      oidiv: latest.oidiv,
+      smartls: latest.smartls,
+      volc: latest.volc,
       ranks: {},
       percentiles: {},
       totals: {},
@@ -782,6 +853,8 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
     const seqStrong = Number.isFinite(row.percentiles.seq) && row.percentiles.seq >= 70;
     const contrarianStrong = assetClass === 'crypto'
       ? ((Number.isFinite(row.percentiles.carry) && row.percentiles.carry >= 70)
+        || (Number.isFinite(row.percentiles.smartls) && row.percentiles.smartls >= 70)
+        || (Number.isFinite(row.percentiles.oidiv) && row.percentiles.oidiv >= 70)
         || (!Number.isFinite(row.percentiles.carry) && Number.isFinite(row.percentiles.dti) && row.percentiles.dti >= 70))
       : ((Number.isFinite(row.percentiles.dti) && row.percentiles.dti >= 70)
         || (Number.isFinite(row.percentiles.cmf) && row.percentiles.cmf >= 70));

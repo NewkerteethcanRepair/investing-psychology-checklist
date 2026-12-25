@@ -8,7 +8,7 @@
       <div class="alpha-head">
         <div class="alpha-head-title">
           <div class="alpha-title-row">
-            <h2>{{ query.assetClass === 'stock' ? 'AF_1118 · OKX 股票 5 因子日线监控' : 'AF_1118+ · OKX 加密 7 因子日线监控' }}</h2>
+            <h2>{{ query.assetClass === 'stock' ? 'AF_1118 · OKX 股票 5 因子日线监控' : 'AF_1118+ · OKX 加密 10 因子日线监控' }}</h2>
             <el-tag
               type="info"
               effect="plain"
@@ -28,7 +28,7 @@
           <p class="alpha-subtitle">
             {{ query.assetClass === 'stock'
               ? '股票合约池严格仅使用 AF_1118 原 5 因子（BRK20 · RM12 · SEQ10 · CMF20 · DTI 20/60），基于 OKX 日线实时计算，绝不混入加密因子。'
-              : '加密货币池默认市值前 15（≥ $30亿且过滤 Meme/空气币），基于 OKX 日线与资金费率实时计算，展示 AF_1118 5 核心 + 残差动量 + 资金费率反向。' }}
+              : '加密货币池默认市值前 15（≥ $30亿且过滤 Meme/空气币），基于 OKX 日线、资金费率、持仓量 (OI) 与大户多空比实时计算，展示 AF_1118 5 核心 + 残差动量 + 费率反向 + OI 价仓确认 + 聪明钱偏离 + 低波蓄势。' }}
           </p>
         </div>
         <div class="alpha-head-actions">
@@ -71,7 +71,7 @@
           @change="onAssetClassChange()"
         >
           <el-radio-button value="crypto">
-            加密货币蓝筹池（7 因子）
+            加密货币蓝筹池（10 因子）
           </el-radio-button>
           <el-radio-button value="stock">
             股票合约池（纯 5 因子）
@@ -319,7 +319,7 @@
         v-if="!rawCoins.length && !loading && !error"
         class="alpha-empty"
       >
-        <p>拉取 OKX 日线实时计算，或点击「查看演示 Demo」立即预览 7 因子统计检验与单币透视。</p>
+        <p>拉取 OKX 日线与衍生品数据实时计算，或点击「查看演示 Demo」立即预览 10 因子统计检验与单币透视。</p>
         <div class="alpha-empty-actions">
           <el-button
             plain
@@ -570,7 +570,7 @@
         >
           <div class="block-head">
             <div>
-              <h3>2. 单标的 {{ query.assetClass === 'stock' ? 'AF_1118 5 因子' : 'AF_1118+ 7 因子' }}透视面板</h3>
+              <h3>2. 单标的 {{ query.assetClass === 'stock' ? 'AF_1118 5 因子' : 'AF_1118+ 10 因子' }}透视面板</h3>
               <small>展示 OKX 最新日线各因子读数、池内横截面分位，并支持按需查看 4H/1H 入场节奏。</small>
             </div>
             <div class="coin-panel-actions">
@@ -749,6 +749,12 @@
               <span v-if="query.assetClass === 'crypto' && Number.isFinite(selectedCoin.latestFundingRate)">
                 最新 8h 均费率：<b :class="numTone(-selectedCoin.latestFundingRate)">{{ formatPct(selectedCoin.latestFundingRate, 4, true) }}</b>
               </span>
+              <span v-if="query.assetClass === 'crypto' && Number.isFinite(selectedCoin.latestTopPosRatio)">
+                大户持仓多空比：<b>{{ selectedCoin.latestTopPosRatio.toFixed(2) }}</b>
+                <template v-if="Number.isFinite(selectedCoin.latestAllAcctRatio)">
+                  （全市场人数 {{ selectedCoin.latestAllAcctRatio.toFixed(2) }}）
+                </template>
+              </span>
               <span>{{ evalOpts.scoreMode === 'core' ? 'AF 核心3因子分' : 'AF_1118 5因子分' }}：<b>{{ selectedCoin.af1118Score !== null ? selectedCoin.af1118Score.toFixed(1) : '—' }}</b></span>
               <span v-if="query.assetClass === 'crypto'">{{ activeScoreModeMeta.shortLabel }}综合分：<b>{{ selectedCoin.compositeScore !== null ? selectedCoin.compositeScore.toFixed(1) : '—' }}</b></span>
               <span v-if="evalOpts.scoreMode !== 'equal'">原版等权对照：<b>{{ selectedCoin.equalScore !== null ? selectedCoin.equalScore.toFixed(1) : '—' }}</b></span>
@@ -770,7 +776,7 @@
         <section class="alpha-block">
           <div class="block-head">
             <div>
-              <h3>3. {{ query.assetClass === 'stock' ? '股票合约池 · 5 因子横截面排名' : '加密货币蓝筹池 · 7 因子横截面排名' }}</h3>
+              <h3>3. {{ query.assetClass === 'stock' ? '股票合约池 · 5 因子横截面排名' : '加密货币蓝筹池 · 10 因子横截面排名' }}</h3>
               <small>点击任意行查看单标的明细；前 5 候选自动检测 4H/1H 买点（防追高吃 5% 回踩），低排名但 SEQ10 + 反拥挤转强标的会标出「反转观察」。</small>
             </div>
             <div class="coin-table-tools">
@@ -1095,6 +1101,48 @@
             </el-table-column>
 
             <el-table-column
+              v-if="query.assetClass === 'crypto'"
+              label="OIDIV5 价仓确认"
+              width="120"
+              align="right"
+            >
+              <template #default="{ row }">
+                <span :class="numTone(row.oidiv)">{{ formatFactorValue(row.oidiv, 'percent') }}</span>
+                <div class="cell-sub">
+                  #{{ row.ranks.oidiv || '—' }}
+                </div>
+              </template>
+            </el-table-column>
+
+            <el-table-column
+              v-if="query.assetClass === 'crypto'"
+              label="SMARTLS 聪明钱"
+              width="120"
+              align="right"
+            >
+              <template #default="{ row }">
+                <span :class="numTone(row.smartls)">{{ formatFixed(row.smartls, 2, true) }}</span>
+                <div class="cell-sub">
+                  #{{ row.ranks.smartls || '—' }}
+                </div>
+              </template>
+            </el-table-column>
+
+            <el-table-column
+              v-if="query.assetClass === 'crypto'"
+              label="VOLC 低波蓄势"
+              width="116"
+              align="right"
+            >
+              <template #default="{ row }">
+                <span :class="numTone(row.volc)">{{ formatFixed(row.volc, 3, true) }}</span>
+                <div class="cell-sub">
+                  #{{ row.ranks.volc || '—' }}
+                </div>
+              </template>
+            </el-table-column>
+
+            <el-table-column
               label="20日价格位置"
               width="124"
               align="center"
@@ -1395,7 +1443,7 @@ watch(
       query.symbols = '';
       symbolFilter.value = '';
       query.limit = targetClass === 'stock' ? 20 : 15;
-      if (targetClass === 'stock' && ['resmom', 'carry', 'af1118'].includes(activeCoinSort.value)) {
+      if (targetClass === 'stock' && ['resmom', 'carry', 'oidiv', 'smartls', 'volc', 'af1118'].includes(activeCoinSort.value)) {
         activeCoinSort.value = 'composite';
       }
       if (hasLoadedOnce.value) onQueryChange();
@@ -1534,7 +1582,7 @@ function onAssetClassChange() {
   query.symbols = '';
   symbolFilter.value = '';
   query.limit = query.assetClass === 'stock' ? 20 : 15;
-  if (query.assetClass === 'stock' && ['resmom', 'carry', 'af1118'].includes(activeCoinSort.value)) {
+  if (query.assetClass === 'stock' && ['resmom', 'carry', 'oidiv', 'smartls', 'volc', 'af1118'].includes(activeCoinSort.value)) {
     activeCoinSort.value = 'composite';
   }
   onQueryChange();

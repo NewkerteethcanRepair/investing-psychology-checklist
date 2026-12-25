@@ -26,7 +26,7 @@
             type="info"
             effect="plain"
           >
-            {{ item.assetClass === 'stock' ? '股票 5 因子' : '加密 7 因子' }}
+            {{ item.assetClass === 'stock' ? '股票 5 因子' : '加密 10 因子' }}
           </el-tag>
 
           <el-tag
@@ -372,9 +372,9 @@ function regimeTagType(status) {
   return 'info';
 }
 
-const QUICK_KEYS_CRYPTO_CORE = ['brk', 'rm12', 'seq', 'resmom', 'carry'];
-const QUICK_KEYS_CRYPTO_DEFENSIVE = ['dti', 'carry', 'seq', 'rm12', 'resmom'];
-const QUICK_KEYS_CRYPTO_ALL = ['brk', 'rm12', 'cmf', 'dti', 'carry'];
+const QUICK_KEYS_CRYPTO_CORE = ['brk', 'resmom', 'carry', 'oidiv', 'smartls'];
+const QUICK_KEYS_CRYPTO_DEFENSIVE = ['dti', 'carry', 'oidiv', 'smartls', 'volc'];
+const QUICK_KEYS_CRYPTO_ALL = ['brk', 'dti', 'carry', 'oidiv', 'smartls'];
 const QUICK_KEYS_STOCK_CORE = ['brk', 'rm12', 'seq'];
 const QUICK_KEYS_STOCK_ALL = ['brk', 'rm12', 'seq', 'cmf', 'dti'];
 

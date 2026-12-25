@@ -376,6 +376,66 @@ export function createMarketExchange({
     return funding;
   }
 
+  async function fetchOkxRubikSeries(endpoint, instId, mapRow, { pages = 2, preferredHostIndex = 0 } = {}) {
+    const byTs = new Map();
+    let hostIndex = preferredHostIndex;
+    let endParam = '';
+    for (let page = 0; page < pages; page++) {
+      const qs = `instId=${encodeURIComponent(instId)}&period=1D&limit=100${endParam ? `&end=${endParam}` : ''}`;
+      try {
+        const { data, hostIndex: usedHost } = await fetchOkxJson(`${endpoint}?${qs}`, hostIndex);
+        hostIndex = usedHost;
+        if (!data.length) break;
+        let oldestTs = Infinity;
+        for (const row of data) {
+          const mapped = mapRow(row);
+          if (!mapped) continue;
+          const tsNum = Number(mapped[0]);
+          if (Number.isFinite(tsNum) && tsNum < oldestTs) oldestTs = tsNum;
+          if (!byTs.has(mapped[0])) byTs.set(mapped[0], mapped);
+        }
+        if (data.length < 90 || !Number.isFinite(oldestTs)) break;
+        endParam = String(oldestTs);
+      } catch {
+        break;
+      }
+    }
+    const rows = [...byTs.values()].sort((a, b) => Number(a[0]) - Number(b[0]));
+    return { rows, hostIndex };
+  }
+
+  async function fetchOkxDerivatives(instIds = [], { preferredHostIndex = 0, pages = 2, batchSize = 3, batchDelayMs = 200 } = {}) {
+    const unique = [...new Set(instIds.filter(id => typeof id === 'string' && id.endsWith('-USDT-SWAP')))];
+    const derivatives = {};
+    let hostIndex = preferredHostIndex;
+    const mapOi = r => {
+      if (!Array.isArray(r) || r.length < 2) return null;
+      const val = r[2] ?? r[1];
+      return r[0] && Number(val) > 0 ? [String(r[0]), String(val)] : null;
+    };
+    const mapRatio = r => (Array.isArray(r) && r.length >= 2 && r[0] && Number(r[1]) > 0 ? [String(r[0]), String(r[1])] : null);
+
+    for (let i = 0; i < unique.length; i += batchSize) {
+      const slice = unique.slice(i, i + batchSize);
+      const settled = await Promise.all(slice.map(async instId => {
+        const [oiRes, topPosRes, allAcctRes] = await Promise.all([
+          fetchOkxRubikSeries('/api/v5/rubik/stat/contracts/open-interest-history', instId, mapOi, { pages, preferredHostIndex: hostIndex }),
+          fetchOkxRubikSeries('/api/v5/rubik/stat/contracts/long-short-position-ratio-contract-top-trader', instId, mapRatio, { pages, preferredHostIndex: hostIndex }),
+          fetchOkxRubikSeries('/api/v5/rubik/stat/contracts/long-short-account-ratio-contract', instId, mapRatio, { pages, preferredHostIndex: hostIndex }),
+        ]);
+        hostIndex = oiRes.hostIndex;
+        return [instId, { oi: oiRes.rows, topPos: topPosRes.rows, allAcct: allAcctRes.rows }];
+      }));
+      for (const [instId, item] of settled) {
+        if (item.oi.length || item.topPos.length || item.allAcct.length) {
+          derivatives[instId] = item;
+        }
+      }
+      if (i + batchSize < unique.length && batchDelayMs > 0) await sleep(batchDelayMs);
+    }
+    return derivatives;
+  }
+
   async function fetchOkxTiming(rawSymbol, { instType = 'SWAP' } = {}) {
     const primaryInstId = toOkxInstId(rawSymbol, instType);
     if (!primaryInstId) {
@@ -599,6 +659,7 @@ export function createMarketExchange({
   return {
     fetchOkxUniverse,
     fetchOkxFunding,
+    fetchOkxDerivatives,
     fetchOkxTiming,
     fetchBinanceTiming,
     fetchEntryTiming,

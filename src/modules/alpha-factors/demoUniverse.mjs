@@ -136,6 +136,7 @@ export function buildDemoUniverse({
     }
 
     const fundingByExchange = {};
+    const derivativesByExchange = {};
     if (cls === 'crypto' && instType === 'SWAP') {
       const fundingStep = 8 * 3600000;
       const fundingCount = 100;
@@ -158,6 +159,37 @@ export function buildDemoUniverse({
       }
       if (exchangeMode !== 'binance') fundingByExchange.okx = okxF;
       if (exchangeMode !== 'okx') fundingByExchange.binance = bnF;
+
+      const oiSeries = [];
+      const topPosSeries = [];
+      const allAcctSeries = [];
+      let oiLevel = Math.max(1000, (spec.vol24h / Math.max(spec.basePrice, 1e-6)) * 0.35);
+      let topPos = 1.15 + (rand() - 0.5) * 0.25;
+      let allAcct = 1.2 + (rand() - 0.5) * 0.35;
+      for (let i = 0; i < okxCandles.length; i++) {
+        const bar = okxCandles[i];
+        const prev = i > 0 ? okxCandles[i - 1] : bar;
+        const dayRet = prev.close > 0 ? Math.log(bar.close / prev.close) : 0;
+        const oiDrift = spec.regime === 'flow' || spec.regime === 'breakout'
+          ? 0.0018 + dayRet * 0.9
+          : spec.regime === 'downtrend'
+            ? 0.0012 - dayRet * 0.6
+            : (rand() - 0.5) * 0.025 + dayRet * 0.35;
+        oiLevel = Math.max(100, oiLevel * Math.exp(Math.max(-0.08, Math.min(0.08, oiDrift + (rand() - 0.5) * 0.03))));
+        const smartTilt = spec.regime === 'tail_improve' || spec.regime === 'flow'
+          ? 0.012
+          : spec.regime === 'downtrend' || spec.regime === 'weak'
+            ? -0.012
+            : 0;
+        topPos = Math.max(0.45, Math.min(3.5, topPos * Math.exp(smartTilt + (rand() - 0.5) * 0.06) * 0.96 + 1.15 * 0.04));
+        allAcct = Math.max(0.45, Math.min(3.8, allAcct * Math.exp(-smartTilt * 0.7 + (rand() - 0.5) * 0.07) * 0.96 + 1.25 * 0.04));
+        oiSeries.push({ ts: bar.ts, value: Number(oiLevel.toFixed(2)) });
+        topPosSeries.push({ ts: bar.ts, value: Number(topPos.toFixed(4)) });
+        allAcctSeries.push({ ts: bar.ts, value: Number(allAcct.toFixed(4)) });
+      }
+      if (exchangeMode !== 'binance') {
+        derivativesByExchange.okx = { oi: oiSeries, topPos: topPosSeries, allAcct: allAcctSeries };
+      }
     }
 
     const prevClose = okxCandles.length > 1 ? okxCandles[okxCandles.length - 2].close : close;
@@ -181,6 +213,7 @@ export function buildDemoUniverse({
       change24h: prevClose > 0 ? close / prevClose - 1 : 0,
       exchanges,
       fundingByExchange,
+      derivativesByExchange,
     };
   });
 
