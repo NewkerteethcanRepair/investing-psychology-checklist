@@ -8,13 +8,13 @@
       <div class="alpha-head">
         <div class="alpha-head-title">
           <div class="alpha-title-row">
-            <h2>{{ query.assetClass === 'stock' ? 'AF_1118 · 币安股票 5 因子日线监控' : 'AF_1118+ · 币安加密 7 因子日线监控' }}</h2>
+            <h2>{{ query.assetClass === 'stock' ? 'AF_1118 · OKX 股票 5 因子日线监控' : 'AF_1118+ · OKX 加密 7 因子日线监控' }}</h2>
             <el-tag
               type="info"
               effect="plain"
               round
             >
-              币安 1D 日线（UTC 口径）
+              OKX 1D 日线（UTC 口径）
             </el-tag>
             <el-tag
               v-if="report.coinCount"
@@ -27,8 +27,8 @@
           </div>
           <p class="alpha-subtitle">
             {{ query.assetClass === 'stock'
-              ? '股票合约池严格仅使用 AF_1118 原 5 因子（BRK20 · RM12 · SEQ10 · CMF20 · DTI 20/60），基于币安 (Binance) 日线实时计算，绝不混入加密因子。'
-              : '加密货币池默认市值前 15（≥ $30亿且过滤 Meme/空气币），基于币安 (Binance) 日线与资金费率实时计算，展示 AF_1118 5 核心 + 残差动量 + 资金费率反向。' }}
+              ? '股票合约池严格仅使用 AF_1118 原 5 因子（BRK20 · RM12 · SEQ10 · CMF20 · DTI 20/60），基于 OKX 日线实时计算，绝不混入加密因子。'
+              : '加密货币池默认市值前 15（≥ $30亿且过滤 Meme/空气币），基于 OKX 日线与资金费率实时计算，展示 AF_1118 5 核心 + 残差动量 + 资金费率反向。' }}
           </p>
         </div>
         <div class="alpha-head-actions">
@@ -38,7 +38,7 @@
             effect="light"
             round
           >
-            {{ guestDemoOnly ? '访客演示模式（登录后解锁币安实时行情）' : '本地演示 Demo' }}
+            {{ guestDemoOnly ? '访客演示模式（登录后解锁 OKX 实时行情）' : '本地演示 Demo' }}
           </el-tag>
           <span
             v-if="updatedLabel"
@@ -58,7 +58,7 @@
             :loading="loading"
             @click="onRefreshLive()"
           >
-            {{ loading ? '拉取币安日线中…' : (guestDemoOnly ? '登录解锁实时数据' : '刷新实时数据') }}
+            {{ loading ? '拉取 OKX 日线中…' : (guestDemoOnly ? '登录解锁实时数据' : '刷新实时数据') }}
           </el-button>
         </div>
       </div>
@@ -319,7 +319,7 @@
         v-if="!rawCoins.length && !loading && !error"
         class="alpha-empty"
       >
-        <p>拉取币安 (Binance) 日线实时计算，或点击「查看演示 Demo」立即预览 7 因子统计检验与单币透视。</p>
+        <p>拉取 OKX 日线实时计算，或点击「查看演示 Demo」立即预览 7 因子统计检验与单币透视。</p>
         <div class="alpha-empty-actions">
           <el-button
             plain
@@ -331,7 +331,7 @@
             type="primary"
             @click="onRefreshLive()"
           >
-            拉取币安实时数据
+            拉取 OKX 实时数据
           </el-button>
         </div>
       </div>
@@ -571,7 +571,7 @@
           <div class="block-head">
             <div>
               <h3>2. 单标的 {{ query.assetClass === 'stock' ? 'AF_1118 5 因子' : 'AF_1118+ 7 因子' }}透视面板</h3>
-              <small>展示币安 (Binance) 最新日线各因子读数、池内横截面分位，并支持按需查看 4H/1H 入场节奏。</small>
+              <small>展示 OKX 最新日线各因子读数、池内横截面分位，并支持按需查看 4H/1H 入场节奏。</small>
             </div>
             <div class="coin-panel-actions">
               <el-select
@@ -1171,7 +1171,7 @@ const meta = reactive({
 
 const query = reactive({
   assetClass: 'crypto',
-  exchangeMode: 'binance',
+  exchangeMode: 'okx',
   instType: 'SWAP',
   limit: 15,
   bars: 300,
@@ -1472,9 +1472,9 @@ const latestBarLabel = computed(() => {
 
 const sourceLabel = computed(() => {
   if (meta.source === 'demo') {
-    return query.assetClass === 'stock' ? '演示 Demo（币安美股合约日线）' : '演示 Demo（币安加密日线）';
+    return query.assetClass === 'stock' ? '演示 Demo（OKX 美股合约日线）' : '演示 Demo（OKX 加密日线）';
   }
-  const ex = meta.activeExchanges.map(x => (x === 'okx' ? 'OKX' : '币安')).join(' + ') || '币安';
+  const ex = meta.activeExchanges.map(x => (x === 'okx' ? 'OKX' : '币安')).join(' + ') || 'OKX';
   const poolTag = query.assetClass === 'stock'
     ? '股票合约池'
     : (meta.mcapSource === 'coingecko' || meta.mcapSource === 'coingecko-cache')
@@ -1524,7 +1524,7 @@ async function fetchData(forceRefresh = false) {
     meta.fromLocalCache = Boolean(result.fromLocalCache);
     hasLoadedOnce.value = true;
   } catch (err) {
-    error.value = err?.message || '币安日线数据拉取失败。';
+    error.value = err?.message || 'OKX 日线数据拉取失败。';
   } finally {
     loading.value = false;
   }

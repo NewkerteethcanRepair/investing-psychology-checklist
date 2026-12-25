@@ -18,7 +18,6 @@ export function mountDecisionCheck(host, options) {
   }
 
   function closeDialog() {
-    if (formRef.value?.isSaving?.()) return;
     visible.value = false;
   }
 

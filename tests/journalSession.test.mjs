@@ -149,6 +149,64 @@ assert.equal(drafts.read('review:trade-1'), null);
 const blockedDelete = await session.deleteTrade('trade-1');
 assert.equal(blockedDelete.ok, false);
 
+// 5b. Unarchive restores status, removes archivedAt, preserves review fields, and unlocks record
+const wrongUnarchive = await session.unarchiveDecision('trade-1', { expectedUserId: 'other-user' });
+assert.equal(wrongUnarchive.ok, false);
+assert.match(wrongUnarchive.error, /账户已切换/);
+
+const unarchived = await session.unarchiveDecision('trade-1');
+assert.equal(unarchived.ok, true);
+assert.equal(unarchived.trade.status, 'open');
+assert.equal(unarchived.trade.psychology.processReview.archivedAt, undefined);
+assert.equal(unarchived.trade.psychology.processReview.previousStatus, undefined);
+assert.equal(unarchived.trade.psychology.processReview.actualPnl, 120);
+assert.deepEqual(unarchived.trade.psychology.processReview.biasTags, ['fomo']);
+assert.equal(unarchived.trade.psychology.exitReview.method, 'takeProfit');
+
+const repeatUnarchive = await session.unarchiveDecision('trade-1');
+assert.equal(repeatUnarchive.ok, false);
+assert.match(repeatUnarchive.error, /尚未归档/);
+
+// Legacy archived record without previousStatus restores open (executed) or planned (unexecuted)
+await session.saveTrade({
+  id: 'legacy-archived',
+  date: '2026-12-20',
+  asset: 'SOL',
+  direction: '做多',
+  status: 'closed',
+  actions: [],
+  psychology: {
+    stage: 'after',
+    recordedAt: '2026-12-20T09:00:00.000Z',
+    decisionCheck: { action: 'entry', executedAt: '2026-12-20T09:00:00.000Z' },
+    processReview: { outcome: 'followed', archivedAt: '2026-12-20T12:00:00.000Z', actualPnl: 45 },
+  },
+});
+const legacyUnarchived = await session.unarchiveDecision('legacy-archived');
+assert.equal(legacyUnarchived.ok, true);
+assert.equal(legacyUnarchived.trade.status, 'open');
+assert.equal(legacyUnarchived.trade.psychology.processReview.archivedAt, undefined);
+
+// Legacy archived backfill (stage=after without executedAt) keeps status=closed
+await session.saveTrade({
+  id: 'legacy-backfill',
+  date: '2026-12-19',
+  asset: 'ETH',
+  direction: '做空',
+  status: 'closed',
+  actions: [],
+  psychology: {
+    stage: 'after',
+    recordedAt: '2026-12-19T09:00:00.000Z',
+    decisionCheck: { action: 'entry' },
+    processReview: { outcome: 'deviated', archivedAt: '2026-12-19T12:00:00.000Z', actualPnl: -30 },
+  },
+});
+const backfillUnarchived = await session.unarchiveDecision('legacy-backfill');
+assert.equal(backfillUnarchived.ok, true);
+assert.equal(backfillUnarchived.trade.status, 'closed');
+assert.equal(backfillUnarchived.trade.psychology.processReview.archivedAt, undefined);
+
 // 6. Backfill review normalizes lowercase asset & validates future dates
 const futureBackfill = await session.saveDecisionReview({
   date: '2026-12-30', asset: 'eth', action: 'entry', outcome: 'followed', direction: '做多',

@@ -4,6 +4,7 @@ import { confirmSave, confirmCancel, notifySaved, notifyWarning, notifyError } f
 import { positionRecordEditorMarkup } from './decisionReview';
 import { DISCIPLINES } from './journalAnalysis.mjs';
 import { readBiasTags } from './reviewBiases.mjs';
+import { journalNav } from './journalNavigation';
 
 export function mountTradeEvents({
   session, state, drafts, views, editors, tradeEditor, list, decisionCheck, cardEditor, quickRecord, decisionCards,
@@ -60,6 +61,28 @@ export function mountTradeEvents({
         return;
       }
       editors.openArchive(t, { correctAmounts });
+    }
+    if (btn.dataset.action === "unarchive-review" && t.psychology?.processReview?.archivedAt) {
+      if (btn.disabled) return;
+      if (!(await confirmSave(null, `${t.asset} 将撤回归档并退回「决策复盘」，已填写的复盘内容和关联记录会保留，可继续修改或重新复盘。`, "确认撤回归档", "撤回归档"))) return;
+      btn.disabled = true;
+      const account = state.journalUser?.id;
+      try {
+        const res = await session.unarchiveDecision(t.id, { expectedUserId: account });
+        if (!res.ok) {
+          notifyError(res.error || "撤回归档失败，请重试。");
+          return;
+        }
+        render();
+        notifyJournalSaved(res.label);
+        journalNav.locateTrade(res.trade.id, { view: "history-view" });
+      } catch (error) {
+        reportError(error);
+        notifyError(error?.message || "撤回归档失败，请重试。");
+      } finally {
+        btn.disabled = false;
+      }
+      return;
     }
     if (btn.dataset.action === "edit-archived-review" && t.psychology?.processReview?.archivedAt) {
       if (!(await confirmSave(null, "这条复盘已归档。确认进入更正？"))) return;

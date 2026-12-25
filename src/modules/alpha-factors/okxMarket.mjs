@@ -44,9 +44,9 @@ function readCached(params) {
   }
 }
 
-export function readLatestCachedUniverse(assetClass = 'crypto', exchangeMode = 'binance') {
+export function readLatestCachedUniverse(assetClass = 'crypto', exchangeMode = 'okx') {
   const cls = assetClass === 'stock' ? 'stock' : 'crypto';
-  const mode = ['fused', 'okx', 'binance'].includes(exchangeMode) ? exchangeMode : 'binance';
+  const mode = ['fused', 'okx', 'binance'].includes(exchangeMode) ? exchangeMode : 'okx';
   const prefix = `${CACHE_PREFIX}${cls}:${mode}:`;
   try {
     if (typeof localStorage === 'undefined') return null;
@@ -345,7 +345,7 @@ function hydrateCachedPayload(payload) {
 
 export async function loadMarketUniverse({
   assetClass = 'crypto',
-  exchangeMode = 'binance',
+  exchangeMode = 'okx',
   instType = 'SWAP',
   limit = 15,
   bars = 300,
@@ -355,7 +355,7 @@ export async function loadMarketUniverse({
   refresh = false,
 } = {}) {
   const cls = assetClass === 'stock' ? 'stock' : 'crypto';
-  const mode = ['fused', 'okx', 'binance'].includes(exchangeMode) ? exchangeMode : 'binance';
+  const mode = ['fused', 'okx', 'binance'].includes(exchangeMode) ? exchangeMode : 'okx';
   const clampedLimit = Math.max(5, Math.min(30, Math.round(Number(limit) || (cls === 'stock' ? 20 : 15))));
   const minMcap = cls === 'crypto' ? Math.max(0, Number(minMarketCapUsd) || 0) : 0;
   const params = {
@@ -479,7 +479,7 @@ export async function loadSymbolEntryTiming(rawSymbol, { instType = 'SWAP', refr
   const q = new URLSearchParams({ symbol, instType });
   if (refresh) q.set('refresh', '1');
   try {
-    const res = await fetch(`/api/factors/binance/timing?${q.toString()}`, { cache: 'no-store' });
+    const res = await fetch(`/api/factors/okx/timing?${q.toString()}`, { cache: 'no-store' });
     const json = await res.json().catch(() => null);
     if (json?.notFound || json?.available === false) {
       return null;
@@ -487,11 +487,11 @@ export async function loadSymbolEntryTiming(rawSymbol, { instType = 'SWAP', refr
     if (res.ok && json && (json.candles4h?.length || json.candles1h?.length)) {
       payload = json;
     }
-  } catch { /* fallback to direct Binance */ }
+  } catch { /* fallback to direct OKX (with Binance fallback) */ }
 
   if (!payload) {
     try {
-      payload = await directExchange.fetchBinanceTiming(symbol, { instType });
+      payload = await directExchange.fetchEntryTiming(symbol, { instType });
     } catch (err) {
       if (err?.notFound) return null;
       throw err;
@@ -500,7 +500,7 @@ export async function loadSymbolEntryTiming(rawSymbol, { instType = 'SWAP', refr
 
   const timing = computeEntryTiming({
     symbol: payload.symbol || symbol,
-    instId: payload.instId || `${symbol}USDT`,
+    instId: payload.instId || `${symbol}-USDT${instType === 'SWAP' ? '-SWAP' : ''}`,
     candles4h: parseOkxCandles(payload.candles4h),
     candles1h: parseOkxCandles(payload.candles1h),
     btcCandles4h: parseOkxCandles(payload.btcCandles4h),

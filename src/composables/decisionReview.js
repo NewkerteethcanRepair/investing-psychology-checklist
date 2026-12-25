@@ -66,7 +66,7 @@ export function reviewReconciliationMarkup(trades, from, to, esc, editingId = ''
       ? `<table class="analysis-table actual-returns-table"><caption>实际行动与净盈亏</caption><thead><tr><th scope="col">实际行动</th><th scope="col">次数</th><th scope="col">已录盈亏</th><th scope="col">实际盈 / 亏 / 平</th><th scope="col">实际净盈亏</th></tr></thead><tbody>${actualRow('followed', followed)}${actualRow('deviated', deviated)}${noPlan.length ? actualRow('executed', noPlan) : ''}${actualRow('noTrade', noTrade)}</tbody></table>`
       : '<div class="empty"><strong>所选日期内没有决策记录</strong></div>'}
     <div class="analysis-heading"><h3>已归档复盘</h3><span class="tag">${archived.length} 条</span></div>
-    ${archivedCards || '<div class="empty"><strong>还没有已归档复盘</strong>在「决策复盘」点击「平仓并复盘」归档后，记录会移到这里并锁定。</div>'}`;
+    ${archivedCards || '<div class="empty"><strong>还没有已归档复盘</strong>在「决策复盘」点击「平仓并复盘」归档后，记录会移到这里并锁定；如需重新复盘可随时撤回归档。</div>'}`;
 }
 
 function reviewFieldsMarkup(review, esc, executed) {
@@ -192,8 +192,8 @@ export function decisionReviewMarkup(trade, esc, positionReviews = '', missingPa
     ${archived && Object.hasOwn(pnlDirections, review.result) ? `<p class="privacy">此前手填的实际结果 · ${pnlDirections[review.result]}</p>` : ''}
     ${biasTagsMarkup(review.biasTags, esc)}
     ${exitAdjustmentsMarkup(trade, esc, locked)}
-    ${locked ? '' : `${specialEditing ? '<p class="archive-notice">归档更正仅用于修正记录错误。保存后继续归档。</p>' : ''}<div class="review-card-actions">${closeButton}${editor}</div>
-        ${specialEditing ? `${canRecordExit(trade) ? '<button type="button" data-action="edit-archived-exit" class="quiet">更正退出结果</button>' : ''}<button type="button" data-action="cancel-archived-edit" class="quiet">退出更正</button>` : ''}`}
+    ${locked ? '<div class="review-card-actions"><button type="button" class="secondary" data-action="unarchive-review">撤回归档（重新复盘）</button></div>' : `${specialEditing ? '<p class="archive-notice">归档更正仅用于修正记录错误。保存后继续归档，也可直接撤回归档。</p>' : ''}<div class="review-card-actions">${closeButton}${editor}</div>
+        ${specialEditing ? `<button type="button" data-action="unarchive-review" class="secondary">撤回归档</button>${canRecordExit(trade) ? '<button type="button" data-action="edit-archived-exit" class="quiet">更正退出结果</button>' : ''}<button type="button" data-action="cancel-archived-edit" class="quiet">退出更正</button>` : ''}`}
     ${positionReviews}
     ${locked ? corrections : specialEditing ? '<details class="archive-corrections"><summary>删除选项</summary><button type="button" data-action="delete" class="quiet">删除这条判断</button></details>' : '<div class="trade-card-delete"><button type="button" data-action="delete" class="danger">删除这条判断</button></div>'}`;
   if (!archived) return `<article class="panel trade-card" data-id="${esc(trade.id)}">${content}</article>`;

@@ -99,8 +99,32 @@ assert.deepEqual(okxFunding['BTC-USDT-SWAP'], [['1700000000000', '0.0001']]);
 
 const timing = await okxEx.fetchOkxTiming('eth', { instType: 'SWAP' });
 assert.equal(timing.symbol, 'ETH');
+assert.equal(timing.instId, 'ETH-USDT-SWAP');
 assert.equal(timing.candles4h.length, 1);
 assert.equal(timing.btcCandles4h.length, 1);
+
+// 3b. OKX 4H/1H timing falls back from SWAP to SPOT when SWAP is absent on OKX.
+const mockOkxSpotFallback = async url => {
+  if (url.includes('instId=SPOTONLY-USDT-SWAP')) {
+    return { ok: false, status: 400, async json() { return { code: '51001', msg: 'Instrument ID does not exist' }; } };
+  }
+  if (url.includes('instId=SPOTONLY-USDT&') || url.includes('instId=BTC-USDT&')) {
+    return {
+      ok: true,
+      status: 200,
+      async json() {
+        return { code: '0', data: [['1700000000000', '10', '11', '9.5', '10.5', '200', '2', '210', '1']] };
+      },
+    };
+  }
+  return { ok: false, status: 404, async json() { return {}; } };
+};
+const okxSpotEx = createMarketExchange({ fetchImpl: mockOkxSpotFallback, sleep: async () => {}, now: () => 1700000500000 });
+const spotTiming = await okxSpotEx.fetchOkxTiming('SPOTONLY', { instType: 'SWAP' });
+assert.equal(spotTiming.exchange, 'okx');
+assert.equal(spotTiming.instId, 'SPOTONLY-USDT');
+assert.equal(spotTiming.candles4h.length, 1);
+assert.equal(spotTiming.btcCandles4h.length, 1);
 
 // 4. Mock transport adapter: Binance futures failure -> automatic spot fallback + 1000x price/volume scaling.
 const mockBinanceFetch = async url => {

@@ -206,6 +206,7 @@ export function createJournalSession({
         next.psychology.opportunitySkipped = true;
       }
       if (fields.archive) {
+        if (!review.archivedAt) nextReview.previousStatus = trade.status;
         if (outcome !== 'noTrade' && (next.status === 'open' || next.psychology.decisionCheck?.executedAt || canRecordExit(next))) {
           next.status = 'closed';
         }
@@ -242,6 +243,7 @@ export function createJournalSession({
         if (error) return { ok: false, error };
       }
     }
+    if (!review.archivedAt) archivedReview.previousStatus = trade.status;
     if (!correctAmounts && (next.status === 'open' || next.psychology.decisionCheck?.executedAt) && canRecordExit(trade)) {
       next.status = 'closed';
     }
@@ -254,6 +256,46 @@ export function createJournalSession({
       ok: true,
       trade: next,
       label: next.asset + (review.archivedAt ? ' · 更正已保存' : ' · 复盘已归档'),
+    };
+  }
+
+  async function unarchiveDecision(tradeId, { expectedUserId } = {}) {
+    const accountErr = ensureAccount(expectedUserId, '账户已切换，请重新打开这条决策。');
+    if (accountErr) return { ok: false, error: accountErr };
+    const trade = state.trades.find(t => t.id === tradeId);
+    if (!trade) return { ok: false, error: '记录已更新，请重新打开。' };
+    const review = trade.psychology?.processReview;
+    if (!review?.archivedAt) return { ok: false, error: '这条记录尚未归档。' };
+
+    const next = cloneValue(trade);
+    const nextReview = next.psychology.processReview;
+    const prevStatus = nextReview.previousStatus;
+    delete nextReview.archivedAt;
+    delete nextReview.previousStatus;
+
+    const validStatuses = ['planned', 'open', 'closed', 'skipped', 'cancelled'];
+    if (validStatuses.includes(prevStatus)) {
+      next.status = prevStatus;
+    } else {
+      const isBackfill = next.psychology.stage === 'after' && !next.psychology.decisionCheck?.executedAt;
+      if (!isBackfill) {
+        if (next.status === 'closed') {
+          next.status = next.psychology.decisionCheck?.executedAt ? 'open' : 'planned';
+        } else if (next.status === 'skipped' && nextReview.outcome === 'noTrade') {
+          next.status = 'planned';
+        }
+      }
+    }
+    next.psychology.opportunitySkipped = next.status === 'skipped';
+    next.updatedAt = clock();
+
+    await saveTrade(next, trade);
+    if (state.archivedEditingId === trade.id) state.archivedEditingId = null;
+    onChange('unarchiveDecision', { trade: next });
+    return {
+      ok: true,
+      trade: next,
+      label: next.asset + ' · 已撤回归档，可重新复盘',
     };
   }
 
@@ -425,6 +467,7 @@ export function createJournalSession({
     saveTemplate,
     deleteTrade,
     archiveDecision,
+    unarchiveDecision,
     saveDecisionReview,
     saveExitAdjustments,
     importPositions,

@@ -377,39 +377,51 @@ export function createMarketExchange({
   }
 
   async function fetchOkxTiming(rawSymbol, { instType = 'SWAP' } = {}) {
-    const instId = toOkxInstId(rawSymbol, instType);
-    if (!instId) {
+    const primaryInstId = toOkxInstId(rawSymbol, instType);
+    if (!primaryInstId) {
       const err = new Error('请提供有效的 OKX 标的代码（如 HYPE 或 ETH）。');
       err.status = 400;
       throw err;
     }
-    const symbol = instId.split('-')[0];
-    const tasks = [
-      fetchOkxJson(`/api/v5/market/candles?instId=${encodeURIComponent(instId)}&bar=4H&limit=60`),
-      fetchOkxJson(`/api/v5/market/candles?instId=${encodeURIComponent(instId)}&bar=1H&limit=60`),
-      ...(symbol !== 'BTC'
-        ? [fetchOkxJson('/api/v5/market/candles?instId=BTC-USDT-SWAP&bar=4H&limit=60')]
-        : []),
-    ];
-    const settled = await Promise.allSettled(tasks);
-    const candles4h = settled[0]?.status === 'fulfilled' ? compactOkxCandles(settled[0].value.data) : [];
-    const candles1h = settled[1]?.status === 'fulfilled' ? compactOkxCandles(settled[1].value.data) : [];
-    const btcCandles4h = settled[2]?.status === 'fulfilled' ? compactOkxCandles(settled[2].value.data) : [];
-    if (!candles4h.length && !candles1h.length) {
-      const err = new Error(`OKX 未找到 ${instId} 的 4H/1H 行情。`);
+    const symbol = primaryInstId.split('-')[0];
+    const tryInst = async (instId, btcInstId) => {
+      const tasks = [
+        fetchOkxJson(`/api/v5/market/candles?instId=${encodeURIComponent(instId)}&bar=4H&limit=60`),
+        fetchOkxJson(`/api/v5/market/candles?instId=${encodeURIComponent(instId)}&bar=1H&limit=60`),
+        ...(symbol !== 'BTC'
+          ? [fetchOkxJson(`/api/v5/market/candles?instId=${encodeURIComponent(btcInstId)}&bar=4H&limit=60`)]
+          : []),
+      ];
+      const settled = await Promise.allSettled(tasks);
+      return {
+        instId,
+        candles4h: settled[0]?.status === 'fulfilled' ? compactOkxCandles(settled[0].value.data) : [],
+        candles1h: settled[1]?.status === 'fulfilled' ? compactOkxCandles(settled[1].value.data) : [],
+        btcCandles4h: settled[2]?.status === 'fulfilled' ? compactOkxCandles(settled[2].value.data) : [],
+      };
+    };
+
+    let result = await tryInst(primaryInstId, instType === 'SPOT' ? 'BTC-USDT' : 'BTC-USDT-SWAP');
+    if (instType === 'SWAP' && !result.candles4h.length && !result.candles1h.length) {
+      const spotInstId = toOkxInstId(symbol, 'SPOT');
+      const spotResult = await tryInst(spotInstId, 'BTC-USDT');
+      if (spotResult.candles4h.length || spotResult.candles1h.length) result = spotResult;
+    }
+    if (!result.candles4h.length && !result.candles1h.length) {
+      const err = new Error(`OKX 未找到 ${primaryInstId} 的 4H/1H 行情。`);
       err.status = 404;
       err.notFound = true;
-      err.instId = instId;
+      err.instId = primaryInstId;
       throw err;
     }
     return {
       exchange: 'okx',
       symbol,
-      instId,
+      instId: result.instId,
       fetchedAt: new Date(now()).toISOString(),
-      candles4h,
-      candles1h,
-      btcCandles4h,
+      candles4h: result.candles4h,
+      candles1h: result.candles1h,
+      btcCandles4h: result.btcCandles4h,
     };
   }
 

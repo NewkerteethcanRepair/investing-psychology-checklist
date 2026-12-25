@@ -102,7 +102,7 @@ export function createFactorWorkspace({
     const existing = state[cls];
     if (existing && existing.source !== 'demo' && existing.coins?.length) return existing;
 
-    const cached = readCached(cls, 'binance');
+    const cached = readCached(cls, 'okx');
     if (!cached || !Array.isArray(cached.coins) || !cached.coins.length) return null;
 
     const evaluated = evaluateFactorUniverse(cached.coins, {
@@ -140,7 +140,7 @@ export function createFactorWorkspace({
     if (isPreviewDemo()) {
       const demo = buildDemoUniverse({
         assetClass: cls,
-        exchangeMode: 'binance',
+        exchangeMode: 'okx',
         instType: 'SWAP',
         limit: cls === 'stock' ? 20 : 15,
         bars: 300,
@@ -172,7 +172,7 @@ export function createFactorWorkspace({
     state.loading[cls] = true;
     inFlight[cls] = loadUniverse({
       assetClass: cls,
-      exchangeMode: 'binance',
+      exchangeMode: 'okx',
       instType: 'SWAP',
       limit: cls === 'stock' ? 20 : 15,
       bars: 300,

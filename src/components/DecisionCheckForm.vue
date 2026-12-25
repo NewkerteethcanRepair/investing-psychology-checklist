@@ -1142,19 +1142,20 @@ async function persistRecord(payload, previous = null) {
   draftConfirm.value = '';
   setFeedback('正在保存…', 'pending');
   saving.value = true;
+  let ok = false;
   try {
-    const ok = Array.isArray(payload) ? await props.saveBatch(payload) : await props.save(payload, previous, {});
+    ok = Array.isArray(payload) ? await props.saveBatch(payload) : await props.save(payload, previous, {});
     if (ok) {
       props.drafts.write(draftKey.value, null);
       draftStatus.value = '';
       hasUnsavedDraft.value = false;
-      if (props.dialogMode && props.onCloseDialog) props.onCloseDialog();
     } else {
       setFeedback('保存失败，请重试。', 'error');
     }
     return ok;
   } finally {
     saving.value = false;
+    if (ok && props.dialogMode && props.onCloseDialog) props.onCloseDialog();
   }
 }
 
