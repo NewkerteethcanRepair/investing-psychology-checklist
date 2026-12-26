@@ -563,6 +563,215 @@
           </el-table>
         </section>
 
+        <!-- 1.5 Factor Correlation & Redundancy Diagnostic Card -->
+        <section
+          v-if="report.correlation"
+          class="alpha-block corr-card"
+        >
+          <div class="block-head corr-head">
+            <div>
+              <h3>因子相关性与冗余体检（近 {{ report.correlation.lookback }} 日横截面 Spearman 秩相关均值）</h3>
+              <small>
+                每日在横截面上计算两两因子的 Spearman 秩相关再取均值（仅用已收盘日线），帮你识别重复计分的高相关对与实际独立因子数量。
+              </small>
+            </div>
+            <div class="corr-kpis">
+              <el-tooltip
+                v-if="Number.isFinite(report.correlation.effectiveN)"
+                content="基于相关性矩阵特征值（PCA 参与率）估算：越接近当前总因子数说明越独立，越接近 1 说明大部分因子在重复同一件事。"
+                placement="top"
+                :show-after="120"
+              >
+                <el-tag
+                  :type="effectiveNTagType(report.correlation)"
+                  size="small"
+                  effect="light"
+                  round
+                >
+                  有效独立因子 {{ report.correlation.effectiveN.toFixed(1) }} / {{ report.correlation.activeValidCount }}
+                </el-tag>
+              </el-tooltip>
+              <el-tooltip
+                v-if="Number.isFinite(report.correlation.pc1Share)"
+                content="第一主成分解释的方差占比：占比越高，说明越多的因子受单一共同风格（如动量）主导。"
+                placement="top"
+                :show-after="120"
+              >
+                <el-tag
+                  type="info"
+                  size="small"
+                  effect="plain"
+                  round
+                >
+                  主成分1占比 {{ Math.round(report.correlation.pc1Share * 100) }}%
+                </el-tag>
+              </el-tooltip>
+              <el-tag
+                :type="report.correlation.severeCount > 0 ? 'danger' : report.correlation.highPairs.length > 0 ? 'warning' : 'success'"
+                size="small"
+                effect="light"
+                round
+              >
+                高冗余 (≥0.70)：{{ report.correlation.severeCount }} 对
+              </el-tag>
+              <el-button
+                link
+                type="primary"
+                size="small"
+                @click="corrMatrixExpanded = !corrMatrixExpanded"
+              >
+                {{ corrMatrixExpanded ? '收起矩阵' : '展开矩阵' }}
+              </el-button>
+            </div>
+          </div>
+
+          <template v-if="report.correlation.activeValidCount >= 2">
+            <el-alert
+              v-if="report.correlation.highPairs.length"
+              :type="report.correlation.severeCount > 0 ? 'error' : 'warning'"
+              :closable="false"
+              show-icon
+              :title="corrAlertTitle"
+            >
+              <template #default>
+                <div class="corr-alert-body">
+                  <div class="corr-pair-chips">
+                    <el-tag
+                      v-for="pair in report.correlation.highPairs.slice(0, 8)"
+                      :key="`${pair.keyA}-${pair.keyB}`"
+                      :type="pair.severity === 'danger' ? 'danger' : 'warning'"
+                      size="small"
+                      effect="plain"
+                    >
+                      {{ pair.codeA }} ↔ {{ pair.codeB }} {{ formatFixed(pair.corr, 2, true) }}（{{ pair.days }}日）
+                    </el-tag>
+                  </div>
+                  <ul
+                    v-if="report.correlation.clusters.length"
+                    class="corr-cluster-list"
+                  >
+                    <li
+                      v-for="(cluster, idx) in report.correlation.clusters"
+                      :key="idx"
+                    >
+                      <b>同源组（r ≥ 0.65）：</b>{{ cluster.members.map(m => m.code).join(' · ') }}
+                      <template v-if="Number.isFinite(cluster.avgCorr)">
+                        （组内均值 {{ formatFixed(cluster.avgCorr, 2, true) }}）
+                      </template>
+                      <template v-if="cluster.bestKeep && Number.isFinite(cluster.bestKeep.tStat)">
+                        → 当前窗 NW t 值最高为 <b>{{ cluster.bestKeep.code }}</b>（{{ formatFixed(cluster.bestKeep.tStat, 2, true) }}），可考虑组内精简
+                      </template>
+                    </li>
+                  </ul>
+                </div>
+              </template>
+            </el-alert>
+
+            <el-alert
+              v-else
+              type="success"
+              :closable="false"
+              show-icon
+              title="当前窗口未发现 r ≥ 0.60 的高冗余因子对，各因子横截面区分度良好。"
+            />
+
+            <div
+              v-if="report.correlation.negativePairs.length"
+              class="corr-neg-strip"
+            >
+              <span class="corr-neg-label">强负相关 / 互斥对（r ≤ -0.50，线性加权可能互相抵消）：</span>
+              <el-tag
+                v-for="pair in report.correlation.negativePairs.slice(0, 6)"
+                :key="`neg-${pair.keyA}-${pair.keyB}`"
+                type="info"
+                size="small"
+                effect="plain"
+              >
+                {{ pair.codeA }} ↔ {{ pair.codeB }} {{ formatFixed(pair.corr, 2, true) }}
+              </el-tag>
+            </div>
+
+            <div
+              v-show="corrMatrixExpanded"
+              class="corr-matrix-wrap"
+              @mouseleave="corrHover = { r: -1, c: -1 }"
+            >
+              <table class="corr-matrix">
+                <thead>
+                  <tr>
+                    <th class="corr-corner">
+                      因子
+                    </th>
+                    <th
+                      v-for="(f, cIdx) in report.correlation.factors"
+                      :key="`ch-${f.key}`"
+                      :class="{ 'is-axis-hover': corrHover.c === cIdx }"
+                    >
+                      <el-tooltip
+                        :content="`${f.name}（${f.category} · 有效样本 ${f.validDays} 日）`"
+                        placement="top"
+                        :show-after="140"
+                      >
+                        <span>{{ f.code }}</span>
+                      </el-tooltip>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="(rowFactor, rIdx) in report.correlation.factors"
+                    :key="`rh-${rowFactor.key}`"
+                  >
+                    <th :class="{ 'is-axis-hover': corrHover.r === rIdx }">
+                      <el-tooltip
+                        :content="`${rowFactor.name}（${rowFactor.category} · 有效样本 ${rowFactor.validDays} 日）`"
+                        placement="left"
+                        :show-after="140"
+                      >
+                        <span>{{ rowFactor.code }}</span>
+                      </el-tooltip>
+                    </th>
+                    <td
+                      v-for="(colFactor, cIdx) in report.correlation.factors"
+                      :key="`cell-${rowFactor.key}-${colFactor.key}`"
+                      :class="corrCellClass(rIdx, cIdx, report.correlation.matrix[rIdx][cIdx])"
+                      @mouseenter="corrHover = { r: rIdx, c: cIdx }"
+                    >
+                      <el-tooltip
+                        :content="corrCellTooltip(rowFactor, colFactor, rIdx === cIdx, report.correlation.matrix[rIdx][cIdx])"
+                        placement="top"
+                        :show-after="160"
+                      >
+                        <span class="corr-val">
+                          {{ formatCorrCell(rIdx === cIdx, report.correlation.matrix[rIdx][cIdx]) }}
+                        </span>
+                      </el-tooltip>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div
+              v-show="corrMatrixExpanded"
+              class="corr-legend"
+            >
+              <span><i class="swatch swatch--severe" /> ≥ +0.70 高度冗余</span>
+              <span><i class="swatch swatch--high" /> +0.50 ~ +0.70 偏高重叠</span>
+              <span><i class="swatch swatch--mild" /> +0.30 ~ +0.50 中度正相关</span>
+              <span><i class="swatch swatch--neutral" /> -0.30 ~ +0.30 低相关正交</span>
+              <span><i class="swatch swatch--neg" /> ≤ -0.50 强负相关/互斥</span>
+            </div>
+          </template>
+
+          <p
+            v-else
+            class="corr-empty-note"
+          >
+            当前池内有效标的不足（需 ≥ 5 标的且至少 3 个已收盘重叠日），暂无法计算横截面相关性矩阵。
+          </p>
+        </section>
+
         <!-- 2. Single-Asset 7-Factor Detail Card -->
         <section
           v-if="selectedCoin"
@@ -1279,9 +1488,67 @@ const activeCoinSort = ref('composite');
 const symbolFilter = ref('');
 const selectedInstId = ref('');
 const pendingFocusSymbol = ref('');
+const corrMatrixExpanded = ref(true);
+const corrHover = ref({ r: -1, c: -1 });
 const batchTimingLoading = ref(false);
 const batchTimingProgress = reactive({ done: 0, total: 0 });
 let lastAutoTimingKey = '';
+
+const corrAlertTitle = computed(() => {
+  const corr = report.value?.correlation;
+  if (!corr || !corr.highPairs?.length) return '';
+  if (corr.severeCount > 0) {
+    return `发现 ${corr.severeCount} 对高度冗余因子（r ≥ 0.70），共 ${corr.highPairs.length} 对相关 ≥ 0.60，存在重复计分风险`;
+  }
+  return `发现 ${corr.highPairs.length} 对偏高重叠因子（0.60 ≤ r < 0.70），可结合下方实盘 IC 评估是否合并`;
+});
+
+function effectiveNTagType(corr) {
+  if (!corr || !Number.isFinite(corr.effectiveN) || !corr.activeValidCount) return 'info';
+  const ratio = corr.effectiveN / corr.activeValidCount;
+  if (ratio >= 0.65) return 'success';
+  if (ratio >= 0.45) return 'warning';
+  return 'danger';
+}
+
+function formatCorrCell(isDiag, cell) {
+  if (isDiag) return cell?.corr === 1 ? '1.00' : '—';
+  if (!cell || !Number.isFinite(cell.corr)) return '—';
+  const sign = cell.corr > 0 ? '+' : '';
+  return sign + cell.corr.toFixed(2);
+}
+
+function corrCellClass(rIdx, cIdx, cell) {
+  const hovered = corrHover.value.r === rIdx || corrHover.value.c === cIdx;
+  if (rIdx === cIdx) return ['corr-cell--diag', hovered && 'is-cross'];
+  const val = cell?.corr;
+  if (!Number.isFinite(val)) return ['corr-cell--empty', hovered && 'is-cross'];
+  let tone = 'corr-cell--neutral';
+  if (val >= 0.70) tone = 'corr-cell--severe';
+  else if (val >= 0.50) tone = 'corr-cell--high';
+  else if (val >= 0.30) tone = 'corr-cell--mild';
+  else if (val <= -0.50) tone = 'corr-cell--neg';
+  else if (val <= -0.30) tone = 'corr-cell--mild-neg';
+  return [tone, hovered && 'is-cross'];
+}
+
+function corrCellTooltip(rowFactor, colFactor, isDiag, cell) {
+  if (isDiag) {
+    return `${rowFactor.name}（有效样本 ${cell?.days ?? 0} 日）`;
+  }
+  if (!cell || !Number.isFinite(cell.corr)) {
+    return `${rowFactor.code} ↔ ${colFactor.code}：有效重叠日不足（仅 ${cell?.days ?? 0} 日）`;
+  }
+  const v = cell.corr;
+  let verdict = '低相关正交';
+  if (v >= 0.70) verdict = '高度冗余（建议同簇只留 1 个）';
+  else if (v >= 0.50) verdict = '偏高重叠';
+  else if (v >= 0.30) verdict = '中度正相关';
+  else if (v <= -0.50) verdict = '强负相关 / 互斥';
+  else if (v <= -0.30) verdict = '中度负相关';
+  const sign = v > 0 ? '+' : '';
+  return `${rowFactor.code} ↔ ${colFactor.code}：横截面秩相关 ${sign}${v.toFixed(3)}（重叠 ${cell.days} 日）· ${verdict}`;
+}
 
 function timingHintForRow(row) {
   if (!row?.symbol) return null;
@@ -2137,6 +2404,189 @@ watch(
   border-bottom: 1px dashed var(--muted, #57686b);
   cursor: help;
   white-space: nowrap;
+}
+.corr-card {
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: var(--surface-soft, #f7fbf9);
+  border: 1px solid var(--line-soft, #dfeae6);
+}
+.corr-head {
+  align-items: center;
+}
+.corr-kpis {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.corr-alert-body {
+  display: grid;
+  gap: 8px;
+  margin-top: 4px;
+}
+.corr-pair-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.corr-cluster-list {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink, #172e28);
+}
+.corr-neg-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--surface-elevated, #fff);
+  border: 1px dashed var(--line-soft, #d5e4df);
+  font-size: 12px;
+}
+.corr-neg-label {
+  color: var(--muted, #57686b);
+}
+.corr-matrix-wrap {
+  overflow-x: auto;
+  border-radius: 10px;
+  border: 1px solid var(--line-soft, #dfeae6);
+  background: var(--surface-elevated, #fff);
+}
+.corr-matrix {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  table-layout: fixed;
+  min-width: 560px;
+}
+.corr-matrix th,
+.corr-matrix td {
+  padding: 7px 4px;
+  text-align: center;
+  border-bottom: 1px solid var(--line-soft, #e8f0ed);
+  border-right: 1px solid var(--line-soft, #e8f0ed);
+  white-space: nowrap;
+}
+.corr-matrix tr:last-child th,
+.corr-matrix tr:last-child td {
+  border-bottom: none;
+}
+.corr-matrix th:last-child,
+.corr-matrix td:last-child {
+  border-right: none;
+}
+.corr-matrix thead th {
+  background: var(--surface-soft, #f3f8f6);
+  color: var(--muted, #4d5f62);
+  font-weight: 600;
+  font-size: 11px;
+}
+.corr-matrix tbody th {
+  background: var(--surface-soft, #f3f8f6);
+  color: var(--ink, #172e28);
+  font-weight: 600;
+  font-size: 11px;
+  text-align: left;
+  padding-left: 10px;
+  width: 82px;
+}
+.corr-matrix .corr-corner {
+  text-align: left;
+  padding-left: 10px;
+  width: 82px;
+}
+.corr-matrix th.is-axis-hover {
+  background: #e2efe9;
+  color: #10372b;
+}
+.corr-val {
+  display: block;
+  cursor: default;
+}
+.corr-cell--diag {
+  background: #f1f5f3;
+  color: #88989b;
+}
+.corr-cell--empty {
+  color: #a0b0b2;
+}
+.corr-cell--neutral {
+  background: #ffffff;
+  color: #4f6164;
+}
+.corr-cell--mild {
+  background: #fff9eb;
+  color: #8a5a10;
+}
+.corr-cell--high {
+  background: #ffedd5;
+  color: #9a3412;
+  font-weight: 600;
+}
+.corr-cell--severe {
+  background: #fee2e2;
+  color: #b91c1c;
+  font-weight: 700;
+}
+.corr-cell--mild-neg {
+  background: #eff8ff;
+  color: #1d5d8c;
+}
+.corr-cell--neg {
+  background: #dbeafe;
+  color: #1e40af;
+  font-weight: 600;
+}
+.corr-matrix td.is-cross {
+  box-shadow: inset 0 0 0 1px rgba(20, 83, 60, 0.22);
+}
+.corr-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  font-size: 11.5px;
+  color: var(--muted, #57686b);
+}
+.corr-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.swatch {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+}
+.swatch--severe {
+  background: #fee2e2;
+}
+.swatch--high {
+  background: #ffedd5;
+}
+.swatch--mild {
+  background: #fff9eb;
+}
+.swatch--neutral {
+  background: #ffffff;
+}
+.swatch--neg {
+  background: #dbeafe;
+}
+.corr-empty-note {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted, #57686b);
 }
 @media (max-width: 640px) {
   .alpha-panel {

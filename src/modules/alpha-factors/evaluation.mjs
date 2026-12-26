@@ -496,6 +496,254 @@ function classifyFactorState(meanIC, avgLsReturn, tStat, pValue, periods, horizo
   return { status: 'neutral', statusLabel: '常规震荡' };
 }
 
+function jacobiEigenvalues(symMatrix) {
+  const n = symMatrix.length;
+  if (n === 0) return [];
+  if (n === 1) return [symMatrix[0][0]];
+  const M = symMatrix.map(row => [...row]);
+  for (let iter = 0; iter < 300; iter++) {
+    let p = 0;
+    let q = 1;
+    let maxOff = 0;
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        const val = Math.abs(M[i][j]);
+        if (val > maxOff) {
+          maxOff = val;
+          p = i;
+          q = j;
+        }
+      }
+    }
+    if (maxOff < 1e-10) break;
+    const theta = 0.5 * Math.atan2(2 * M[p][q], M[q][q] - M[p][p]);
+    const c = Math.cos(theta);
+    const s = Math.sin(theta);
+    const app = M[p][p];
+    const aqq = M[q][q];
+    const apq = M[p][q];
+    M[p][p] = c * c * app - 2 * s * c * apq + s * s * aqq;
+    M[q][q] = s * s * app + 2 * s * c * apq + c * c * aqq;
+    M[p][q] = 0;
+    M[q][p] = 0;
+    for (let r = 0; r < n; r++) {
+      if (r === p || r === q) continue;
+      const arp = M[r][p];
+      const arq = M[r][q];
+      M[r][p] = c * arp - s * arq;
+      M[p][r] = M[r][p];
+      M[r][q] = s * arp + c * arq;
+      M[q][r] = M[r][q];
+    }
+  }
+  return M.map((row, idx) => row[idx]).sort((a, b) => b - a);
+}
+
+/**
+ * Compute daily-averaged cross-sectional Spearman rank correlation matrix across
+ * active factors over the trailing `lookback` strictly-confirmed dates, along with
+ * PCA effective independent factor count (participation ratio) and high-redundancy diagnostics.
+ */
+export function computeFactorCorrelation(prepared, evalTimeline, activeFactorMeta, {
+  lookback = 180,
+  leaderboard = [],
+  minCoins = 5,
+} = {}) {
+  const k = Array.isArray(activeFactorMeta) ? activeFactorMeta.length : 0;
+  const dates = Array.isArray(evalTimeline) ? evalTimeline.slice(-Math.max(1, lookback)) : [];
+  if (!k || !Array.isArray(prepared) || !prepared.length || !dates.length) {
+    return null;
+  }
+
+  const keys = activeFactorMeta.map(m => m.key);
+  const validDays = new Array(k).fill(0);
+  const pairSums = Array.from({ length: k }, () => new Array(k).fill(0));
+  const pairCounts = Array.from({ length: k }, () => new Array(k).fill(0));
+
+  for (let d = 0; d < dates.length; d++) {
+    const ts = dates[d];
+    const confirmedPoints = [];
+    for (let c = 0; c < prepared.length; c++) {
+      const p = prepared[c].byTs.get(ts);
+      if (p && p.confirmed !== false) confirmedPoints.push(p);
+    }
+    if (confirmedPoints.length < minCoins) continue;
+
+    for (let i = 0; i < k; i++) {
+      const ki = keys[i];
+      let cnt = 0;
+      for (let c = 0; c < confirmedPoints.length; c++) {
+        if (Number.isFinite(confirmedPoints[c][ki])) cnt++;
+      }
+      if (cnt >= minCoins) validDays[i]++;
+    }
+
+    for (let i = 0; i < k; i++) {
+      const ki = keys[i];
+      for (let j = i + 1; j < k; j++) {
+        const kj = keys[j];
+        const xs = [];
+        const ys = [];
+        for (let c = 0; c < confirmedPoints.length; c++) {
+          const vi = confirmedPoints[c][ki];
+          const vj = confirmedPoints[c][kj];
+          if (Number.isFinite(vi) && Number.isFinite(vj)) {
+            xs.push(vi);
+            ys.push(vj);
+          }
+        }
+        if (xs.length >= minCoins) {
+          const r = spearmanRankIC(xs, ys);
+          if (r !== null) {
+            pairSums[i][j] += r;
+            pairCounts[i][j]++;
+          }
+        }
+      }
+    }
+  }
+
+  const matrix = Array.from({ length: k }, (_, i) => Array.from({ length: k }, (_, j) => {
+    if (i === j) return { corr: validDays[i] >= 3 ? 1 : null, days: validDays[i] };
+    const a = Math.min(i, j);
+    const b = Math.max(i, j);
+    const cnt = pairCounts[a][b];
+    return { corr: cnt >= 3 ? pairSums[a][b] / cnt : null, days: cnt };
+  }));
+
+  const highPairs = [];
+  const negativePairs = [];
+  const offDiagAbs = [];
+  for (let i = 0; i < k; i++) {
+    for (let j = i + 1; j < k; j++) {
+      const cell = matrix[i][j];
+      if (cell.corr === null) continue;
+      offDiagAbs.push(Math.abs(cell.corr));
+      if (cell.corr >= 0.60) {
+        highPairs.push({
+          keyA: activeFactorMeta[i].key,
+          codeA: activeFactorMeta[i].code,
+          nameA: activeFactorMeta[i].name,
+          keyB: activeFactorMeta[j].key,
+          codeB: activeFactorMeta[j].code,
+          nameB: activeFactorMeta[j].name,
+          corr: cell.corr,
+          days: cell.days,
+          severity: cell.corr >= 0.70 ? 'danger' : 'warning',
+        });
+      } else if (cell.corr <= -0.50) {
+        negativePairs.push({
+          keyA: activeFactorMeta[i].key,
+          codeA: activeFactorMeta[i].code,
+          nameA: activeFactorMeta[i].name,
+          keyB: activeFactorMeta[j].key,
+          codeB: activeFactorMeta[j].code,
+          nameB: activeFactorMeta[j].name,
+          corr: cell.corr,
+          days: cell.days,
+        });
+      }
+    }
+  }
+  highPairs.sort((a, b) => b.corr - a.corr);
+  negativePairs.sort((a, b) => a.corr - b.corr);
+
+  // Connected components for pairs with corr >= 0.65 (high-redundancy clusters)
+  const lbByKey = new Map((Array.isArray(leaderboard) ? leaderboard : []).map(item => [item.key, item]));
+  const visited = new Array(k).fill(false);
+  const clusters = [];
+  for (let i = 0; i < k; i++) {
+    if (visited[i]) continue;
+    const stack = [i];
+    visited[i] = true;
+    const comp = [];
+    while (stack.length) {
+      const cur = stack.pop();
+      comp.push(cur);
+      for (let nxt = 0; nxt < k; nxt++) {
+        if (!visited[nxt] && matrix[cur][nxt].corr !== null && matrix[cur][nxt].corr >= 0.65) {
+          visited[nxt] = true;
+          stack.push(nxt);
+        }
+      }
+    }
+    if (comp.length >= 2) {
+      let sumR = 0;
+      let cntR = 0;
+      for (let a = 0; a < comp.length; a++) {
+        for (let b = a + 1; b < comp.length; b++) {
+          const val = matrix[comp[a]][comp[b]].corr;
+          if (val !== null) {
+            sumR += val;
+            cntR++;
+          }
+        }
+      }
+      const members = comp.map(idx => {
+        const meta = activeFactorMeta[idx];
+        const stat = lbByKey.get(meta.key);
+        return {
+          key: meta.key,
+          code: meta.code,
+          name: meta.name,
+          tStat: stat?.tStat ?? null,
+          meanIC: stat?.meanIC ?? null,
+        };
+      });
+      const rankedMembers = [...members].sort((a, b) => (b.tStat ?? -Infinity) - (a.tStat ?? -Infinity));
+      clusters.push({
+        members,
+        avgCorr: cntR > 0 ? sumR / cntR : null,
+        bestKeep: rankedMembers[0] || null,
+      });
+    }
+  }
+  clusters.sort((a, b) => (b.avgCorr ?? 0) - (a.avgCorr ?? 0));
+
+  // Effective independent factors (PCA participation ratio on active submatrix)
+  const activeIndices = [];
+  for (let i = 0; i < k; i++) {
+    if (validDays[i] >= 3) activeIndices.push(i);
+  }
+  let effectiveN = null;
+  let pc1Share = null;
+  if (activeIndices.length >= 2) {
+    const subMat = activeIndices.map(i => activeIndices.map(j => {
+      if (i === j) return 1;
+      const val = matrix[i][j].corr;
+      return Number.isFinite(val) ? val : 0;
+    }));
+    const posEigs = jacobiEigenvalues(subMat).map(v => Math.max(0, v)).filter(v => v > 1e-12);
+    const sumEig = posEigs.reduce((acc, v) => acc + v, 0);
+    const sumSqEig = posEigs.reduce((acc, v) => acc + v * v, 0);
+    if (sumEig > 1e-12 && sumSqEig > 1e-12) {
+      effectiveN = (sumEig * sumEig) / sumSqEig;
+      pc1Share = posEigs[0] / sumEig;
+    }
+  }
+
+  return {
+    lookback,
+    datesEvaluated: dates.length,
+    factors: activeFactorMeta.map((m, i) => ({
+      key: m.key,
+      code: m.code,
+      name: m.name,
+      category: m.category,
+      validDays: validDays[i],
+    })),
+    activeValidCount: activeIndices.length,
+    matrix,
+    effectiveN,
+    pc1Share,
+    avgAbsCorr: mean(offDiagAbs),
+    highPairs,
+    severeCount: highPairs.filter(p => p.severity === 'danger').length,
+    negativePairs,
+    clusters,
+  };
+}
+
 function buildFusedCoinSeries(coin, factorOptions, assetClass = 'crypto') {
   const isCrypto = assetClass === 'crypto';
   const buildEntry = (exName, rawCandles) => {
@@ -731,6 +979,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
       marketWeather: null,
       factorWeights: {},
       leaderboard: [],
+      correlation: null,
       coins: [],
     };
   }
@@ -997,6 +1246,11 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
     item.rank = index + 1;
   });
 
+  const correlation = computeFactorCorrelation(prepared, evalTimeline, activeFactorMeta, {
+    lookback,
+    leaderboard,
+  });
+
   return {
     assetClass,
     latestTs,
@@ -1009,6 +1263,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
     marketWeather,
     factorWeights: normalizedWeights,
     leaderboard,
+    correlation,
     coins: coinRows,
   };
 }
