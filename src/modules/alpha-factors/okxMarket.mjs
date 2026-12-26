@@ -18,9 +18,9 @@ import {
 
 export { MEME_BASES, STOCK_EQUITY_ORDER };
 
-const CACHE_PREFIX = 'alpha-factors:bluechip:v8:';
+const CACHE_PREFIX = 'alpha-factors:bluechip:v9:';
 const CACHE_TTL_MS = 10 * 60 * 1000;
-const MCAP_CACHE_KEY = 'alpha-factors:mcap-rank:v3';
+const MCAP_CACHE_KEY = 'alpha-factors:mcap-rank:v4';
 const MCAP_CACHE_TTL_MS = 60 * 60 * 1000;
 const TIMING_CACHE_TTL_MS = 2 * 60 * 1000;
 
@@ -110,9 +110,17 @@ async function loadCryptoMarketCapUniverse({ limit = 15, excludeMeme = true, min
   }
 
   try {
-    const res = await fetch(
-      'https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=100&page=1&sparkline=false'
-    );
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 5000) : null;
+    let res;
+    try {
+      res = await fetch(
+        'https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=150&page=1&sparkline=false',
+        controller ? { signal: controller.signal } : undefined,
+      );
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
     if (res.ok) {
       const rows = await res.json();
       if (Array.isArray(rows) && rows.length) {
@@ -192,16 +200,25 @@ async function fetchSingleExchange(exchangeName, params, refresh) {
 }
 
 async function fetchExchangeChunked(exchangeName, symbolList, params, refresh) {
-  const chunkSize = 25;
   if (!symbolList.length) {
     return fetchSingleExchange(exchangeName, params, refresh);
   }
+  // Pass the full ranked candidate list in one request so the exchange adapter matches
+  // against live tickers and only fetches K-lines for the top `params.limit` listed coins.
+  if (symbolList.length <= 60) {
+    return fetchSingleExchange(
+      exchangeName,
+      { ...params, limit: params.limit, symbols: symbolList.join(',') },
+      refresh,
+    );
+  }
+  const chunkSize = 40;
   const chunks = [];
   for (let i = 0; i < symbolList.length; i += chunkSize) {
     chunks.push(symbolList.slice(i, i + chunkSize));
   }
   const settled = await Promise.allSettled(
-    chunks.map(chunk => fetchSingleExchange(exchangeName, { ...params, limit: chunk.length, symbols: chunk.join(',') }, refresh))
+    chunks.map(chunk => fetchSingleExchange(exchangeName, { ...params, limit: params.limit, symbols: chunk.join(',') }, refresh))
   );
   const allCoins = [];
   let meta = null;
@@ -254,28 +271,38 @@ async function fetchDerivativesForOkx(coins, refresh) {
   const ids = coins.map(c => c.instId).filter(id => typeof id === 'string' && id.endsWith('-USDT-SWAP'));
   if (!ids.length) return {};
 
-  const chunkSize = 15;
-  const derivatives = {};
-
+  // Each coin triggers 3 rubik endpoints x 2 pages = 6 subrequests; chunkSize=6 (<=36 subrequests)
+  // stays safely within Cloudflare Workers' 50-subrequest limit while running 2 chunks concurrently.
+  const chunkSize = 6;
+  const chunks = [];
   for (let i = 0; i < ids.length; i += chunkSize) {
-    const chunk = ids.slice(i, i + chunkSize);
+    chunks.push(ids.slice(i, i + chunkSize));
+  }
+
+  const derivatives = {};
+  const fetchChunk = async chunk => {
     const q = new URLSearchParams({ instIds: chunk.join(',') });
     if (refresh) q.set('refresh', '1');
-    let loaded = false;
     try {
       const res = await fetch(`/api/factors/okx/derivatives?${q.toString()}`, { cache: 'no-store' });
       const json = await res.json().catch(() => null);
       if (res.ok && json?.derivatives) {
-        Object.assign(derivatives, json.derivatives);
-        loaded = true;
+        return json.derivatives;
       }
     } catch { /* fallback below */ }
 
-    if (!loaded) {
-      try {
-        const directDeriv = await directExchange.fetchOkxDerivatives(chunk, { pages: 2, batchSize: 3, batchDelayMs: 220 });
-        Object.assign(derivatives, directDeriv);
-      } catch { /* non-fatal: OHLCV & funding factors remain available */ }
+    try {
+      return await directExchange.fetchOkxDerivatives(chunk, { pages: 2, batchSize: 2, batchDelayMs: 150 });
+    } catch {
+      return {};
+    }
+  };
+
+  for (let i = 0; i < chunks.length; i += 2) {
+    const pair = chunks.slice(i, i + 2);
+    const results = await Promise.all(pair.map(fetchChunk));
+    for (const part of results) {
+      if (part) Object.assign(derivatives, part);
     }
   }
   return derivatives;
@@ -427,11 +454,11 @@ export async function loadMarketUniverse({
   let mcapSource = 'custom';
   if (!customList.length) {
     if (cls === 'stock') {
-      targetSymbols = STOCK_EQUITY_ORDER.slice(0, Math.min(STOCK_EQUITY_ORDER.length, clampedLimit + 10));
+      targetSymbols = STOCK_EQUITY_ORDER.slice(0, Math.min(STOCK_EQUITY_ORDER.length, clampedLimit + 15));
       mcapSource = 'stock-equity';
     } else {
       const mcap = await loadCryptoMarketCapUniverse({
-        limit: Math.min(45, clampedLimit + 8),
+        limit: Math.min(60, Math.max(45, clampedLimit * 3)),
         excludeMeme: Boolean(excludeMeme),
         minMarketCapUsd: minMcap,
         refresh,
@@ -477,12 +504,14 @@ export async function loadMarketUniverse({
   let binanceFunding = {};
   let okxDerivatives = {};
   if (cls === 'crypto' && instType === 'SWAP') {
+    const okxTargetCoins = okxPayload ? okxPayload.coins.slice(0, clampedLimit) : [];
+    const bnTargetCoins = binancePayload && !binancePayload.fallbackSpot
+      ? binancePayload.coins.slice(0, clampedLimit)
+      : [];
     const [okxF, binF, okxD] = await Promise.all([
-      okxPayload ? fetchFundingForExchange('okx', okxPayload.coins, refresh) : Promise.resolve({}),
-      binancePayload && !binancePayload.fallbackSpot
-        ? fetchFundingForExchange('binance', binancePayload.coins, refresh)
-        : Promise.resolve({}),
-      okxPayload ? fetchDerivativesForOkx(okxPayload.coins, refresh) : Promise.resolve({}),
+      okxTargetCoins.length ? fetchFundingForExchange('okx', okxTargetCoins, refresh) : Promise.resolve({}),
+      bnTargetCoins.length ? fetchFundingForExchange('binance', bnTargetCoins, refresh) : Promise.resolve({}),
+      okxTargetCoins.length ? fetchDerivativesForOkx(okxTargetCoins, refresh) : Promise.resolve({}),
     ]);
     okxFunding = okxF;
     binanceFunding = binF;
@@ -498,6 +527,12 @@ export async function loadMarketUniverse({
     binanceFunding,
     okxDerivatives,
   });
+
+  if (cls === 'crypto' && !customList.length && minMcap > 0 && coins.length < clampedLimit) {
+    warnings.push(
+      `当前市值 ≥ $${Math.round(minMcap / 1e8)} 亿且支持 ${mode === 'binance' ? 'Binance' : 'OKX'} ${instType} 的非 Meme 蓝筹共 ${coins.length} 个（如需凑满 ${clampedLimit} 个，可将「最低市值门槛」调低至 ≥ $10 亿或不限）。`
+    );
+  }
 
   const payload = {
     assetClass: cls,

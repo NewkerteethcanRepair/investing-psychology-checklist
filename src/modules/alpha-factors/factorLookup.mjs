@@ -11,7 +11,7 @@ import {
 
 export { SCORE_WEIGHT_MODES, classifyFactorAsset, normalizeFactorSymbol, normalizeScoreMode };
 
-export const SCORE_MODE_STORAGE_KEY = 'journal:alphaScoreMode:v2';
+export const SCORE_MODE_STORAGE_KEY = 'journal:alphaScoreMode:v3';
 
 export const DEFAULT_FACTOR_EVAL_OPTS = Object.freeze({
   closedOnly: false,
@@ -20,7 +20,7 @@ export const DEFAULT_FACTOR_EVAL_OPTS = Object.freeze({
   horizon: 5,
   lookback: 180,
   sortBy: 'tstat',
-  scoreMode: 'regime',
+  scoreMode: 'adaptive',
 });
 
 export function readPreferredScoreMode() {

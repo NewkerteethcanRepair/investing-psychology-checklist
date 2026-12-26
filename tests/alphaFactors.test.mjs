@@ -16,6 +16,7 @@ import {
   computeFactorCorrelation,
   evaluateFactorUniverse,
   neweyWestTTest,
+  resolveFactorWeights,
   spearmanRankIC,
   studentTTwoTailedP,
 } from '../src/modules/alpha-factors/evaluation.mjs';
@@ -430,9 +431,9 @@ assert.ok(Math.abs(cryptoCore.factorWeights.carry - 1 / 8) < 1e-12);
 assert.ok(Math.abs(cryptoCore.factorWeights.oidiv - 1 / 8) < 1e-12);
 assert.ok(Math.abs(cryptoCore.factorWeights.smartls - 1 / 8) < 1e-12);
 assert.ok(Math.abs(cryptoCore.factorWeights.volc - 1 / 8) < 1e-12);
-assert.equal(liveSnap.scoreMode, 'regime');
+assert.equal(liveSnap.scoreMode, 'adaptive');
 
-// 11. Real-time market weather adaptive weighting ('regime' default): zero-lag trend vs defensive switch.
+// 11. Real-time market weather weighting ('regime'): zero-lag trend vs defensive switch.
 const makeTrendCoins = (dailyDrift, rangePct) => ['BTC', 'ETH', 'SOL', 'BNB', 'XRP'].map((sym, idx) => {
   let p = 100 * (idx + 1);
   const bars = [];
@@ -472,7 +473,7 @@ assert.equal(highVolBull.marketWeather.state, 'defensive');
 assert.equal(highVolBull.marketWeather.highVol, true);
 
 // Stock pool also supports regime mode without crypto extensions.
-const stockRegime = evaluateFactorUniverse(stockDemo.coins, { assetClass: 'stock', horizon: 5, lookback: 60 });
+const stockRegime = evaluateFactorUniverse(stockDemo.coins, { assetClass: 'stock', scoreMode: 'regime', horizon: 5, lookback: 60 });
 assert.equal(stockRegime.scoreMode, 'regime');
 assert.ok(['trend', 'balanced', 'defensive'].includes(stockRegime.marketWeather.state));
 assert.ok(stockRegime.factorWeights.dti > 0 && stockRegime.factorWeights.cmf > 0);
@@ -578,4 +579,43 @@ assert.ok(stockEval.correlation && stockEval.correlation.factors.length === 5);
 assert.ok(stockEval.correlation.effectiveN >= 1 && stockEval.correlation.effectiveN <= 5);
 assert.deepEqual(closedEval.correlation.matrix, openEval.correlation.matrix);
 
-console.log('Alpha factors (10-factor crypto / 5-factor stock split + OI/SMARTLS/VOLC + correlation diagnostics + regime weather + MAE + 4H/1H entry timing) tests passed.');
+// 14. Empirical NW t-stat adaptive weighting ('adaptive' default): 40% cap, negative zeroing & weather fallback.
+assert.equal(defaultEval.scoreMode, 'adaptive');
+assert.deepEqual(closedEval.factorWeights, openEval.factorWeights);
+const mockKeys = ['smartls', 'brk', 'oidiv', 'seq', 'cmf', 'dti'];
+const adaptiveCase = resolveFactorWeights(mockKeys, 'adaptive', { state: 'balanced' }, [
+  { key: 'smartls', periods: 180, meanIC: 0.1102, tStat: 2.39, recent30IC: 0.128 },
+  { key: 'brk', periods: 180, meanIC: 0.0489, tStat: 0.92, recent30IC: -0.008 },
+  { key: 'oidiv', periods: 180, meanIC: 0.0238, tStat: 0.60, recent30IC: 0.109 },
+  { key: 'seq', periods: 180, meanIC: 0.015, tStat: 0.30, recent30IC: -0.08 },
+  { key: 'cmf', periods: 180, meanIC: -0.02, tStat: -0.55, recent30IC: -0.04 },
+  { key: 'dti', periods: 5, meanIC: 0.05, tStat: 1.5, recent30IC: 0.05 }, // insufficient periods
+], { horizon: 5 });
+assert.equal(adaptiveCase.adaptiveFallback, false);
+assert.ok(Math.abs(adaptiveCase.normalizedWeights.smartls - 0.40) < 1e-12, 'dominant factor capped at 40%');
+assert.equal(adaptiveCase.normalizedWeights.cmf, 0, 'negative t-stat zeroed out');
+assert.equal(adaptiveCase.normalizedWeights.dti, 0, 'insufficient sample factor zeroed out');
+assert.ok(adaptiveCase.normalizedWeights.brk > adaptiveCase.normalizedWeights.oidiv);
+assert.ok(adaptiveCase.normalizedWeights.oidiv > adaptiveCase.normalizedWeights.seq);
+const adaptiveWeightSum = Object.values(adaptiveCase.normalizedWeights).reduce((a, b) => a + b, 0);
+assert.ok(Math.abs(adaptiveWeightSum - 1) < 1e-12);
+
+// Two positive factors => max cap relaxes to 65% / 35%.
+const twoPos = resolveFactorWeights(['smartls', 'brk', 'cmf'], 'adaptive', { state: 'balanced' }, [
+  { key: 'smartls', periods: 120, meanIC: 0.12, tStat: 3.0, recent30IC: 0.10 },
+  { key: 'brk', periods: 120, meanIC: 0.02, tStat: 0.4, recent30IC: 0.0 },
+  { key: 'cmf', periods: 120, meanIC: -0.03, tStat: -1.0, recent30IC: -0.05 },
+], { horizon: 5 });
+assert.ok(Math.abs(twoPos.normalizedWeights.smartls - 0.65) < 1e-12);
+assert.ok(Math.abs(twoPos.normalizedWeights.brk - 0.35) < 1e-12);
+assert.equal(twoPos.normalizedWeights.cmf, 0);
+
+// Zero positive factors => safe fallback to regime weather weights.
+const allNeg = resolveFactorWeights(['brk', 'dti'], 'adaptive', { state: 'defensive' }, [
+  { key: 'brk', periods: 120, meanIC: -0.02, tStat: -0.5, recent30IC: -0.03 },
+  { key: 'dti', periods: 120, meanIC: -0.01, tStat: -0.2, recent30IC: -0.01 },
+], { horizon: 5 });
+assert.equal(allNeg.adaptiveFallback, true);
+assert.ok(allNeg.normalizedWeights.dti > allNeg.normalizedWeights.brk);
+
+console.log('Alpha factors (10-factor crypto / 5-factor stock split + OI/SMARTLS/VOLC + correlation diagnostics + adaptive NW-t weighting + regime weather + MAE + 4H/1H entry timing) tests passed.');

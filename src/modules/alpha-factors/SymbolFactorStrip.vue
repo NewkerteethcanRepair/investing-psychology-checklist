@@ -241,7 +241,7 @@
               · 近30日辅
               <b :class="numTone(item.poolRegime.meanIC30)">{{ formatIC(item.poolRegime.meanIC30) }}</b>（{{ item.poolRegime.label }}）
             </span>
-            <span>综合分={{ item.scoreModeLabel }}（不含 T+N）</span>
+            <span>综合分={{ item.scoreModeLabel }}{{ item.scoreMode === 'adaptive' ? '' : '（不含 T+N）' }}</span>
           </div>
           <el-button
             v-if="item.live"
@@ -378,10 +378,18 @@ const QUICK_KEYS_CRYPTO_ALL = ['brk', 'dti', 'carry', 'oidiv', 'smartls'];
 const QUICK_KEYS_STOCK_CORE = ['brk', 'rm12', 'seq'];
 const QUICK_KEYS_STOCK_ALL = ['brk', 'rm12', 'seq', 'cmf', 'dti'];
 
-function quickKeysFor(assetClass, scoreMode, weatherState = '') {
+function quickKeysFor(assetClass, scoreMode, weatherState = '', factorStats = null) {
+  if (scoreMode === 'adaptive' && factorStats && typeof factorStats === 'object') {
+    const weighted = Object.entries(factorStats)
+      .filter(([, s]) => Number.isFinite(s?.weight) && s.weight > 0)
+      .sort((a, b) => b[1].weight - a[1].weight)
+      .slice(0, 5)
+      .map(([k]) => k);
+    if (weighted.length) return weighted;
+  }
   if (assetClass === 'stock') return scoreMode === 'core' ? QUICK_KEYS_STOCK_CORE : QUICK_KEYS_STOCK_ALL;
   if (scoreMode === 'regime' && weatherState === 'defensive') return QUICK_KEYS_CRYPTO_DEFENSIVE;
-  if (scoreMode === 'regime' || scoreMode === 'core') return QUICK_KEYS_CRYPTO_CORE;
+  if (scoreMode === 'regime' || scoreMode === 'core' || scoreMode === 'adaptive') return QUICK_KEYS_CRYPTO_CORE;
   return QUICK_KEYS_CRYPTO_ALL;
 }
 
@@ -398,9 +406,9 @@ function buildItemFromMatch(match, direction, entrySnapshot = null) {
     poolSize,
     horizon = 5,
     lookback = 180,
-    scoreMode = 'regime',
+    scoreMode = 'adaptive',
   } = match;
-  const quickKeys = quickKeysFor(assetClass, scoreMode, marketWeather?.state);
+  const quickKeys = quickKeysFor(assetClass, scoreMode, marketWeather?.state, factorStats);
   const allFactors = factorMeta.map(m => {
     const okxVal = coin.byExchange?.okx && m.key !== 'resmom' && Number.isFinite(coin.byExchange.okx[m.key])
       ? coin.byExchange.okx[m.key]
@@ -515,8 +523,8 @@ function buildTimingOnlyItem(symbol, assetClass, direction) {
     allFactors: [],
     horizon: 5,
     lookback: 180,
-    scoreMode: 'regime',
-    scoreModeLabel: scoreModeMeta('regime').label,
+    scoreMode: 'adaptive',
+    scoreModeLabel: scoreModeMeta('adaptive').label,
     barDate: '',
     capturedDate: '',
   };

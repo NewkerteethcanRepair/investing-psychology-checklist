@@ -18,12 +18,20 @@ const CORE_KEYS = FACTOR_META.filter(m => !m.extension).map(m => m.key);
 export const OBSERVATION_FACTOR_KEYS = Object.freeze(['cmf', 'dti']);
 const OBSERVATION_SET = new Set(OBSERVATION_FACTOR_KEYS);
 
+export const ADAPTIVE_MAX_WEIGHT = 0.40;
+
 export const SCORE_WEIGHT_MODES = Object.freeze({
+  adaptive: {
+    key: 'adaptive',
+    label: '实盘有效加权（推荐 · 按 NW t 值）',
+    shortLabel: '实盘有效',
+    description: '按历史已收盘窗口 NW t 值动态配权（辅近 30 日顺逆风微调）：负 t 值/负 IC 因子自动归 0% 仅观察，单因子权重封顶 40% 防单点失效；无正因子时自动回退天气配比',
+  },
   regime: {
     key: 'regime',
-    label: '大盘天气自适应（推荐）',
+    label: '大盘天气自适应',
     shortLabel: '天气自适应',
-    description: '按实时基准趋势（20/50日均线）、池内宽度与波动率自动切换权重：顺风偏动量趋势，弱势/高波自动拉高 DTI 与防御因子，不写死 0%',
+    description: '按实时基准趋势（20/50日均线）、池内宽度与波动率自动切换先验权重：顺风偏动量趋势，弱势/高波自动拉高 DTI 与防御因子，不写死 0%',
   },
   core: {
     key: 'core',
@@ -85,18 +93,127 @@ export const REGIME_RAW_WEIGHTS = Object.freeze({
 });
 
 export function normalizeScoreMode(mode) {
-  return Object.hasOwn(SCORE_WEIGHT_MODES, mode) ? mode : 'regime';
+  return Object.hasOwn(SCORE_WEIGHT_MODES, mode) ? mode : 'adaptive';
 }
 
-export function resolveFactorWeights(activeKeys = [], scoreMode = 'regime', marketWeather = null) {
+function applyMaxWeightCap(rawMap, maxCap) {
+  const keys = Object.keys(rawMap);
+  const active = keys.filter(k => rawMap[k] > 0);
+  const out = Object.fromEntries(keys.map(k => [k, 0]));
+  if (!active.length) return out;
+  const cap = Math.max(maxCap, 1 / active.length);
+  let remainingWeight = 1;
+  let pool = [...active];
+
+  while (pool.length) {
+    const poolSum = pool.reduce((sum, k) => sum + rawMap[k], 0);
+    if (!(poolSum > 0)) break;
+    let cappedAny = false;
+    const nextPool = [];
+    for (const k of pool) {
+      const w = (rawMap[k] / poolSum) * remainingWeight;
+      if (w > cap + 1e-12) {
+        out[k] = cap;
+        remainingWeight -= cap;
+        cappedAny = true;
+      } else {
+        nextPool.push(k);
+      }
+    }
+    if (!cappedAny) {
+      for (const k of pool) {
+        out[k] = (rawMap[k] / poolSum) * remainingWeight;
+      }
+      break;
+    }
+    pool = nextPool;
+  }
+  return out;
+}
+
+export function resolveFactorWeights(
+  activeKeys = [],
+  scoreMode = 'adaptive',
+  marketWeather = null,
+  leaderboard = null,
+  { horizon = 5, maxWeight = ADAPTIVE_MAX_WEIGHT } = {},
+) {
   const mode = normalizeScoreMode(scoreMode);
-  const rawWeights = {};
-  let total = 0;
   const regimeKey = marketWeather?.state && Object.hasOwn(REGIME_RAW_WEIGHTS, marketWeather.state)
     ? marketWeather.state
     : 'balanced';
   const regimeTable = REGIME_RAW_WEIGHTS[regimeKey];
 
+  if (mode === 'adaptive') {
+    const statByKey = new Map((Array.isArray(leaderboard) ? leaderboard : []).map(item => [item.key, item]));
+    const minPeriods = Math.max(10, Math.round(horizon) * 2);
+    const positiveRaw = {};
+    let positiveCount = 0;
+
+    for (const key of activeKeys) {
+      const stat = statByKey.get(key);
+      const eligible = Boolean(
+        stat
+        && stat.periods >= minPeriods
+        && Number.isFinite(stat.tStat)
+        && Number.isFinite(stat.meanIC)
+        && stat.tStat > 0
+        && stat.meanIC > 0,
+      );
+      if (eligible) {
+        const recentMult = Number.isFinite(stat.recent30IC)
+          ? (stat.recent30IC >= 0.05 ? 1.15 : stat.recent30IC <= -0.05 ? 0.75 : 1.0)
+          : 1.0;
+        positiveRaw[key] = stat.tStat * recentMult;
+        positiveCount++;
+      } else {
+        positiveRaw[key] = 0;
+      }
+    }
+
+    if (positiveCount > 0) {
+      const effectiveCap = positiveCount >= 3
+        ? maxWeight
+        : positiveCount === 2
+          ? Math.max(maxWeight, 0.65)
+          : 1.0;
+      const normalizedWeights = applyMaxWeightCap(positiveRaw, effectiveCap);
+      const rawWeights = {};
+      for (const key of activeKeys) {
+        rawWeights[key] = normalizedWeights[key] * activeKeys.length;
+      }
+      return {
+        scoreMode: mode,
+        regimeState: null,
+        adaptiveFallback: false,
+        rawWeights,
+        normalizedWeights,
+      };
+    }
+
+    // No positive-t factors in lookback window: fall back safely to regime weather weights.
+    const fbRaw = {};
+    let fbTotal = 0;
+    for (const key of activeKeys) {
+      const w = Number.isFinite(regimeTable[key]) ? regimeTable[key] : 1;
+      fbRaw[key] = w;
+      fbTotal += w;
+    }
+    const fbNorm = {};
+    for (const key of activeKeys) {
+      fbNorm[key] = fbTotal > 0 ? fbRaw[key] / fbTotal : 0;
+    }
+    return {
+      scoreMode: mode,
+      regimeState: regimeKey,
+      adaptiveFallback: true,
+      rawWeights: fbRaw,
+      normalizedWeights: fbNorm,
+    };
+  }
+
+  const rawWeights = {};
+  let total = 0;
   for (const key of activeKeys) {
     let w = 1;
     if (mode === 'regime') {
@@ -112,7 +229,13 @@ export function resolveFactorWeights(activeKeys = [], scoreMode = 'regime', mark
   for (const key of activeKeys) {
     normalizedWeights[key] = total > 0 ? rawWeights[key] / total : 0;
   }
-  return { scoreMode: mode, regimeState: mode === 'regime' ? regimeKey : null, rawWeights, normalizedWeights };
+  return {
+    scoreMode: mode,
+    regimeState: mode === 'regime' ? regimeKey : null,
+    adaptiveFallback: false,
+    rawWeights,
+    normalizedWeights,
+  };
 }
 
 function emaLast(values, period) {
@@ -567,37 +690,75 @@ export function computeFactorCorrelation(prepared, evalTimeline, activeFactorMet
       const p = prepared[c].byTs.get(ts);
       if (p && p.confirmed !== false) confirmedPoints.push(p);
     }
-    if (confirmedPoints.length < minCoins) continue;
+    const m = confirmedPoints.length;
+    if (m < minCoins) continue;
 
+    // Precompute centered rank vectors once per date for factors with complete coverage.
+    const fullRanks = new Array(k).fill(null);
+    const fullNorms = new Array(k).fill(0);
+    const factorCounts = new Array(k).fill(0);
     for (let i = 0; i < k; i++) {
       const ki = keys[i];
+      const vals = new Array(m);
       let cnt = 0;
-      for (let c = 0; c < confirmedPoints.length; c++) {
-        if (Number.isFinite(confirmedPoints[c][ki])) cnt++;
+      for (let c = 0; c < m; c++) {
+        const v = confirmedPoints[c][ki];
+        if (Number.isFinite(v)) {
+          vals[c] = v;
+          cnt++;
+        } else {
+          vals[c] = null;
+        }
       }
+      factorCounts[i] = cnt;
       if (cnt >= minCoins) validDays[i]++;
+      if (cnt === m) {
+        const rks = averageRanks(vals);
+        const meanR = (m + 1) / 2;
+        let sq = 0;
+        for (let c = 0; c < m; c++) {
+          const diff = rks[c] - meanR;
+          rks[c] = diff;
+          sq += diff * diff;
+        }
+        if (sq > 1e-12) {
+          fullRanks[i] = rks;
+          fullNorms[i] = Math.sqrt(sq);
+        }
+      }
     }
 
     for (let i = 0; i < k; i++) {
+      if (factorCounts[i] < minCoins) continue;
       const ki = keys[i];
+      const ri = fullRanks[i];
       for (let j = i + 1; j < k; j++) {
-        const kj = keys[j];
-        const xs = [];
-        const ys = [];
-        for (let c = 0; c < confirmedPoints.length; c++) {
-          const vi = confirmedPoints[c][ki];
-          const vj = confirmedPoints[c][kj];
-          if (Number.isFinite(vi) && Number.isFinite(vj)) {
-            xs.push(vi);
-            ys.push(vj);
+        if (factorCounts[j] < minCoins) continue;
+        const rj = fullRanks[j];
+        let r = null;
+        if (ri && rj) {
+          let dot = 0;
+          for (let c = 0; c < m; c++) dot += ri[c] * rj[c];
+          r = dot / (fullNorms[i] * fullNorms[j]);
+        } else {
+          const kj = keys[j];
+          const xs = [];
+          const ys = [];
+          for (let c = 0; c < m; c++) {
+            const vi = confirmedPoints[c][ki];
+            const vj = confirmedPoints[c][kj];
+            if (Number.isFinite(vi) && Number.isFinite(vj)) {
+              xs.push(vi);
+              ys.push(vj);
+            }
+          }
+          if (xs.length >= minCoins) {
+            r = spearmanRankIC(xs, ys);
           }
         }
-        if (xs.length >= minCoins) {
-          const r = spearmanRankIC(xs, ys);
-          if (r !== null) {
-            pairSums[i][j] += r;
-            pairCounts[i][j]++;
-          }
+        if (r !== null) {
+          pairSums[i][j] += r;
+          pairCounts[i][j]++;
         }
       }
     }
@@ -976,6 +1137,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
       lookback,
       scoreMode,
       scoreModeLabel: SCORE_WEIGHT_MODES[scoreMode].label,
+      adaptiveFallback: false,
       marketWeather: null,
       factorWeights: {},
       leaderboard: [],
@@ -1029,7 +1191,6 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
 
   const latestTs = timeline.length ? timeline[timeline.length - 1] : prepared[0].series[prepared[0].series.length - 1].ts;
   const marketWeather = detectMarketWeather(prepared, latestTs, assetClass);
-  const { rawWeights, normalizedWeights } = resolveFactorWeights(activeFactorKeys, scoreMode, marketWeather);
 
   // 1. Latest cross-section per asset
   const coinRows = prepared.map(coin => {
@@ -1092,22 +1253,6 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
       row.percentiles[meta.key] = total > 1 ? ((total - rank) / (total - 1)) * 100 : 100;
     });
     topSymbolsByFactor[meta.key] = valid.slice(0, 3).map(row => row.symbol);
-  }
-
-  for (const row of coinRows) {
-    row.af1118Score = weightedPercentileMean(row.percentiles, CORE_KEYS, rawWeights);
-    row.compositeScore = weightedPercentileMean(row.percentiles, activeFactorKeys, rawWeights);
-    row.equalScore = weightedPercentileMean(row.percentiles, activeFactorKeys, equalRawWeights);
-    // Low overall momentum rank, yet behavioral rejection (SEQ10) + contrarian/defensive signal already strong.
-    const seqStrong = Number.isFinite(row.percentiles.seq) && row.percentiles.seq >= 70;
-    const contrarianStrong = assetClass === 'crypto'
-      ? ((Number.isFinite(row.percentiles.carry) && row.percentiles.carry >= 70)
-        || (Number.isFinite(row.percentiles.smartls) && row.percentiles.smartls >= 70)
-        || (Number.isFinite(row.percentiles.oidiv) && row.percentiles.oidiv >= 70)
-        || (!Number.isFinite(row.percentiles.carry) && Number.isFinite(row.percentiles.dti) && row.percentiles.dti >= 70))
-      : ((Number.isFinite(row.percentiles.dti) && row.percentiles.dti >= 70)
-        || (Number.isFinite(row.percentiles.cmf) && row.percentiles.cmf >= 70));
-    row.reversalWatch = Number.isFinite(row.compositeScore) && row.compositeScore < 55 && seqStrong && contrarianStrong;
   }
 
   // 2. Rolling factor evaluation over the last `lookback` strictly-confirmed dates
@@ -1205,9 +1350,9 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
 
     return {
       ...meta,
-      weight: normalizedWeights[meta.key] ?? 0,
-      rawWeight: rawWeights[meta.key] ?? 1,
-      observationOnly: (rawWeights[meta.key] ?? 1) === 0,
+      weight: 0,
+      rawWeight: 1,
+      observationOnly: false,
       periods: ics.length,
       meanIC,
       icir,
@@ -1232,6 +1377,38 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
       topSymbols: topSymbolsByFactor[meta.key] || [],
     };
   });
+
+  // 3. Resolve factor weights (strictly causal: uses confirmed historical leaderboard stats for 'adaptive')
+  const { rawWeights, normalizedWeights, adaptiveFallback } = resolveFactorWeights(
+    activeFactorKeys,
+    scoreMode,
+    marketWeather,
+    leaderboard,
+    { horizon },
+  );
+
+  for (const item of leaderboard) {
+    item.weight = normalizedWeights[item.key] ?? 0;
+    item.rawWeight = rawWeights[item.key] ?? 1;
+    item.observationOnly = (rawWeights[item.key] ?? 1) === 0;
+  }
+
+  for (const row of coinRows) {
+    row.af1118Score = weightedPercentileMean(row.percentiles, CORE_KEYS, rawWeights)
+      ?? weightedPercentileMean(row.percentiles, CORE_KEYS, equalRawWeights);
+    row.compositeScore = weightedPercentileMean(row.percentiles, activeFactorKeys, rawWeights);
+    row.equalScore = weightedPercentileMean(row.percentiles, activeFactorKeys, equalRawWeights);
+    // Low overall momentum rank, yet behavioral rejection (SEQ10) + contrarian/defensive signal already strong.
+    const seqStrong = Number.isFinite(row.percentiles.seq) && row.percentiles.seq >= 70;
+    const contrarianStrong = assetClass === 'crypto'
+      ? ((Number.isFinite(row.percentiles.carry) && row.percentiles.carry >= 70)
+        || (Number.isFinite(row.percentiles.smartls) && row.percentiles.smartls >= 70)
+        || (Number.isFinite(row.percentiles.oidiv) && row.percentiles.oidiv >= 70)
+        || (!Number.isFinite(row.percentiles.carry) && Number.isFinite(row.percentiles.dti) && row.percentiles.dti >= 70))
+      : ((Number.isFinite(row.percentiles.dti) && row.percentiles.dti >= 70)
+        || (Number.isFinite(row.percentiles.cmf) && row.percentiles.cmf >= 70));
+    row.reversalWatch = Number.isFinite(row.compositeScore) && row.compositeScore < 55 && seqStrong && contrarianStrong;
+  }
 
   const metricForSort = item => {
     if (sortBy === 'tstat') return item.tStat ?? -Infinity;
@@ -1260,6 +1437,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
     lookback,
     scoreMode,
     scoreModeLabel: SCORE_WEIGHT_MODES[scoreMode].label,
+    adaptiveFallback,
     marketWeather,
     factorWeights: normalizedWeights,
     leaderboard,

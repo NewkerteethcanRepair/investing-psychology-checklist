@@ -7,7 +7,10 @@ export const BINANCE_SPOT_HOSTS = ['https://data-api.binance.vision', 'https://a
 
 export const STABLE_BASES = new Set([
   'USDT', 'USDC', 'FDUSD', 'DAI', 'TUSD', 'USDE', 'PYUSD', 'USDG', 'EUR', 'EURT',
-  'BUSD', 'USDP', 'RLUSD', 'WBTC', 'STETH', 'WETH', 'WEETH', 'WSTETH',
+  'BUSD', 'USDP', 'RLUSD', 'USDS', 'SUSDS', 'SUSDE', 'USD1', 'USDT0', 'BSCUSD',
+  'USDD', 'FRAX', 'CRVUSD', 'GHO', 'USDF', 'USDY', 'OUSG', 'BUIDL',
+  'WBTC', 'STETH', 'WETH', 'WEETH', 'WSTETH', 'CBBTC', 'CBETH', 'RETH', 'EZETH',
+  'RSETH', 'LBTC', 'FBTC', 'TBTC', 'SOLVBTC', 'WBNB', 'BNSOL', 'JITOSOL', 'MSOL',
 ]);
 
 // Known tokenized stock / equity / index / TradFi contracts listed on OKX & Binance SWAP.
@@ -404,7 +407,7 @@ export function createMarketExchange({
     return { rows, hostIndex };
   }
 
-  async function fetchOkxDerivatives(instIds = [], { preferredHostIndex = 0, pages = 2, batchSize = 3, batchDelayMs = 200 } = {}) {
+  async function fetchOkxDerivatives(instIds = [], { preferredHostIndex = 0, pages = 2, batchSize = 2, batchDelayMs = 150 } = {}) {
     const unique = [...new Set(instIds.filter(id => typeof id === 'string' && id.endsWith('-USDT-SWAP')))];
     const derivatives = {};
     let hostIndex = preferredHostIndex;

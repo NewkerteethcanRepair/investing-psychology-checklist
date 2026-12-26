@@ -209,7 +209,11 @@
             size="small"
           >
             <el-option
-              label="大盘天气自适应（推荐）"
+              label="实盘有效加权（推荐 · 按 NW t 值）"
+              value="adaptive"
+            />
+            <el-option
+              label="大盘天气自适应"
               value="regime"
             />
             <el-option
@@ -360,7 +364,11 @@
             :show-after="120"
           >
             <span class="weather-bar-rule">
-              {{ evalOpts.scoreMode === 'regime' ? '已自动切换配比 · 查看判定规则' : '当前非天气模式 · 仅作参考' }}
+              {{ evalOpts.scoreMode === 'regime'
+                ? '已按天气切换配比 · 查看判定规则'
+                : evalOpts.scoreMode === 'adaptive'
+                  ? (report.adaptiveFallback ? '无正 t 值因子 · 已回退天气配比' : '当前按实盘 NW t 值配权 · 天气作仓位参考')
+                  : '当前非天气模式 · 仅作参考' }}
             </span>
           </el-tooltip>
         </div>
@@ -371,7 +379,7 @@
             <div>
               <h3>1. {{ activeFactorMeta.length }} 因子风格与统计检验榜（{{ query.assetClass === 'stock' ? '股票合约池 · 纯 AF_1118' : '加密货币蓝筹池' }} · 主近 {{ evalOpts.lookback }} 日 / 辅近 30 日 · T+{{ evalOpts.horizon }}）</h3>
               <small>
-                主窗口近 {{ evalOpts.lookback }} 日（T+{{ evalOpts.horizon }}，Newey-West lag={{ Math.max(0, evalOpts.horizon - 1) }}）检验长期有效性（仅用已收盘日线），近 30 日 IC 作为当下风格顺逆风辅助参考；下方综合分当前采用「{{ activeScoreModeMeta.label }}」（{{ activeScoreModeMeta.description }}，不依赖 T+N）。
+                主窗口近 {{ evalOpts.lookback }} 日（T+{{ evalOpts.horizon }}，Newey-West lag={{ Math.max(0, evalOpts.horizon - 1) }}）检验长期有效性（仅用已收盘日线），近 30 日 IC 作为当下风格顺逆风辅助参考；下方综合分当前采用「{{ activeScoreModeMeta.label }}」（{{ activeScoreModeMeta.description }}）。
               </small>
             </div>
             <el-radio-group
@@ -1449,7 +1457,7 @@ const evalOpts = reactive({
   scoreMode: readPreferredScoreMode(),
 });
 
-const activeScoreModeMeta = computed(() => SCORE_WEIGHT_MODES[evalOpts.scoreMode] || SCORE_WEIGHT_MODES.regime);
+const activeScoreModeMeta = computed(() => SCORE_WEIGHT_MODES[evalOpts.scoreMode] || SCORE_WEIGHT_MODES.adaptive);
 const observationSet = new Set(OBSERVATION_FACTOR_KEYS);
 
 const weatherRuleTooltip = computed(() => {
@@ -1462,6 +1470,9 @@ watch(() => evalOpts.scoreMode, mode => {
 });
 
 function isObservationFactor(key) {
+  if (evalOpts.scoreMode === 'adaptive') {
+    return report.value?.factorWeights?.[key] === 0;
+  }
   return evalOpts.scoreMode === 'core' && observationSet.has(key);
 }
 
