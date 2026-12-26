@@ -18,7 +18,7 @@ import {
 
 export { MEME_BASES, STOCK_EQUITY_ORDER };
 
-const CACHE_PREFIX = 'alpha-factors:bluechip:v12:';
+const CACHE_PREFIX = 'alpha-factors:bluechip:v13:';
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const MCAP_CACHE_KEY = 'alpha-factors:mcap-rank:v5';
 const MCAP_CACHE_TTL_MS = 60 * 60 * 1000;
@@ -199,18 +199,54 @@ async function fetchSingleExchange(exchangeName, params, refresh) {
   }
 }
 
+async function topUpMissingSymbols(exchangeName, payload, params) {
+  const missing = Array.isArray(payload?.missingSymbols) ? payload.missingSymbols.filter(Boolean) : [];
+  if (!missing.length || !Array.isArray(payload.coins)) return payload;
+
+  const byInst = new Map(payload.coins.map(c => [c.instId, c]));
+  const stillMissing = [];
+  for (let i = 0; i < missing.length; i += 8) {
+    await new Promise(resolve => setTimeout(resolve, 600));
+    const slice = missing.slice(i, i + 8);
+    try {
+      const retry = await fetchSingleExchange(
+        exchangeName,
+        { ...params, limit: slice.length, symbols: slice.join(',') },
+        true,
+      );
+      for (const coin of retry?.coins || []) {
+        if (coin?.instId && !byInst.has(coin.instId)) byInst.set(coin.instId, coin);
+      }
+      const recovered = new Set((retry?.coins || []).map(c => c.symbol));
+      for (const sym of slice) {
+        if (!recovered.has(sym)) stillMissing.push(sym);
+      }
+    } catch {
+      stillMissing.push(...slice);
+    }
+  }
+
+  const coins = [...byInst.values()];
+  const partial = Number.isFinite(payload.requestedCount)
+    ? coins.length < payload.requestedCount
+    : stillMissing.length > 0;
+  return { ...payload, coins, missingSymbols: stillMissing, partial };
+}
+
 async function fetchExchangeChunked(exchangeName, symbolList, params, refresh) {
   if (!symbolList.length) {
-    return fetchSingleExchange(exchangeName, params, refresh);
+    const payload = await fetchSingleExchange(exchangeName, params, refresh);
+    return topUpMissingSymbols(exchangeName, payload, params);
   }
   // Pass the full ranked candidate list in one request so the exchange adapter matches
   // against live tickers and only fetches K-lines for the top `params.limit` listed coins.
   if (symbolList.length <= 60) {
-    return fetchSingleExchange(
+    const payload = await fetchSingleExchange(
       exchangeName,
       { ...params, limit: params.limit, symbols: symbolList.join(',') },
       refresh,
     );
+    return topUpMissingSymbols(exchangeName, payload, params);
   }
   const chunkSize = 40;
   const chunks = [];
@@ -404,7 +440,8 @@ export async function loadMarketUniverse({
   let mcapSource = 'custom';
   if (!customList.length) {
     if (cls === 'stock') {
-      targetSymbols = STOCK_EQUITY_ORDER.slice(0, Math.min(STOCK_EQUITY_ORDER.length, clampedLimit + 15));
+      // Leave targetSymbols empty so selectOkxTickers scans every STOCK_EQUITY_SET ticker listed on OKX.
+      targetSymbols = [];
       mcapSource = 'stock-equity';
     } else {
       const mcap = await loadCryptoMarketCapUniverse({
@@ -458,12 +495,19 @@ export async function loadMarketUniverse({
   const coins = mergeExchangePayloads(okxPayload, binancePayload, {
     instType,
     limit: clampedLimit,
-    rankOrder: targetSymbols,
+    rankOrder: cls === 'stock' && !customList.length ? STOCK_EQUITY_ORDER : targetSymbols,
     mcapMap,
     okxDerivatives,
   });
 
-  if (cls === 'crypto' && !customList.length && minMcap > 0 && coins.length < clampedLimit) {
+  const isPartialFetch = Boolean(
+    okxPayload && (okxPayload.partial || (Number.isFinite(okxPayload.requestedCount) && okxPayload.coins.length < okxPayload.requestedCount))
+  );
+  if (isPartialFetch) {
+    warnings.push(
+      `OKX 行情接口触发瞬时限流，本次已补拉后共加载 ${okxPayload.coins.length} / ${okxPayload.requestedCount} 个标的，稍后点「刷新实时数据」可补齐。`
+    );
+  } else if (cls === 'crypto' && !customList.length && minMcap > 0 && coins.length < clampedLimit) {
     warnings.push(
       `当前市值 ≥ $${Math.round(minMcap / 1e8)} 亿且支持 ${mode === 'binance' ? 'Binance' : 'OKX'} ${instType} 的非 Meme 蓝筹共 ${coins.length} 个（如需凑满 ${clampedLimit} 个，可将「最低市值门槛」调低至 ≥ $10 亿或不限）。`
     );
@@ -483,9 +527,6 @@ export async function loadMarketUniverse({
     coins,
   };
 
-  const isPartialFetch = Boolean(
-    okxPayload && (okxPayload.partial || (Number.isFinite(okxPayload.requestedCount) && okxPayload.coins.length < okxPayload.requestedCount))
-  );
   if (!isPartialFetch) {
     writeCached(params, payload);
   }

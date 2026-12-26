@@ -20,6 +20,8 @@ export const STOCK_EQUITY_ORDER = [
   'ARM', 'SMCI', 'BABA', 'PDD', 'JD', 'NIO', 'SPY', 'QQQ', 'SPX', 'NDX',
   'ANTHROPIC', 'OPENAI', 'SPACEX', 'GME', 'AMC', 'UBER', 'DIS', 'JPM', 'WMT', 'COST',
   'MCD', 'KO', 'RIOT', 'MARA', 'CLSK', 'SNAP',
+  'LLY', 'V', 'MA', 'UNH', 'CRM', 'ASML', 'QCOM', 'ADBE', 'CSCO', 'MRVL',
+  'CRWD', 'PANW', 'SHOP', 'PYPL', 'SOFI', 'RDDT', 'RKLB', 'APP', 'SNDK', 'XYZ',
 ];
 export const STOCK_EQUITY_SET = new Set(STOCK_EQUITY_ORDER);
 
@@ -242,13 +244,16 @@ export function createMarketExchange({
   async function fetchOkxJson(path, preferredHostIndex = 0) {
     const order = preferredHostIndex === 0 ? [0, 1] : [1, 0];
     let lastError = null;
-    for (const hostIndex of order) {
+    for (let idx = 0; idx < order.length; idx++) {
+      const hostIndex = order[idx];
       const url = OKX_HOSTS[hostIndex] + path;
-      for (let attempt = 0; attempt < 3; attempt++) {
+      // Retry 429 once on the primary host, then try the fallback host once (<=3 subrequests total).
+      const maxAttempts = idx === 0 ? 2 : 1;
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
         try {
           const res = await fetchImpl(url, reqInit);
-          if (res.status === 429 && attempt < 2) {
-            await sleep(attempt === 0 ? 400 : 850);
+          if (res.status === 429 && attempt + 1 < maxAttempts) {
+            await sleep(450);
             continue;
           }
           if (!res.ok) {
@@ -307,7 +312,7 @@ export function createMarketExchange({
     customSymbols = [],
     excludeMeme = true,
     batchSize = 4,
-    batchDelayMs = 150,
+    batchDelayMs = 220,
   } = {}) {
     const { data: tickers, hostIndex, host } = await fetchOkxJson(`/api/v5/market/tickers?instType=${instType}`);
     const targets = selectOkxTickers(tickers, instType, assetClass, limit, customSymbols, excludeMeme);
@@ -318,35 +323,26 @@ export function createMarketExchange({
     }
 
     const coinsByInst = new Map();
+    const failedTargets = [];
     let currentHostIndex = hostIndex;
-    const runPass = async list => {
-      const failed = [];
-      for (let i = 0; i < list.length; i += batchSize) {
-        const slice = list.slice(i, i + batchSize);
-        const settled = await Promise.all(slice.map(async target => {
-          try {
-            const path = `/api/v5/market/candles?instId=${encodeURIComponent(target.instId)}&bar=1Dutc&limit=${bars}`;
-            const { data, hostIndex: usedHost } = await fetchOkxJson(path, currentHostIndex);
-            currentHostIndex = usedHost;
-            const candles = compactOkxCandles(data);
-            return candles.length ? { ok: true, item: { ...target, candles } } : { ok: false, target };
-          } catch {
-            return { ok: false, target };
-          }
-        }));
-        for (const res of settled) {
-          if (res.ok) coinsByInst.set(res.item.instId, res.item);
-          else failed.push(res.target);
+    for (let i = 0; i < targets.length; i += batchSize) {
+      const slice = targets.slice(i, i + batchSize);
+      const settled = await Promise.all(slice.map(async target => {
+        try {
+          const path = `/api/v5/market/candles?instId=${encodeURIComponent(target.instId)}&bar=1Dutc&limit=${bars}`;
+          const { data, hostIndex: usedHost } = await fetchOkxJson(path, currentHostIndex);
+          currentHostIndex = usedHost;
+          const candles = compactOkxCandles(data);
+          return candles.length ? { ok: true, item: { ...target, candles } } : { ok: false, target };
+        } catch {
+          return { ok: false, target };
         }
-        if (i + batchSize < list.length && batchDelayMs > 0) await sleep(batchDelayMs);
+      }));
+      for (const res of settled) {
+        if (res.ok) coinsByInst.set(res.item.instId, res.item);
+        else failedTargets.push(res.target);
       }
-      return failed;
-    };
-
-    const missed = await runPass(targets);
-    if (missed.length && missed.length <= 10) {
-      if (batchDelayMs > 0) await sleep(Math.max(300, batchDelayMs * 2));
-      await runPass(missed);
+      if (i + batchSize < targets.length && batchDelayMs > 0) await sleep(batchDelayMs);
     }
 
     const coins = targets.map(t => coinsByInst.get(t.instId)).filter(Boolean);
@@ -363,6 +359,7 @@ export function createMarketExchange({
       bars,
       host: OKX_HOSTS[currentHostIndex] || host,
       requestedCount: targets.length,
+      missingSymbols: failedTargets.map(t => t.symbol),
       fetchedAt: new Date(now()).toISOString(),
       coins,
     };
