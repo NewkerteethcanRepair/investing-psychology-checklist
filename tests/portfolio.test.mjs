@@ -186,3 +186,31 @@ const netRows = holdingRows([
 const netSummary = summarizePortfolio({ rows: netRows, equity: '5000', floating: '0', limit: '5' });
 assert.equal(netSummary.stopNetPnl, -3);
 assert.ok(Math.abs(netSummary.totalStopNetPnl - (-19.6)) < 1e-9);
+
+// Same-side crypto concentration alert (3 crypto longs => concentrated; adding matching shorts => hedged).
+const threeCryptoLongs = [
+  { id: 'c1', asset: 'BTC', direction: '做多', notional: 2000, margin: 1000, stopPnl: -60, risk: 60 },
+  { id: 'c2', asset: 'ETH', direction: '做多', notional: 1500, margin: 750, stopPnl: -50, risk: 50 },
+  { id: 'c3', asset: 'SOL', direction: '做多', notional: 1500, margin: 750, stopPnl: -50, risk: 50 },
+];
+const conc = summarizePortfolio({ rows: threeCryptoLongs, equity: '10000', floating: '0', limit: '5' });
+assert.equal(conc.longCount, 3);
+assert.equal(conc.shortCount, 0);
+assert.equal(conc.netNotional, 5000);
+assert.equal(conc.netExposurePct, 100);
+assert.equal(conc.sameSideCryptoMax, 3);
+assert.equal(conc.sameSideConcentrated, true);
+assert.equal(conc.isHedged, false);
+
+const hedgedRows = [
+  ...threeCryptoLongs,
+  { id: 'c4', asset: 'DOGE', direction: '做空', notional: 2000, margin: 1000, stopPnl: -60, risk: 60 },
+  { id: 'c5', asset: 'ADA', direction: '做空', notional: 2000, margin: 1000, stopPnl: -60, risk: 60 },
+];
+const hedged = summarizePortfolio({ rows: hedgedRows, equity: '10000', floating: '0', limit: '5' });
+assert.equal(hedged.longNotional, 5000);
+assert.equal(hedged.shortNotional, 4000);
+assert.equal(hedged.netNotional, 1000);
+assert.ok(Math.abs(hedged.netExposurePct - (1000 / 9000) * 100) < 1e-9);
+assert.equal(hedged.sameSideConcentrated, false);
+assert.equal(hedged.isHedged, true);

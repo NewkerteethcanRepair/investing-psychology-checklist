@@ -28,6 +28,7 @@
         :audit="audit"
         section="money"
       />
+      <FactorReviewAttribution :audit="audit" />
       <PlanDeviation :audit="audit" />
       <div id="review-reconciliation" />
     </div>
@@ -36,6 +37,7 @@
 
 <script setup>
 import ReviewReport from './ReviewReport.vue';
+import FactorReviewAttribution from './FactorReviewAttribution.vue';
 import PlanDeviation from './PlanDeviation.vue';
 import TradeDateFilter from './TradeDateFilter.vue';
 import { journalDates } from '../composables/journalDates';

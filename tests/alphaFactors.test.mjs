@@ -30,8 +30,8 @@ import {
 const DAY_MS = 86400000;
 const BASE_TS = Date.UTC(2026, 0, 1);
 
-// 0. All 10 factors present (AF_1118 5 core + RESMOM20 + CARRY3D + OIDIV5 + SMARTLS + VOLC).
-assert.deepEqual(FACTOR_META.map(m => m.key), ['brk', 'rm12', 'seq', 'cmf', 'dti', 'resmom', 'carry', 'oidiv', 'smartls', 'volc']);
+// 0. All 9 factors present (AF_1118 5 core + RESMOM20 + OIDIV5 + SMARTLS + VOLC; CARRY3D removed).
+assert.deepEqual(FACTOR_META.map(m => m.key), ['brk', 'rm12', 'seq', 'cmf', 'dti', 'resmom', 'oidiv', 'smartls', 'volc']);
 
 // 1. Parse both OKX and Binance candles with confirm flags.
 const parsedFull = parseOkxCandles([
@@ -140,7 +140,7 @@ assert.ok(!cryptoDemo.coins.some(c => ['NVDA', 'TSLA', 'AAPL', 'SHIB', 'DOGE', '
 const cryptoEval = evaluateFactorUniverse(cryptoDemo.coins, { assetClass: 'crypto', weightRecent: true, horizon: 7, lookback: 120, sortBy: 'tstat' });
 assert.equal(cryptoEval.coinCount, 15);
 assert.equal(cryptoEval.dualExchangeCount, 15);
-assert.equal(cryptoEval.leaderboard.length, 10);
+assert.equal(cryptoEval.leaderboard.length, 9);
 assert.ok(cryptoEval.leaderboard.every(f => Number.isFinite(f.meanIC) && Number.isFinite(f.tStat) && Number.isFinite(f.pValue)));
 
 const stockDemo = buildDemoUniverse({ assetClass: 'stock', exchangeMode: 'fused', instType: 'SWAP', limit: 15, bars: 300 });
@@ -150,7 +150,7 @@ const stockEval = evaluateFactorUniverse(stockDemo.coins, { assetClass: 'stock',
 assert.equal(stockEval.coinCount, 15);
 assert.equal(stockEval.leaderboard.length, 5);
 assert.deepEqual(stockEval.leaderboard.map(f => f.key).sort(), ['brk', 'cmf', 'dti', 'rm12', 'seq']);
-assert.ok(stockEval.coins.every(c => c.resmom === null && c.carry === null && c.oidiv === null && c.smartls === null && c.volc === null));
+assert.ok(stockEval.coins.every(c => c.resmom === null && c.oidiv === null && c.smartls === null && c.volc === null));
 
 // 7. Unconfirmed forming bar (closedOnly=false) never leaks into historical leaderboard.
 const withForming = cryptoDemo.coins.map((coin, idx) => {
@@ -211,7 +211,7 @@ const btcMatch = lookupFactorInPools(livePools, 'btc-usdt-swap');
 assert.ok(btcMatch);
 assert.equal(btcMatch.symbol, 'BTC');
 assert.equal(btcMatch.assetClass, 'crypto');
-assert.equal(btcMatch.factorMeta.length, 10);
+assert.equal(btcMatch.factorMeta.length, 9);
 
 const nvdaMatch = lookupFactorInPools(livePools, 'nvda');
 assert.ok(nvdaMatch);
@@ -424,12 +424,11 @@ for (const c of stockEqual.coins) {
 const cryptoCore = evaluateFactorUniverse(cryptoDemo.coins, { assetClass: 'crypto', scoreMode: 'core', horizon: 5, lookback: 60 });
 assert.equal(cryptoCore.factorWeights.cmf, 0);
 assert.equal(cryptoCore.factorWeights.dti, 0);
-assert.ok(Math.abs(cryptoCore.factorWeights.brk - 1 / 8) < 1e-12);
-assert.ok(Math.abs(cryptoCore.factorWeights.resmom - 1 / 8) < 1e-12);
-assert.ok(Math.abs(cryptoCore.factorWeights.carry - 1 / 8) < 1e-12);
-assert.ok(Math.abs(cryptoCore.factorWeights.oidiv - 1 / 8) < 1e-12);
-assert.ok(Math.abs(cryptoCore.factorWeights.smartls - 1 / 8) < 1e-12);
-assert.ok(Math.abs(cryptoCore.factorWeights.volc - 1 / 8) < 1e-12);
+assert.ok(Math.abs(cryptoCore.factorWeights.brk - 1 / 7) < 1e-12);
+assert.ok(Math.abs(cryptoCore.factorWeights.resmom - 1 / 7) < 1e-12);
+assert.ok(Math.abs(cryptoCore.factorWeights.oidiv - 1 / 7) < 1e-12);
+assert.ok(Math.abs(cryptoCore.factorWeights.smartls - 1 / 7) < 1e-12);
+assert.ok(Math.abs(cryptoCore.factorWeights.volc - 1 / 7) < 1e-12);
 assert.equal(liveSnap.scoreMode, 'adaptive');
 
 // 11. Real-time market weather weighting ('regime'): zero-lag trend vs defensive switch.
@@ -462,7 +461,7 @@ assert.ok(Math.abs(bullEval.factorWeights.brk - REGIME_RAW_WEIGHTS.trend.brk / t
 const bearEval = evaluateFactorUniverse(makeTrendCoins(-0.006, 0.03), { assetClass: 'crypto', scoreMode: 'regime', horizon: 5, lookback: 30 });
 assert.equal(bearEval.marketWeather.state, 'defensive');
 assert.ok(bearEval.factorWeights.dti > bearEval.factorWeights.brk);
-assert.ok(bearEval.factorWeights.carry > bearEval.factorWeights.brk);
+assert.ok(bearEval.factorWeights.smartls > bearEval.factorWeights.brk);
 const defSum = Object.values(REGIME_RAW_WEIGHTS.defensive).reduce((a, b) => a + b, 0);
 assert.ok(Math.abs(bearEval.factorWeights.dti - REGIME_RAW_WEIGHTS.defensive.dti / defSum) < 1e-12);
 
@@ -553,4 +552,78 @@ const allNeg = resolveFactorWeights(['brk', 'dti'], 'adaptive', { state: 'defens
 assert.equal(allNeg.adaptiveFallback, true);
 assert.ok(allNeg.normalizedWeights.dti > allNeg.normalizedWeights.brk);
 
-console.log('Alpha factors (10-factor crypto / 5-factor stock split + OI/SMARTLS/VOLC + adaptive NW-t weighting + regime weather + MAE + 4H/1H entry timing) tests passed.');
+// 14. Short-side 4H/1H anti-chase timing & closed-trade factor snapshot attribution.
+const shortOverheatedHint = summarizeTimingHint(
+  { ...hotTiming, stretch4hAtr: -2.4, trigger1hShort: 'extended', ema20_4h: 112 },
+  { direction: '做空', score1d: 18 },
+);
+assert.equal(shortOverheatedHint.badge, '过热别追');
+assert.equal(shortOverheatedHint.tagType, 'danger');
+
+import { buildFactorAttribution } from '../src/composables/factorAttribution.mjs';
+
+const attrReport = buildFactorAttribution([
+  {
+    id: 'a1',
+    date: '2026-12-20',
+    direction: '做多',
+    status: 'closed',
+    psychology: {
+      decisionCheck: {
+        action: 'entry',
+        plan: { riskAtStop: '100 USD' },
+        factorSnapshot: { compositeScore: 82, weatherState: 'trend', timing: { verdict: 'ready' } },
+      },
+      processReview: { archivedAt: '2026-12-21T00:00:00Z', outcome: 'followed', actualPnl: 250 },
+    },
+  },
+  {
+    id: 'a2',
+    date: '2026-12-21',
+    direction: '做空',
+    status: 'closed',
+    psychology: {
+      decisionCheck: {
+        action: 'entry',
+        plan: { riskAtStop: '100 USD' },
+        factorSnapshot: { compositeScore: 18, weatherState: 'defensive', timing: { verdict: 'avoid' } },
+      },
+      processReview: { archivedAt: '2026-12-22T00:00:00Z', outcome: 'followed', actualPnl: -120 },
+    },
+  },
+  {
+    id: 'a3',
+    date: '2026-12-22',
+    direction: '做多',
+    status: 'closed',
+    psychology: {
+      decisionCheck: {
+        action: 'entry',
+        plan: { riskAtStop: '100 USD' },
+        factorSnapshot: { compositeScore: 22, weatherState: 'defensive', timing: { verdict: 'avoid' } },
+      },
+      processReview: { archivedAt: '2026-12-23T00:00:00Z', outcome: 'deviated', actualPnl: -80 },
+    },
+  },
+  {
+    id: 'a4',
+    date: '2026-12-22',
+    direction: '做多',
+    status: 'closed',
+    psychology: {
+      decisionCheck: { action: 'entry', plan: { riskAtStop: '100 USD' } },
+      processReview: { archivedAt: '2026-12-23T00:00:00Z', outcome: 'followed', actualPnl: 50 },
+    },
+  },
+]);
+assert.equal(attrReport.settledCount, 4);
+assert.equal(attrReport.withSnapshotCount, 3);
+assert.equal(attrReport.byTiming.find(r => r.key === 'ready').net, 250);
+assert.equal(attrReport.byTiming.find(r => r.key === 'avoid').net, -200);
+assert.equal(attrReport.byAlignment.find(r => r.key === 'aligned').count, 2); // a1 long >=65 & a2 short <=35
+assert.equal(attrReport.byAlignment.find(r => r.key === 'counter').net, -80);
+assert.equal(attrReport.byWeather.find(r => r.key === 'trend').net, 250);
+assert.equal(attrReport.byWeather.find(r => r.key === 'defensive').net, -200);
+assert.match(attrReport.headline, /过热别追/);
+
+console.log('Alpha factors (9-factor crypto / 5-factor stock split + OI/SMARTLS/VOLC + adaptive NW-t weighting + short timing + factor attribution) tests passed.');

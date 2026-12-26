@@ -1,7 +1,7 @@
 // Browser-side market adapter: Worker-first with direct-exchange fallback via shared
 // `marketExchange.mjs`, localStorage caching, CoinGecko market-cap ranking, and dual-exchange fusion.
 
-import { parseBinanceCandles, parseFundingHistory, parseOkxCandles, parseTimeValueSeries } from './factors.mjs';
+import { parseBinanceCandles, parseOkxCandles, parseTimeValueSeries } from './factors.mjs';
 import { computeEntryTiming } from './entryTiming.mjs';
 import {
   COMMODITY_SET,
@@ -18,9 +18,9 @@ import {
 
 export { MEME_BASES, STOCK_EQUITY_ORDER };
 
-const CACHE_PREFIX = 'alpha-factors:bluechip:v10:';
+const CACHE_PREFIX = 'alpha-factors:bluechip:v12:';
 const CACHE_TTL_MS = 10 * 60 * 1000;
-const MCAP_CACHE_KEY = 'alpha-factors:mcap-rank:v4';
+const MCAP_CACHE_KEY = 'alpha-factors:mcap-rank:v5';
 const MCAP_CACHE_TTL_MS = 60 * 60 * 1000;
 const TIMING_CACHE_TTL_MS = 2 * 60 * 1000;
 
@@ -235,38 +235,6 @@ async function fetchExchangeChunked(exchangeName, symbolList, params, refresh) {
   return { ...meta, coins: allCoins };
 }
 
-async function fetchFundingForExchange(exchangeName, coins, refresh) {
-  const ids = coins.map(c => c.instId).filter(Boolean);
-  if (!ids.length) return {};
-
-  const chunkSize = 25;
-  const funding = {};
-  const paramKey = exchangeName === 'okx' ? 'instIds' : 'symbols';
-
-  for (let i = 0; i < ids.length; i += chunkSize) {
-    const chunk = ids.slice(i, i + chunkSize);
-    const q = new URLSearchParams({ [paramKey]: chunk.join(',') });
-    if (refresh) q.set('refresh', '1');
-    let loaded = false;
-    try {
-      const res = await fetch(`/api/factors/${exchangeName}/funding?${q.toString()}`, { cache: 'no-store' });
-      const json = await res.json().catch(() => null);
-      if (res.ok && json?.funding) {
-        Object.assign(funding, json.funding);
-        loaded = true;
-      }
-    } catch { /* fallback below */ }
-
-    if (!loaded) {
-      const directFunding = exchangeName === 'okx'
-        ? await directExchange.fetchOkxFunding(chunk, { batchSize: 4, batchDelayMs: 120 })
-        : await directExchange.fetchBinanceFunding(chunk, { batchSize: 4, batchDelayMs: 120 });
-      Object.assign(funding, directFunding);
-    }
-  }
-  return funding;
-}
-
 async function fetchDerivativesForOkx(coins, refresh) {
   const ids = coins.map(c => c.instId).filter(id => typeof id === 'string' && id.endsWith('-USDT-SWAP'));
   if (!ids.length) return {};
@@ -307,15 +275,13 @@ function mergeExchangePayloads(okxPayload, binancePayload, {
   limit,
   rankOrder = [],
   mcapMap = new Map(),
-  okxFunding = {},
-  binanceFunding = {},
   okxDerivatives = {},
 }) {
   const suffix = instType === 'SWAP' ? '-USDT-SWAP' : '-USDT';
   const bySymbol = new Map();
   const mcapRank = new Map(rankOrder.map((sym, idx) => [sym, idx + 1]));
 
-  const ingest = (payload, exName, fundingMap, derivMap = {}) => {
+  const ingest = (payload, exName, derivMap = {}) => {
     if (!payload?.coins) return;
     for (const coin of payload.coins) {
       const symbol = coin.symbol || String(coin.instId || '').split('-')[0];
@@ -331,7 +297,6 @@ function mergeExchangePayloads(okxPayload, binancePayload, {
           vols: [],
           volByExchange: {},
           exchanges: {},
-          fundingByExchange: {},
           derivativesByExchange: {},
         });
       }
@@ -343,10 +308,6 @@ function mergeExchangePayloads(okxPayload, binancePayload, {
         entry.volByExchange[exName] = Number(coin.volCcy24h);
       }
       entry.exchanges[exName] = coin.candles;
-      const fRows = fundingMap[coin.instId];
-      if (Array.isArray(fRows) && fRows.length) {
-        entry.fundingByExchange[exName] = fRows;
-      }
       const dItem = derivMap[coin.instId];
       if (dItem && (dItem.oi?.length || dItem.topPos?.length || dItem.allAcct?.length)) {
         entry.derivativesByExchange[exName] = dItem;
@@ -354,8 +315,8 @@ function mergeExchangePayloads(okxPayload, binancePayload, {
     }
   };
 
-  ingest(okxPayload, 'okx', okxFunding, okxDerivatives);
-  ingest(binancePayload, 'binance', binanceFunding);
+  ingest(okxPayload, 'okx', okxDerivatives);
+  ingest(binancePayload, 'binance');
 
   const merged = [...bySymbol.values()].map(entry => ({
     symbol: entry.symbol,
@@ -367,7 +328,6 @@ function mergeExchangePayloads(okxPayload, binancePayload, {
     volCcy24h: entry.vols.length ? entry.vols.reduce((a, b) => a + b, 0) / entry.vols.length : null,
     volByExchange: entry.volByExchange,
     exchanges: entry.exchanges,
-    fundingByExchange: entry.fundingByExchange,
     derivativesByExchange: entry.derivativesByExchange,
   }));
 
@@ -393,10 +353,6 @@ function hydrateCachedPayload(payload) {
           exchanges[exName] = raw || [];
         }
       }
-      const fundingByExchange = {};
-      for (const [exName, raw] of Object.entries(coin.fundingByExchange || {})) {
-        fundingByExchange[exName] = parseFundingHistory(raw);
-      }
       const derivativesByExchange = {};
       for (const [exName, raw] of Object.entries(coin.derivativesByExchange || {})) {
         if (!raw || typeof raw !== 'object') continue;
@@ -406,7 +362,7 @@ function hydrateCachedPayload(payload) {
           allAcct: parseTimeValueSeries(raw.allAcct, 1),
         };
       }
-      return { ...coin, exchanges, fundingByExchange, derivativesByExchange };
+      return { ...coin, exchanges, derivativesByExchange };
     }),
   };
 }
@@ -494,22 +450,9 @@ export async function loadMarketUniverse({
     }
   }
 
-  let okxFunding = {};
-  let binanceFunding = {};
   let okxDerivatives = {};
-  if (cls === 'crypto' && instType === 'SWAP') {
-    const okxTargetCoins = okxPayload ? okxPayload.coins.slice(0, clampedLimit) : [];
-    const bnTargetCoins = binancePayload && !binancePayload.fallbackSpot
-      ? binancePayload.coins.slice(0, clampedLimit)
-      : [];
-    const [okxF, binF, okxD] = await Promise.all([
-      okxTargetCoins.length ? fetchFundingForExchange('okx', okxTargetCoins, refresh) : Promise.resolve({}),
-      bnTargetCoins.length ? fetchFundingForExchange('binance', bnTargetCoins, refresh) : Promise.resolve({}),
-      okxTargetCoins.length ? fetchDerivativesForOkx(okxTargetCoins, refresh) : Promise.resolve({}),
-    ]);
-    okxFunding = okxF;
-    binanceFunding = binF;
-    okxDerivatives = okxD;
+  if (cls === 'crypto' && instType === 'SWAP' && okxPayload?.coins?.length) {
+    okxDerivatives = await fetchDerivativesForOkx(okxPayload.coins.slice(0, clampedLimit), refresh);
   }
 
   const coins = mergeExchangePayloads(okxPayload, binancePayload, {
@@ -517,8 +460,6 @@ export async function loadMarketUniverse({
     limit: clampedLimit,
     rankOrder: targetSymbols,
     mcapMap,
-    okxFunding,
-    binanceFunding,
     okxDerivatives,
   });
 

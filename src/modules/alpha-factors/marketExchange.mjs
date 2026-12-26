@@ -26,14 +26,14 @@ export const STOCK_EQUITY_SET = new Set(STOCK_EQUITY_ORDER);
 export const COMMODITY_SET = new Set(['XAU', 'XAG', 'PAXG', 'XAUT', 'WTI', 'USO', 'GLD', 'SLV', 'OIL']);
 
 export const MEME_BASES = new Set([
-  'SHIB', 'DOGE', 'PEPE', 'WIF', 'BONK', 'FLOKI', 'TRUMP', 'MELANIA', 'PENGU',
+  'SHIB', 'PEPE', 'WIF', 'BONK', 'FLOKI', 'TRUMP', 'MELANIA', 'PENGU',
   'FARTCOIN', 'PNUT', 'POPCAT', 'BRETT', 'MOG', 'MEW', 'NEIRO', 'TURBO', 'MEME',
   'BOME', 'PEOPLE', 'BABYDOGE', 'NOT', 'DOGS', 'ACT', 'GOAT', 'MOODENG', 'CHILLGUY',
   'LUNC', 'USTC', 'CAT', 'NEIROETH', 'SATS', 'RATS', 'ORDI',
 ]);
 
 export const FALLBACK_CRYPTO_MCAP_ORDER = [
-  'BTC', 'ETH', 'XRP', 'BNB', 'SOL', 'TRX', 'ADA', 'SUI', 'LINK', 'XLM',
+  'BTC', 'ETH', 'XRP', 'BNB', 'SOL', 'TRX', 'DOGE', 'ADA', 'SUI', 'LINK', 'XLM',
   'AVAX', 'HBAR', 'BCH', 'TON', 'LTC', 'DOT', 'HYPE', 'UNI', 'NEAR', 'AAVE',
   'APT', 'ICP', 'ETC', 'POL', 'CRO', 'VET', 'RENDER', 'ARB', 'FIL', 'ATOM',
   'ALGO', 'OP', 'FET', 'INJ', 'TIA', 'STX', 'IMX', 'SEI', 'WLD', 'GRT',

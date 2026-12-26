@@ -288,7 +288,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
     });
     watch(() => journalNav.entryPrefill, req => {
       if (!req?.symbol) return;
-      decisionCheck.prefillSymbol(req.symbol);
+      decisionCheck.prefillSymbol(req.symbol, req.direction || '');
     });
     journalNav.inspectHandler = (tradeId, { view = 'history-view' } = {}) => {
       if (view === 'analysis-view') {

@@ -3,6 +3,7 @@ import {
   BINANCE_FUTURES_HOSTS,
   classifyAsset,
   createMarketExchange,
+  matchesAssetClass,
   normalizeBinancePair,
   normalizeSymbol,
   parseCustomSymbols,
@@ -25,6 +26,9 @@ assert.equal(toOkxInstId('sol-usdt-swap', 'SPOT'), 'SOL-USDT');
 assert.deepEqual(parseCustomSymbols('btc, eth-usdt-swap, $SOL, BTC'), ['BTC', 'ETH', 'SOL']);
 assert.deepEqual(normalizeBinancePair('1000PEPEUSDT'), { base: 'PEPE', scale: 1000 });
 assert.equal(normalizeBinancePair('BTCUSDT_260327'), null);
+assert.equal(matchesAssetClass('DOGE', 'crypto', true), true);
+assert.equal(matchesAssetClass('SHIB', 'crypto', true), false);
+assert.equal(matchesAssetClass('PEPE', 'crypto', true), false);
 
 // 2. Unified stock preset ordering (NVDA before TSLA even when TSLA has higher volume).
 const okxStocks = selectOkxTickers([

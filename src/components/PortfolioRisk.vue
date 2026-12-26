@@ -397,11 +397,35 @@
             </small>
             <small v-else-if="after.unprotectedMargin > 0">不含未设止损仓位的额外风险</small>
           </div>
+
+          <div
+            v-if="after.longCount > 0 || after.shortCount > 0"
+            class="risk-kpi"
+            :class="{
+              'risk-kpi--warn': after.sameSideConcentrated,
+              'risk-kpi--safe': after.isHedged,
+            }"
+          >
+            <small>多空净敞口（防同向高相关）</small>
+            <b>
+              {{ formatNetExposure(before) }}
+              <template v-if="add"> → {{ formatNetExposure(after) }}</template>
+            </b>
+            <small>
+              多 {{ after.longCount }} 笔（{{ formatCompact(after.longNotional) }}）· 空 {{ after.shortCount }} 笔（{{ formatCompact(after.shortNotional) }}）
+            </small>
+            <small v-if="after.isHedged">
+              当前具备多空双向对冲，系统性插针风险更低
+            </small>
+            <small v-else-if="after.sameSideCryptoMax >= 2 && after.netExposurePct !== null">
+              同向加密 {{ after.sameSideCryptoDirection }} {{ after.sameSideCryptoMax }} 笔（单边占比 {{ after.netExposurePct.toFixed(0) }}%）
+            </small>
+          </div>
         </div>
       </div>
 
       <div
-        v-if="after.exceeded || after.inconsistent || after.unprotectedCount"
+        v-if="after.exceeded || after.inconsistent || after.unprotectedCount || after.sameSideConcentrated"
         class="risk-alerts"
       >
         <el-alert
@@ -410,6 +434,13 @@
           :closable="false"
           show-icon
           :title="(riskMode === 'equity' ? '当前含浮盈权益回撤 ' : '当前本金止损风险 ') + after.pct.toFixed(2) + '%，已超过自设上限 ' + after.limit + '%'"
+        />
+        <el-alert
+          v-if="after.sameSideConcentrated"
+          type="warning"
+          :closable="false"
+          show-icon
+          :title="concentrationAlertTitle"
         />
         <el-alert
           v-if="after.inconsistent"
@@ -505,6 +536,25 @@ const unprotectedAlertTitle = computed(() => {
     : '';
   return `${names || '部分持仓'} 尚未明确止损风险${marginNote}；补填止损价或预计亏损金额后会自动计入总风险。`;
 });
+
+const concentrationAlertTitle = computed(() => {
+  const pct = Number.isFinite(after.value.netExposurePct) ? `（净单边占比 ${after.value.netExposurePct.toFixed(0)}%）` : '';
+  return `同向加密集中度偏高：当前同时${after.value.sameSideCryptoDirection} ${after.value.sameSideCryptoMax} 个加密标的${pct}。BTC 急涨急跌时山寨币高度同涨同跌，可能同时触发多笔止损，请注意控仓或适度对冲。`;
+});
+
+function formatNetExposure(summary) {
+  if (!summary) return '—';
+  if (!(summary.grossNotional > 0)) {
+    if (summary.longCount > 0 && summary.shortCount === 0) return `纯多 ${summary.longCount} 笔`;
+    if (summary.shortCount > 0 && summary.longCount === 0) return `纯空 ${summary.shortCount} 笔`;
+    return summary.longCount + summary.shortCount > 0 ? `多 ${summary.longCount} / 空 ${summary.shortCount}` : '—';
+  }
+  const absNet = Math.abs(summary.netNotional);
+  if (absNet < 1e-6) return '多空均衡 (0%)';
+  const dirLabel = summary.netNotional > 0 ? '净多' : '净空';
+  const pctText = Number.isFinite(summary.netExposurePct) ? ` (${Math.round(summary.netExposurePct)}%)` : '';
+  return `${dirLabel} ${formatCompact(absNet)}${pctText}`;
+}
 
 function stopFallbackLabel(row) {
   if (row.stopStatus === 'locked') return '按金额锁盈';

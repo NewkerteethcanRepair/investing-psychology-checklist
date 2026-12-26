@@ -2,6 +2,7 @@ import {currentExposure} from './addPosition.mjs';
 import {groupPositionReviews, currentExitPlan, canAttachPositionReview, realizedPositionPnl} from './positionReviews.mjs';
 import {hasExecuted, readSignedStopPnl} from './reconciliationReturns.mjs';
 import {computeStopPnl} from './entrySizing.mjs';
+import {classifyAsset} from '../modules/alpha-factors/marketExchange.mjs';
 
 function stopRisk(plan, fallbackStopPnl = null) {
   const stop = String(plan.stop ?? '').trim();
@@ -140,6 +141,39 @@ export function summarizePortfolio({rows, equity, floating, limit, riskMode = 'p
   const unprotected = items.filter(row => !Number.isFinite(row.stopPnl));
   const unprotectedMargin = unprotected.reduce((sum, row) => sum + (Number.isFinite(row.margin) ? row.margin : 0), 0);
 
+  // Directional net exposure & same-side crypto correlation concentration
+  let longNotional = 0;
+  let shortNotional = 0;
+  let longCount = 0;
+  let shortCount = 0;
+  let longCryptoCount = 0;
+  let shortCryptoCount = 0;
+  for (const row of items) {
+    const dir = row.direction;
+    const size = Number.isFinite(row.notional) && row.notional > 0 ? row.notional : 0;
+    const assetCls = classifyAsset(row.asset || '');
+    const isCrypto = assetCls === 'crypto';
+    if (dir === '做多') {
+      longCount++;
+      longNotional += size;
+      if (isCrypto) longCryptoCount++;
+    } else if (dir === '做空') {
+      shortCount++;
+      shortNotional += size;
+      if (isCrypto) shortCryptoCount++;
+    }
+  }
+  const grossNotional = longNotional + shortNotional;
+  const netNotional = longNotional - shortNotional;
+  const netExposurePct = grossNotional > 0 ? (Math.abs(netNotional) / grossNotional) * 100 : null;
+  const netDirection = grossNotional > 0
+    ? (netNotional > 1e-6 ? '做多' : netNotional < -1e-6 ? '做空' : '多空均衡')
+    : (longCount > shortCount ? '做多' : shortCount > longCount ? '做空' : '');
+  const sameSideCryptoMax = Math.max(longCryptoCount, shortCryptoCount);
+  const sameSideCryptoDirection = longCryptoCount >= shortCryptoCount ? '做多' : '做空';
+  const sameSideConcentrated = sameSideCryptoMax >= 3 && (netExposurePct === null || netExposurePct >= 65);
+  const isHedged = longNotional > 0 && shortNotional > 0 && netExposurePct !== null && netExposurePct < 50;
+
   const rawFloating = String(floating ?? '').trim();
   const hasFloating = rawFloating !== '' && Number.isFinite(+rawFloating);
   const pnl = hasFloating ? +rawFloating : 0;
@@ -195,6 +229,20 @@ export function summarizePortfolio({rows, equity, floating, limit, riskMode = 'p
     riskMode: mode,
     unprotectedCount: unprotected.length,
     unprotectedMargin,
+    longNotional,
+    shortNotional,
+    longCount,
+    shortCount,
+    longCryptoCount,
+    shortCryptoCount,
+    grossNotional,
+    netNotional,
+    netExposurePct,
+    netDirection,
+    sameSideCryptoMax,
+    sameSideCryptoDirection,
+    sameSideConcentrated,
+    isHedged,
     assumedZeroFloating,
     inconsistent,
     remaining,

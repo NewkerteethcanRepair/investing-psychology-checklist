@@ -8,7 +8,7 @@
       <div class="alpha-head">
         <div class="alpha-head-title">
           <div class="alpha-title-row">
-            <h2>{{ query.assetClass === 'stock' ? 'AF_1118 · OKX 股票 5 因子日线监控' : 'AF_1118+ · OKX 加密 10 因子日线监控' }}</h2>
+            <h2>{{ query.assetClass === 'stock' ? 'AF_1118 · OKX 股票 5 因子日线监控' : 'AF_1118+ · OKX 加密 9 因子日线监控' }}</h2>
             <el-tag
               type="info"
               effect="plain"
@@ -28,7 +28,7 @@
           <p class="alpha-subtitle">
             {{ query.assetClass === 'stock'
               ? '股票合约池严格仅使用 AF_1118 原 5 因子（BRK20 · RM12 · SEQ10 · CMF20 · DTI 20/60），基于 OKX 日线实时计算，绝不混入加密因子。'
-              : '加密货币池默认市值前 15（≥ $30亿且过滤 Meme/空气币），基于 OKX 日线、资金费率、持仓量 (OI) 与大户多空比实时计算，展示 AF_1118 5 核心 + 残差动量 + 费率反向 + OI 价仓确认 + 聪明钱偏离 + 低波蓄势。' }}
+              : '加密货币池默认市值前 15（≥ $30亿且过滤 Meme/空气币），基于 OKX 日线、持仓量 (OI) 与大户多空比实时计算，展示 AF_1118 5 核心 + 残差动量 + OI 价仓确认 + 聪明钱偏离 + 低波蓄势。' }}
           </p>
         </div>
         <div class="alpha-head-actions">
@@ -71,7 +71,7 @@
           @change="onAssetClassChange()"
         >
           <el-radio-button value="crypto">
-            加密货币蓝筹池（10 因子）
+            加密货币蓝筹池（9 因子）
           </el-radio-button>
           <el-radio-button value="stock">
             股票合约池（纯 5 因子）
@@ -79,8 +79,8 @@
         </el-radio-group>
         <small class="asset-class-note">
           {{ query.assetClass === 'stock'
-            ? '股票合约仅使用 AF_1118 原 5 因子，剔除加密专属的残差动量与资金费率，与加密货币完全隔离。'
-            : '已剔除美股合约、大宗商品、稳定币及 Meme 垃圾币（SHIB/DOGE/PEPE 等），默认按全球市值门槛筛选主流蓝筹。' }}
+            ? '股票合约仅使用 AF_1118 原 5 因子，剔除加密专属衍生品与残差动量因子，与加密货币完全隔离。'
+            : '已剔除美股合约、大宗商品、稳定币及 Meme 垃圾币（SHIB/PEPE/WIF 等，保留 DOGE），默认按全球市值门槛筛选主流蓝筹。' }}
         </small>
       </div>
 
@@ -258,7 +258,7 @@
           v-if="query.assetClass === 'crypto'"
           v-model="query.excludeMeme"
           size="small"
-          active-text="过滤 Meme / 空气币（SHIB 等）"
+          active-text="过滤 Meme / 空气币（SHIB/PEPE 等，保留 DOGE）"
           @change="onQueryChange()"
         />
         <el-switch
@@ -323,7 +323,7 @@
         v-if="!rawCoins.length && !loading && !error"
         class="alpha-empty"
       >
-        <p>拉取 OKX 日线与衍生品数据实时计算，或点击「查看演示 Demo」立即预览 10 因子统计检验与单币透视。</p>
+        <p>拉取 OKX 日线与衍生品数据实时计算，或点击「查看演示 Demo」立即预览 9 因子统计检验与单币透视。</p>
         <div class="alpha-empty-actions">
           <el-button
             plain
@@ -578,10 +578,21 @@
         >
           <div class="block-head">
             <div>
-              <h3>2. 单标的 {{ query.assetClass === 'stock' ? 'AF_1118 5 因子' : 'AF_1118+ 10 因子' }}透视面板</h3>
-              <small>展示 OKX 最新日线各因子读数、池内横截面分位，并支持按需查看 4H/1H 入场节奏。</small>
+              <h3>2. 单标的 {{ query.assetClass === 'stock' ? 'AF_1118 5 因子' : 'AF_1118+ 9 因子' }}透视面板</h3>
+              <small>展示 OKX 最新日线各因子读数、池内横截面分位，并按当前「{{ tradeSide === 'short' ? '看空' : '看多' }}」视角评估 4H/1H 入场节奏。</small>
             </div>
             <div class="coin-panel-actions">
+              <el-radio-group
+                v-model="tradeSide"
+                size="small"
+              >
+                <el-radio-button value="long">
+                  看多
+                </el-radio-button>
+                <el-radio-button value="short">
+                  看空
+                </el-radio-button>
+              </el-radio-group>
               <el-select
                 v-model="selectedInstId"
                 size="small"
@@ -597,11 +608,11 @@
               </el-select>
               <el-button
                 size="small"
-                type="primary"
+                :type="tradeSide === 'short' ? 'danger' : 'primary'"
                 plain
                 @click="sendToRecord(selectedCoin.symbol)"
               >
-                带入「记录决策」
+                带入「记录决策（{{ activeDirection }}）」
               </el-button>
             </div>
           </div>
@@ -679,7 +690,7 @@
                 <small v-if="Number.isFinite(selectedCoin.percentiles[factor.key])">
                   横截面分位 {{ selectedCoin.percentiles[factor.key].toFixed(0) }}%
                 </small>
-                <small v-else-if="factor.swapOnly">仅永续合约提供资金费率</small>
+                <small v-else-if="factor.swapOnly">仅永续合约提供持仓/大户数据</small>
                 <small v-else>K 线不足（需 {{ factor.key === 'dti' ? 81 : 21 }} 根）</small>
                 <small
                   v-if="selectedCoin.byExchange.okx && selectedCoin.byExchange.binance && factor.key !== 'resmom'"
@@ -697,7 +708,7 @@
             >
               <div class="af-timing-head">
                 <div class="af-timing-title">
-                  <strong>4H 位置 + 1H 入场节奏（防 1D 滞后追高）</strong>
+                  <strong>4H 位置 + 1H 入场节奏（{{ tradeSide === 'short' ? '做空防追空' : '做多防追高' }}）</strong>
                   <el-tag
                     size="small"
                     :type="selectedTimingEval.tagType"
@@ -754,9 +765,6 @@
               <span v-if="Number.isFinite(selectedCoin.atr4dPct)">
                 4D ATR 波动：<b>{{ formatPct(selectedCoin.atr4dPct, 1) }}</b>
               </span>
-              <span v-if="query.assetClass === 'crypto' && Number.isFinite(selectedCoin.latestFundingRate)">
-                最新 8h 均费率：<b :class="numTone(-selectedCoin.latestFundingRate)">{{ formatPct(selectedCoin.latestFundingRate, 4, true) }}</b>
-              </span>
               <span v-if="query.assetClass === 'crypto' && Number.isFinite(selectedCoin.latestTopPosRatio)">
                 大户持仓多空比：<b>{{ selectedCoin.latestTopPosRatio.toFixed(2) }}</b>
                 <template v-if="Number.isFinite(selectedCoin.latestAllAcctRatio)">
@@ -784,17 +792,43 @@
         <section class="alpha-block">
           <div class="block-head">
             <div>
-              <h3>3. {{ query.assetClass === 'stock' ? '股票合约池 · 5 因子横截面排名' : '加密货币蓝筹池 · 10 因子横截面排名' }}</h3>
-              <small>点击任意行查看单标的明细；前 5 候选自动检测 4H/1H 买点（防追高吃 5% 回踩），低排名但 SEQ10 + 反拥挤转强标的会标出「反转观察」。</small>
+              <h3>
+                3. {{ query.assetClass === 'stock' ? '股票合约池 · 5 因子' : '加密货币蓝筹池 · 9 因子' }}横截面排名
+                <el-tag
+                  size="small"
+                  :type="tradeSide === 'short' ? 'danger' : 'success'"
+                  effect="light"
+                  round
+                  style="margin-left: 6px; vertical-align: middle"
+                >
+                  {{ tradeSide === 'short' ? '看空后排优先' : '看多前排优先' }}
+                </el-tag>
+              </h3>
+              <small>
+                {{ tradeSide === 'short'
+                  ? '已按综合分/因子从弱到强倒序排布（最弱/散户最拥挤标的排前排），4H/1H 择时自动切换为做空防追空口径（等反弹 4H EMA20 再空）。'
+                  : '点击任意行查看单标的明细；前 5 候选自动检测 4H/1H 买点（防追高吃回踩），低排名但 SEQ10 + 衍生品/防御转强标的会标出「反转观察」。' }}
+              </small>
             </div>
             <div class="coin-table-tools">
+              <el-radio-group
+                v-model="tradeSide"
+                size="small"
+              >
+                <el-radio-button value="long">
+                  看多（前排）
+                </el-radio-button>
+                <el-radio-button value="short">
+                  看空（后排）
+                </el-radio-button>
+              </el-radio-group>
               <el-button
                 size="small"
                 plain
                 :loading="batchTimingLoading"
                 @click="loadBatchTiming(true)"
               >
-                {{ batchTimingLoading ? `扫描 4H/1H (${batchTimingProgress.done}/${batchTimingProgress.total})…` : '扫描全部 4H/1H 买点' }}
+                {{ batchTimingLoading ? `扫描 4H/1H (${batchTimingProgress.done}/${batchTimingProgress.total})…` : (tradeSide === 'short' ? '扫描全部 4H/1H 空点' : '扫描全部 4H/1H 买点') }}
               </el-button>
               <el-select
                 v-model="activeCoinSort"
@@ -928,7 +962,7 @@
             </el-table-column>
 
             <el-table-column
-              label="4H/1H 入场提示"
+              :label="tradeSide === 'short' ? '4H/1H 做空提示' : '4H/1H 做多提示'"
               min-width="156"
               align="left"
             >
@@ -1090,20 +1124,6 @@
                 <span :class="numTone(row.resmom)">{{ formatFactorValue(row.resmom, 'percent') }}</span>
                 <div class="cell-sub">
                   #{{ row.ranks.resmom || '—' }}
-                </div>
-              </template>
-            </el-table-column>
-
-            <el-table-column
-              v-if="query.assetClass === 'crypto'"
-              label="CARRY3D 费率反向"
-              width="126"
-              align="right"
-            >
-              <template #default="{ row }">
-                <span :class="numTone(row.carry)">{{ formatFactorValue(row.carry, 'percent3') }}</span>
-                <div class="cell-sub">
-                  #{{ row.ranks.carry || '—' }}
                 </div>
               </template>
             </el-table-column>
@@ -1286,6 +1306,8 @@ function factorWeightLabel(row) {
   return `权重 ${pct}%`;
 }
 
+const tradeSide = ref('long');
+const activeDirection = computed(() => (tradeSide.value === 'short' ? '做空' : '做多'));
 const activeCoinSort = ref('composite');
 const symbolFilter = ref('');
 const selectedInstId = ref('');
@@ -1299,7 +1321,7 @@ function timingHintForRow(row) {
   const timing = factorState.timingBySymbol[row.symbol];
   if (!timing) return null;
   return summarizeTimingHint(timing, {
-    direction: '做多',
+    direction: activeDirection.value,
     atr1dPct: row.atr14Pct ?? null,
     score1d: row.compositeScore ?? null,
   });
@@ -1366,7 +1388,7 @@ const selectedTimingEval = computed(() => {
   const coin = selectedCoin.value;
   if (!coin || !selectedTiming.value) return null;
   return evaluateEntryTiming(selectedTiming.value, {
-    direction: '做多',
+    direction: activeDirection.value,
     atr1dPct: coin.atr14Pct ?? null,
     score1d: coin.compositeScore ?? null,
   });
@@ -1376,7 +1398,7 @@ const selectedTimingHint = computed(() => {
   const coin = selectedCoin.value;
   if (!coin || !selectedTiming.value) return null;
   return summarizeTimingHint(selectedTiming.value, {
-    direction: '做多',
+    direction: activeDirection.value,
     atr1dPct: coin.atr14Pct ?? null,
     score1d: coin.compositeScore ?? null,
   });
@@ -1454,7 +1476,7 @@ watch(
       query.symbols = '';
       symbolFilter.value = '';
       query.limit = targetClass === 'stock' ? 20 : 15;
-      if (targetClass === 'stock' && ['resmom', 'carry', 'oidiv', 'smartls', 'volc', 'af1118'].includes(activeCoinSort.value)) {
+      if (targetClass === 'stock' && ['resmom', 'oidiv', 'smartls', 'volc', 'af1118'].includes(activeCoinSort.value)) {
         activeCoinSort.value = 'composite';
       }
       if (hasLoadedOnce.value) onQueryChange();
@@ -1471,6 +1493,7 @@ watch(
 
 const sortedCoins = computed(() => {
   const key = activeCoinSort.value;
+  const isShort = tradeSide.value === 'short';
   return [...report.value.coins].sort((a, b) => {
     if (key === 'mcap') {
       const ra = a.mcapRank ?? 9999;
@@ -1479,6 +1502,11 @@ const sortedCoins = computed(() => {
     }
     const va = key === 'composite' ? a.compositeScore : key === 'af1118' ? a.af1118Score : a[key];
     const vb = key === 'composite' ? b.compositeScore : key === 'af1118' ? b.af1118Score : b[key];
+    if (isShort) {
+      const na = Number.isFinite(va) ? va : Infinity;
+      const nb = Number.isFinite(vb) ? vb : Infinity;
+      return na - nb;
+    }
     const na = Number.isFinite(va) ? va : -Infinity;
     const nb = Number.isFinite(vb) ? vb : -Infinity;
     return nb - na;
@@ -1508,7 +1536,7 @@ watch(sortedCoins, list => {
   if (!list.some(c => c.instId === selectedInstId.value)) {
     selectedInstId.value = list[0].instId;
   }
-  const topKey = `${query.assetClass}:${query.instType}:${meta.source}:${list.slice(0, 5).map(c => c.symbol).join(',')}`;
+  const topKey = `${query.assetClass}:${query.instType}:${meta.source}:${tradeSide.value}:${list.slice(0, 5).map(c => c.symbol).join(',')}`;
   if (topKey !== lastAutoTimingKey) {
     lastAutoTimingKey = topKey;
     void loadBatchTiming(false, false);
@@ -1593,7 +1621,7 @@ function onAssetClassChange() {
   query.symbols = '';
   symbolFilter.value = '';
   query.limit = query.assetClass === 'stock' ? 20 : 15;
-  if (query.assetClass === 'stock' && ['resmom', 'carry', 'oidiv', 'smartls', 'volc', 'af1118'].includes(activeCoinSort.value)) {
+  if (query.assetClass === 'stock' && ['resmom', 'oidiv', 'smartls', 'volc', 'af1118'].includes(activeCoinSort.value)) {
     activeCoinSort.value = 'composite';
   }
   onQueryChange();
@@ -1626,7 +1654,7 @@ function selectCoinBySymbol(symbol) {
 }
 
 function sendToRecord(symbol) {
-  journalNav.prefillEntry(symbol);
+  journalNav.prefillEntry(symbol, activeDirection.value);
 }
 
 function exchangeBadge(exchanges = []) {

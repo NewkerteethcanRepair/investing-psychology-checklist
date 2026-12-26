@@ -372,9 +372,9 @@ function regimeTagType(status) {
   return 'info';
 }
 
-const QUICK_KEYS_CRYPTO_CORE = ['brk', 'resmom', 'carry', 'oidiv', 'smartls'];
-const QUICK_KEYS_CRYPTO_DEFENSIVE = ['dti', 'carry', 'oidiv', 'smartls', 'volc'];
-const QUICK_KEYS_CRYPTO_ALL = ['brk', 'dti', 'carry', 'oidiv', 'smartls'];
+const QUICK_KEYS_CRYPTO_CORE = ['smartls', 'brk', 'resmom', 'oidiv', 'seq'];
+const QUICK_KEYS_CRYPTO_DEFENSIVE = ['smartls', 'dti', 'oidiv', 'seq', 'volc'];
+const QUICK_KEYS_CRYPTO_ALL = ['smartls', 'brk', 'oidiv', 'dti', 'volc'];
 const QUICK_KEYS_STOCK_CORE = ['brk', 'rm12', 'seq'];
 const QUICK_KEYS_STOCK_ALL = ['brk', 'rm12', 'seq', 'cmf', 'dti'];
 

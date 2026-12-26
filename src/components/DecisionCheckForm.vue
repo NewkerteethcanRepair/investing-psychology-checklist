@@ -1118,11 +1118,14 @@ function copyLatestEntry() {
   duplicate(latest, { sourceLabel: `上一笔（${normalizeAssetInput(latest.asset) || '未命名'}）` });
 }
 
-function prefillSymbol(rawSymbol) {
+function prefillSymbol(rawSymbol, direction = '') {
   const clean = normalizeAssetInput(rawSymbol);
   if (!clean) return;
   if (recordId.value || isPositionAction.value) loadRecord(null, 'entry');
   form.asset = clean;
+  if (direction === '做多' || direction === '做空') {
+    form.direction = direction;
+  }
   cache();
   nextTick(() => assetInput.value?.focus({ preventScroll: true }));
 }
