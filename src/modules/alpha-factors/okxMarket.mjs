@@ -18,7 +18,7 @@ import {
 
 export { MEME_BASES, STOCK_EQUITY_ORDER };
 
-const CACHE_PREFIX = 'alpha-factors:bluechip:v9:';
+const CACHE_PREFIX = 'alpha-factors:bluechip:v10:';
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const MCAP_CACHE_KEY = 'alpha-factors:mcap-rank:v4';
 const MCAP_CACHE_TTL_MS = 60 * 60 * 1000;
@@ -272,7 +272,7 @@ async function fetchDerivativesForOkx(coins, refresh) {
   if (!ids.length) return {};
 
   // Each coin triggers 3 rubik endpoints x 2 pages = 6 subrequests; chunkSize=6 (<=36 subrequests)
-  // stays safely within Cloudflare Workers' 50-subrequest limit while running 2 chunks concurrently.
+  // stays safely within Cloudflare Workers' 50-subrequest limit; run serially to avoid OKX 429s.
   const chunkSize = 6;
   const chunks = [];
   for (let i = 0; i < ids.length; i += chunkSize) {
@@ -280,30 +280,24 @@ async function fetchDerivativesForOkx(coins, refresh) {
   }
 
   const derivatives = {};
-  const fetchChunk = async chunk => {
+  for (const chunk of chunks) {
     const q = new URLSearchParams({ instIds: chunk.join(',') });
     if (refresh) q.set('refresh', '1');
+    let part = null;
     try {
       const res = await fetch(`/api/factors/okx/derivatives?${q.toString()}`, { cache: 'no-store' });
       const json = await res.json().catch(() => null);
       if (res.ok && json?.derivatives) {
-        return json.derivatives;
+        part = json.derivatives;
       }
     } catch { /* fallback below */ }
 
-    try {
-      return await directExchange.fetchOkxDerivatives(chunk, { pages: 2, batchSize: 2, batchDelayMs: 150 });
-    } catch {
-      return {};
+    if (!part) {
+      try {
+        part = await directExchange.fetchOkxDerivatives(chunk, { pages: 2, batchSize: 2, batchDelayMs: 220 });
+      } catch { /* non-fatal: OHLCV & funding factors remain available */ }
     }
-  };
-
-  for (let i = 0; i < chunks.length; i += 2) {
-    const pair = chunks.slice(i, i + 2);
-    const results = await Promise.all(pair.map(fetchChunk));
-    for (const part of results) {
-      if (part) Object.assign(derivatives, part);
-    }
+    if (part) Object.assign(derivatives, part);
   }
   return derivatives;
 }
@@ -548,7 +542,12 @@ export async function loadMarketUniverse({
     coins,
   };
 
-  writeCached(params, payload);
+  const isPartialFetch = Boolean(
+    okxPayload && (okxPayload.partial || (Number.isFinite(okxPayload.requestedCount) && okxPayload.coins.length < okxPayload.requestedCount))
+  );
+  if (!isPartialFetch) {
+    writeCached(params, payload);
+  }
   return hydrateCachedPayload({ ...payload, fromLocalCache: false });
 }
 

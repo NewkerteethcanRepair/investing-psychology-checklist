@@ -244,11 +244,11 @@ export function createMarketExchange({
     let lastError = null;
     for (const hostIndex of order) {
       const url = OKX_HOSTS[hostIndex] + path;
-      for (let attempt = 0; attempt < 2; attempt++) {
+      for (let attempt = 0; attempt < 3; attempt++) {
         try {
           const res = await fetchImpl(url, reqInit);
-          if (res.status === 429 && attempt === 0) {
-            await sleep(250);
+          if (res.status === 429 && attempt < 2) {
+            await sleep(attempt === 0 ? 400 : 850);
             continue;
           }
           if (!res.ok) {
@@ -306,8 +306,8 @@ export function createMarketExchange({
     bars = 300,
     customSymbols = [],
     excludeMeme = true,
-    batchSize = 6,
-    batchDelayMs = 80,
+    batchSize = 4,
+    batchDelayMs = 150,
   } = {}) {
     const { data: tickers, hostIndex, host } = await fetchOkxJson(`/api/v5/market/tickers?instType=${instType}`);
     const targets = selectOkxTickers(tickers, instType, assetClass, limit, customSymbols, excludeMeme);
@@ -317,26 +317,39 @@ export function createMarketExchange({
       throw err;
     }
 
-    const coins = [];
+    const coinsByInst = new Map();
     let currentHostIndex = hostIndex;
-    for (let i = 0; i < targets.length; i += batchSize) {
-      const slice = targets.slice(i, i + batchSize);
-      const settled = await Promise.all(slice.map(async target => {
-        try {
-          const path = `/api/v5/market/candles?instId=${encodeURIComponent(target.instId)}&bar=1Dutc&limit=${bars}`;
-          const { data, hostIndex: usedHost } = await fetchOkxJson(path, currentHostIndex);
-          currentHostIndex = usedHost;
-          return { ...target, candles: compactOkxCandles(data) };
-        } catch {
-          return null;
+    const runPass = async list => {
+      const failed = [];
+      for (let i = 0; i < list.length; i += batchSize) {
+        const slice = list.slice(i, i + batchSize);
+        const settled = await Promise.all(slice.map(async target => {
+          try {
+            const path = `/api/v5/market/candles?instId=${encodeURIComponent(target.instId)}&bar=1Dutc&limit=${bars}`;
+            const { data, hostIndex: usedHost } = await fetchOkxJson(path, currentHostIndex);
+            currentHostIndex = usedHost;
+            const candles = compactOkxCandles(data);
+            return candles.length ? { ok: true, item: { ...target, candles } } : { ok: false, target };
+          } catch {
+            return { ok: false, target };
+          }
+        }));
+        for (const res of settled) {
+          if (res.ok) coinsByInst.set(res.item.instId, res.item);
+          else failed.push(res.target);
         }
-      }));
-      for (const item of settled) {
-        if (item && item.candles.length) coins.push(item);
+        if (i + batchSize < list.length && batchDelayMs > 0) await sleep(batchDelayMs);
       }
-      if (i + batchSize < targets.length && batchDelayMs > 0) await sleep(batchDelayMs);
+      return failed;
+    };
+
+    const missed = await runPass(targets);
+    if (missed.length && missed.length <= 10) {
+      if (batchDelayMs > 0) await sleep(Math.max(300, batchDelayMs * 2));
+      await runPass(missed);
     }
 
+    const coins = targets.map(t => coinsByInst.get(t.instId)).filter(Boolean);
     if (!coins.length) {
       const err = new Error('OKX 日线 K 线拉取失败，请稍后重试。');
       err.status = 502;
@@ -355,7 +368,7 @@ export function createMarketExchange({
     };
   }
 
-  async function fetchOkxFunding(instIds = [], { preferredHostIndex = 0, batchSize = 6, batchDelayMs = 80 } = {}) {
+  async function fetchOkxFunding(instIds = [], { preferredHostIndex = 0, batchSize = 4, batchDelayMs = 150 } = {}) {
     const unique = [...new Set(instIds.filter(id => typeof id === 'string' && id.endsWith('-USDT-SWAP')))];
     const funding = {};
     let hostIndex = preferredHostIndex;
@@ -407,7 +420,7 @@ export function createMarketExchange({
     return { rows, hostIndex };
   }
 
-  async function fetchOkxDerivatives(instIds = [], { preferredHostIndex = 0, pages = 2, batchSize = 2, batchDelayMs = 150 } = {}) {
+  async function fetchOkxDerivatives(instIds = [], { preferredHostIndex = 0, pages = 2, batchSize = 2, batchDelayMs = 220 } = {}) {
     const unique = [...new Set(instIds.filter(id => typeof id === 'string' && id.endsWith('-USDT-SWAP')))];
     const derivatives = {};
     let hostIndex = preferredHostIndex;

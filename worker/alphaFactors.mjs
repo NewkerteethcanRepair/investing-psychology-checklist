@@ -31,7 +31,8 @@ async function withWorkerCache(cacheUrl, refresh, buildResponse) {
     } catch { /* ignore */ }
   }
   const response = await buildResponse();
-  if (cache && response.status === 200) {
+  const cacheCtl = response.headers.get('Cache-Control') || '';
+  if (cache && response.status === 200 && !cacheCtl.includes('no-store')) {
     try { await cache.put(cacheKey, response.clone()); } catch { /* ignore */ }
   }
   return response;
@@ -71,7 +72,12 @@ export async function handleAlphaFactors(request) {
   return withWorkerCache(cacheUrl, refresh, async () => {
     try {
       const payload = await exchange.fetchOkxUniverse({ instType, assetClass, limit, bars, customSymbols });
-      return reply({ ...payload, source: 'okx-worker' });
+      const partial = Number.isFinite(payload.requestedCount) && payload.coins.length < payload.requestedCount;
+      return reply(
+        { ...payload, partial, source: 'okx-worker' },
+        200,
+        partial ? { 'Cache-Control': 'no-store' } : {},
+      );
     } catch (err) {
       return reply({ error: `OKX 行情获取失败：${err?.message || '请稍后重试'}` }, err?.status || 502);
     }

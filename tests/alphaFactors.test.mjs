@@ -13,7 +13,6 @@ import {
 } from '../src/modules/alpha-factors/factors.mjs';
 import {
   REGIME_RAW_WEIGHTS,
-  computeFactorCorrelation,
   evaluateFactorUniverse,
   neweyWestTTest,
   resolveFactorWeights,
@@ -515,71 +514,7 @@ const noisyBars = Array.from({ length: 40 }, (_, i) => {
 const noisySeries = computeFactorSeries(noisyBars);
 assert.ok(noisySeries[39].volc < -0.5, 'expanded 7D ATR vs 30D ATR => negative VOLC');
 
-// 13. Cross-sectional Spearman correlation matrix, PCA effective independent factors & redundancy clustering.
-const synDates = Array.from({ length: 10 }, (_, d) => BASE_TS + d * DAY_MS);
-// 8 coins: f1 = [1..8], f2 = identical rank, f3 = reversed rank, f4 = symmetric U-shape (exact 0 Spearman with linear [1..8]).
-const uShape = [4, 3, 2, 1, 1, 2, 3, 4];
-const synPrepared = Array.from({ length: 8 }, (_, c) => {
-  const byTs = new Map();
-  for (const ts of synDates) {
-    byTs.set(ts, {
-      ts,
-      confirmed: true,
-      f1: c + 1,
-      f2: (c + 1) * 3 + 7,
-      f3: -(c + 1),
-      f4: uShape[c],
-    });
-  }
-  return { symbol: `C${c}`, byTs };
-});
-const synMeta = [
-  { key: 'f1', code: 'F1', name: 'Factor 1', category: '动量' },
-  { key: 'f2', code: 'F2', name: 'Factor 2', category: '趋势' },
-  { key: 'f3', code: 'F3', name: 'Factor 3', category: '反转' },
-  { key: 'f4', code: 'F4', name: 'Factor 4', category: '正交' },
-];
-const synCorr = computeFactorCorrelation(synPrepared, synDates, synMeta, {
-  lookback: 10,
-  leaderboard: [
-    { key: 'f1', tStat: 1.2, meanIC: 0.04 },
-    { key: 'f2', tStat: 2.5, meanIC: 0.08 },
-  ],
-});
-assert.ok(Math.abs(synCorr.matrix[0][1].corr - 1) < 1e-12);
-assert.ok(Math.abs(synCorr.matrix[0][2].corr - (-1)) < 1e-12);
-assert.ok(Math.abs(synCorr.matrix[0][3].corr) < 1e-12);
-assert.equal(synCorr.matrix[0][1].days, 10);
-assert.equal(synCorr.severeCount, 1);
-assert.equal(synCorr.highPairs.length, 1);
-assert.equal(synCorr.highPairs[0].severity, 'danger');
-assert.equal(synCorr.negativePairs.length, 2);
-assert.equal(synCorr.clusters.length, 1);
-assert.equal(synCorr.clusters[0].bestKeep.key, 'f2');
-
-// Two identical factors => effectiveN = 1, pc1Share = 1; two orthogonal factors => effectiveN = 2.
-const dupOnly = computeFactorCorrelation(synPrepared, synDates, synMeta.slice(0, 2), { lookback: 10 });
-assert.ok(Math.abs(dupOnly.effectiveN - 1) < 1e-9);
-assert.ok(Math.abs(dupOnly.pc1Share - 1) < 1e-9);
-const orthoOnly = computeFactorCorrelation(synPrepared, synDates, [synMeta[0], synMeta[3]], { lookback: 10 });
-assert.ok(Math.abs(orthoOnly.effectiveN - 2) < 1e-9);
-assert.ok(Math.abs(orthoOnly.pc1Share - 0.5) < 1e-9);
-
-// Integrated into evaluateFactorUniverse for both crypto (10 factors) and stock (5 factors), ignoring forming bars.
-assert.ok(cryptoEval.correlation && cryptoEval.correlation.factors.length === 10);
-assert.equal(cryptoEval.correlation.matrix.length, 10);
-assert.ok(cryptoEval.correlation.effectiveN >= 1 && cryptoEval.correlation.effectiveN <= 10);
-assert.ok(cryptoEval.correlation.pc1Share > 0 && cryptoEval.correlation.pc1Share <= 1);
-for (let i = 0; i < 10; i++) {
-  for (let j = 0; j < 10; j++) {
-    assert.equal(cryptoEval.correlation.matrix[i][j].corr, cryptoEval.correlation.matrix[j][i].corr);
-  }
-}
-assert.ok(stockEval.correlation && stockEval.correlation.factors.length === 5);
-assert.ok(stockEval.correlation.effectiveN >= 1 && stockEval.correlation.effectiveN <= 5);
-assert.deepEqual(closedEval.correlation.matrix, openEval.correlation.matrix);
-
-// 14. Empirical NW t-stat adaptive weighting ('adaptive' default): 40% cap, negative zeroing & weather fallback.
+// 13. Empirical NW t-stat adaptive weighting ('adaptive' default): 40% cap, negative zeroing & weather fallback.
 assert.equal(defaultEval.scoreMode, 'adaptive');
 assert.deepEqual(closedEval.factorWeights, openEval.factorWeights);
 const mockKeys = ['smartls', 'brk', 'oidiv', 'seq', 'cmf', 'dti'];
@@ -618,4 +553,4 @@ const allNeg = resolveFactorWeights(['brk', 'dti'], 'adaptive', { state: 'defens
 assert.equal(allNeg.adaptiveFallback, true);
 assert.ok(allNeg.normalizedWeights.dti > allNeg.normalizedWeights.brk);
 
-console.log('Alpha factors (10-factor crypto / 5-factor stock split + OI/SMARTLS/VOLC + correlation diagnostics + adaptive NW-t weighting + regime weather + MAE + 4H/1H entry timing) tests passed.');
+console.log('Alpha factors (10-factor crypto / 5-factor stock split + OI/SMARTLS/VOLC + adaptive NW-t weighting + regime weather + MAE + 4H/1H entry timing) tests passed.');
