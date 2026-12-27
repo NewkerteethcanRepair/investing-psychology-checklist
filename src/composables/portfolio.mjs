@@ -1,5 +1,5 @@
 import {currentExposure} from './addPosition.mjs';
-import {groupPositionReviews, currentExitPlan, canAttachPositionReview, realizedPositionPnl} from './positionReviews.mjs';
+import {groupPositionReviews, currentExitPlan, canAttachPositionReview, realizedPositionPnl, hasUnreviewedPositionChange} from './positionReviews.mjs';
 import {hasExecuted, readSignedStopPnl} from './reconciliationReturns.mjs';
 import {computeStopPnl} from './entrySizing.mjs';
 import {classifyAsset} from '../modules/alpha-factors/marketExchange.mjs';
@@ -47,6 +47,7 @@ export function holdingRows(trades) {
       : null;
     const stopInfo = stopRisk(plan, fallbackStopPnl);
     const realized = realizedPositionPnl(trade, children);
+    const slNeedsCheck = hasUnreviewedPositionChange(trade, children);
     rows.push({
       id: trade.id,
       asset: trade.asset || '',
@@ -60,6 +61,7 @@ export function holdingRows(trades) {
       name: [trade.asset, trade.direction, trade.date].filter(Boolean).join(' '),
       ...exposure,
       ...stopInfo,
+      slNeedsCheck,
       realizedPnl: realized.total,
       realizedLoss: realized.loss,
       realizedProfit: realized.profit,
@@ -73,7 +75,8 @@ export function holdingRows(trades) {
 function applyAddOverlay(rows, add, preview) {
   return rows.map(row => {
     if (!add || row.id !== add.parent) return row;
-    const nextStop = preview.values.stop || add.plan.stop;
+    const hasExitEdits = Boolean(add.edits && Object.keys(add.edits).length);
+    const nextStop = hasExitEdits ? (preview.values.stop || add.plan.stop) : row.stop;
     const fallbackStopPnl = preview.total && nextStop
       ? computeStopPnl({
         direction: row.direction,
@@ -91,9 +94,12 @@ function applyAddOverlay(rows, add, preview) {
     const baseMargin = Number.isFinite(row.margin) && beforeNotional === row.notional
       ? row.margin
       : (beforeNotional !== null && Number.isFinite(beforeNotional) && beforeNotional >= 0 ? beforeNotional / baseLeverage : null);
+    const stopPatch = hasExitEdits
+      ? stopRisk({...preview.values, stop: nextStop}, fallbackStopPnl)
+      : {};
     return {
       ...row,
-      ...stopRisk({...preview.values, stop: nextStop}, fallbackStopPnl),
+      ...stopPatch,
       margin: baseMargin !== null && preview.added && addLeverage >= 1
         ? baseMargin + preview.added / addLeverage : null,
       notional: preview.total,

@@ -1,5 +1,5 @@
 import { changesPosition, positionRecordDetails, positionChangeActions } from './positionReviews.mjs';
-import { actions, exitActions, moods, outcomes, signals, risks, planFields, exitPlanFields, signedFormat, exitSummary, positionExitFields, legacyExitActions, newBackfillActions, investmentText, displayTime, pnlDirections } from './decisionFields.mjs';
+import { actions, exitActions, moods, outcomes, signals, risks, planFields, exitPlanFields, signedFormat, legacyExitActions, newBackfillActions, investmentText, displayTime, pnlDirections } from './decisionFields.mjs';
 import { summarizeActualReturns, hasExecuted, canRecordExit } from './reconciliationReturns.mjs';
 import { pnlClass, actualResultMarkup, expectedPnlMarkup } from './decisionPnl.mjs';
 import { executionChoices } from './journalDrafts.mjs';
@@ -93,7 +93,6 @@ export function positionRecordMarkup(trade, esc, missingParent = false, readOnly
     <div class="position-record-head"><strong>${esc(trade.asset)} · ${esc(positionChangeActions[check.action])}</strong><span class="tag">${status}</span>
     ${size ? `<span>${esc(size)}</span>` : ''}${realizedTag}${check.action === 'add' && Number.isFinite(check.leverage) ? `<span class="tag">${esc(check.leverage)}× 杠杆</span>` : ''}<time>${esc(date)}</time></div>
     ${check.thought ? `<p>${esc(check.thought)}</p>` : ''}
-    ${exitSummary(check.positionExit, esc) ? `<p>整仓调整 · ${exitSummary(check.positionExit, esc)}</p>` : ''}
     ${check.judgment || review?.lesson ? `<details><summary>查看旧备注</summary>${check.judgment ? `<p>${esc(check.judgment)}</p>` : ''}${review?.lesson ? `<p>${esc(review.lesson)}</p>` : ''}</details>` : ''}
     ${missingParent ? '<p class="privacy">原交易未关联，可在编辑时选择。</p>' : ''}
     ${readOnly ? '' : `<div class="position-record-actions">
@@ -113,7 +112,7 @@ export function positionRecordEditorMarkup(trade, esc, parentOptions = '') {
     ${trade.psychology.decisionCheck.action === 'add' ? `<label class="field"><span>本次加仓杠杆（倍）</span><input name="addLeverage" type="number" min="1" step="any" required value="${esc(trade.psychology.decisionCheck.leverage ?? 1)}"></label>` : ''}
     ${trade.psychology.decisionCheck.action === 'reduce' && state === 'executed' ? `<label class="field"><span>本次已锁定盈亏（USDT，亏损填负数，选填）</span><input name="realizedPnl" type="number" step="any" placeholder="如 -50 表示止损一半亏 50" value="${esc(trade.psychology.decisionCheck.realizedPnl ?? '')}"></label>` : ''}
     <label class="field"><span>原因（选填）</span><textarea name="reason" rows="1" maxlength="500">${esc(trade.psychology.decisionCheck.thought || '')}</textarea></label>
-    ${positionExitFields(trade.psychology.decisionCheck.positionExit, esc)}
+    <p class="privacy">止损 / 止盈请在主卡片的「止盈止损调整」统一修改，不在这里维护。</p>
     <div class="position-record-actions"><button type="submit" class="primary">保存修改</button><button type="button" class="quiet" data-action="cancel-position-edit">取消</button></div>
   </form>`;
 }

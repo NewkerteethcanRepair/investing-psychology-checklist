@@ -404,25 +404,12 @@
         @update="onUpdateAdd"
       />
 
-      <div
+      <p
         v-else
-        class="holding-fields"
+        class="privacy"
       >
-        <label
-          v-for="(cfg, key) in exitPlanFields"
-          :key="key"
-          class="field"
-        >
-          <span>{{ cfg[0] }}（剩余仓位，选填）</span>
-          <input
-            v-model="form.positionExit[key]"
-            :name="'position_' + key"
-            maxlength="300"
-            :placeholder="currentParentPlan[key] ? '当前 ' + currentParentPlan[key] : cfg[1]"
-            @input="onFormInput"
-          >
-        </label>
-      </div>
+        减仓仅更新剩余仓位与本次已锁定盈亏，不会覆盖原有止损 / 止盈；如需更新剩余仓位的 SL / TP，保存后请在卡片的「止盈止损调整」统一修改。
+      </p>
     </div>
 
     <div
@@ -683,14 +670,6 @@ const parentOptions = computed(() => {
   void parentsRefreshTick.value;
   if (!isPositionAction.value) return [];
   return listParentTrades(props.getTrades(), recordId.value);
-});
-
-const currentParentPlan = computed(() => {
-  void parentsRefreshTick.value;
-  const trades = props.getTrades();
-  const parent = trades.find(t => t.id === form.parentTradeId);
-  if (!parent) return {};
-  return currentExitPlan(parent, trades.filter(t => t.id !== recordId.value));
 });
 
 const changeSizeRequired = computed(() => isPositionAction.value && !form.planOnly && (!editingPosition.value || Boolean(editingPosition.value.size)));

@@ -86,37 +86,6 @@
                   />
                 </el-select>
               </el-form-item>
-              <el-form-item
-                class="adjustment-time"
-                label="调整时间（决定与加减仓记录的先后覆盖顺序）"
-              >
-                <div class="adjustment-time-controls">
-                  <el-date-picker
-                    :model-value="dateValue(item.at)"
-                    type="datetime"
-                    format="YYYY-MM-DD HH:mm:ss"
-                    placeholder="选择调整时间"
-                    :clearable="false"
-                    @update:model-value="setItemTime(item, $event)"
-                  />
-                  <el-button
-                    link
-                    type="primary"
-                    size="small"
-                    @click="setItemNow(item)"
-                  >
-                    设为当前时间
-                  </el-button>
-                </div>
-                <el-alert
-                  v-if="isOverriddenByPosition(item)"
-                  class="adjustment-time-warning"
-                  type="warning"
-                  show-icon
-                  :closable="false"
-                  :title="`此调整时间早于${latestPosition.label}，保存后仍会被该加减仓记录覆盖。若本次调整在加减仓之后，请点击上方「设为当前时间」。`"
-                />
-              </el-form-item>
               <div
                 v-for="target in item.targets"
                 :key="target"
@@ -252,7 +221,6 @@ const items = ref([]);
 const error = ref('');
 const saving = ref(false);
 const position = ref(null);
-const latestPosition = ref(null);
 let nextKey = 0;
 let save;
 let context;
@@ -261,24 +229,6 @@ watch([items, status], () => {
   if (!visible.value || !context) return;
   draftMessage.value = context.write({status: status.value, items: items.value}) ? '草稿已存到本机' : '未缓存';
 }, {deep: true, flush: 'sync'});
-
-function dateValue(iso) {
-  const ts = Date.parse(iso);
-  return Number.isFinite(ts) ? new Date(ts) : null;
-}
-
-function setItemTime(item, val) {
-  item.at = val instanceof Date && Number.isFinite(val.getTime()) ? val.toISOString() : '';
-}
-
-function setItemNow(item) {
-  item.at = new Date().toISOString();
-}
-
-function isOverriddenByPosition(item) {
-  if (!latestPosition.value) return false;
-  return (Date.parse(item.at) || 0) <= latestPosition.value.at;
-}
 
 function isBreakevenAmount(raw) {
   const text = String(raw || '').trim();
@@ -371,7 +321,6 @@ async function discardDraft() {
 function open(original, onSave, options) {
   context = options;
   position.value = options?.position || null;
-  latestPosition.value = options?.latestPosition || null;
   const record = options.draft || original;
   draftMessage.value = options.draft ? '已恢复本机草稿' : '';
   status.value = record?.status || '';
@@ -436,8 +385,9 @@ async function submit() {
   try {
     if (status.value === 'none' && items.value.length &&
       !(await confirmDeletion('保存为「未调整」会清除这笔决策已有的调整记录。', '清除调整记录'))) return;
+    const now = new Date().toISOString();
     const entries = status.value === 'changed' ? items.value.map(({at, targets, reason, note, changes}) => ({
-      at: at || null,
+      at: at || now,
       targets: [...targets],
       reason,
       note: note.trim(),
@@ -450,7 +400,7 @@ async function submit() {
         },
       ])),
     })) : [];
-    error.value = await save({status: status.value, items: entries});
+    error.value = await save({status: status.value, items: entries, updatedAt: now});
     if (!error.value) {
       context.write(null);
       visible.value = false;
@@ -471,9 +421,6 @@ defineExpose({ open });
 .adjustment-row-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 10px; }
 .adjustment-row-fields :deep(.el-form-item) { margin-bottom: 0; }
 .adjustment-row-fields :deep(.el-form-item__label) { margin-bottom: 4px; }
-.adjustment-time { grid-column: 1 / -1; }
-.adjustment-time-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; }
-.adjustment-time-warning { margin-top: 6px; }
 .adjustment-levels { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .adjustment-stop-outcome { grid-column: 1 / -1; }
 .stop-outcome-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; }

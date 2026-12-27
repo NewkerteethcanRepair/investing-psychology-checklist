@@ -102,6 +102,7 @@ assert.equal(addRes.ok, true);
 assert.equal(addRes.kind, 'position');
 assert.equal(addRes.trade.psychology.decisionCheck.parentTradeId, 'e1');
 assert.equal(addRes.trade.psychology.decisionCheck.actualSize, '100 USDT');
+assert.equal(addRes.trade.psychology.decisionCheck.positionExit, undefined);
 
 // 5. Reduce position submission records locked loss / breakeven / locked profit.
 const reduceLossVals = {

@@ -141,6 +141,14 @@
                 >
                   {{ row.warning }}
                 </el-tag>
+                <el-tag
+                  v-else-if="row.slNeedsCheck"
+                  type="info"
+                  size="small"
+                  effect="plain"
+                >
+                  仓位已变 · 核对 SL
+                </el-tag>
               </div>
               <el-button
                 link

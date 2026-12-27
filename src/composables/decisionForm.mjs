@@ -4,7 +4,7 @@
 
 import { changesPosition, listParentTrades, positionRecordDetails } from './positionReviews.mjs';
 import { actions, exitPlanFields, localMinute, planFields } from './decisionFields.mjs';
-import { currentNotional, previewAdd } from './addPosition.mjs';
+import { currentNotional } from './addPosition.mjs';
 import { buildEntryDecision, normalizeAssetInput } from './entryDecision.mjs';
 import { readMindset, mindsetSummary } from './mindset.mjs';
 import { entryMoods } from './journalAnalysis.mjs';
@@ -276,7 +276,6 @@ export function buildDecisionSubmission({
       if (!Number.isFinite(lev) || lev < 1) {
         return { ok: false, error: '请填写至少 1 倍的加仓杠杆。' };
       }
-      const addition = previewAdd({ ...addState, size, planned: values.planOnly });
       check.leverage = lev;
       check.marginInput = true;
       const expectedBefore = currentNotional(parent, trades.filter(t => t.id !== previous?.id));
@@ -287,15 +286,11 @@ export function buildDecisionSubmission({
       } else {
         delete check.beforeNotional;
       }
-      check.positionExit = addition.patch;
-      check.autoEstimates = addition.estimates;
+      delete check.positionExit;
+      delete check.autoEstimates;
     } else {
-      const cleanExit = {};
-      for (const key of Object.keys(exitPlanFields)) {
-        const val = String(values.positionExit?.[key] || '').trim();
-        if (val) cleanExit[key] = val;
-      }
-      check.positionExit = cleanExit;
+      delete check.positionExit;
+      delete check.autoEstimates;
       check.leverage = parent.psychology?.decisionCheck?.leverage;
       if (!values.planOnly) {
         const locked = parseRealizedPnl(values.realizedPnl, values.realizedMode);

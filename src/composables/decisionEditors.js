@@ -1,7 +1,5 @@
 import { currentExposure } from './addPosition.mjs';
 import { changesPosition, positionRecordDetails, currentExitPlan, realizedPositionPnl } from './positionReviews.mjs';
-import { latestExecutedPositionEvent } from './exitAdjustments';
-import { readPositionExit } from './decisionFields.mjs';
 import { stamp, $ } from './journalFormat';
 import { canRecordExit } from './reconciliationReturns.mjs';
 import { optionalNumber } from './journalSession.mjs';
@@ -23,15 +21,10 @@ export function mountDecisionEditors({
     if (parentId && !parent) return;
     const next = structuredClone(trade);
     const check = next.psychology.decisionCheck;
-    const exit = readPositionExit(form);
     const leverage = check.action === 'add' ? form.elements.addLeverage.valueAsNumber : check.leverage;
-    const resized = size !== positionRecordDetails(trade).size || leverage !== check.leverage || Boolean(parent);
-    for (const [level, amount] of [['stop', 'riskAtStop'], ['takeProfit', 'profitAtTake']]) {
-      if ((resized || exit[level] !== check.positionExit?.[level]) && exit[amount] === check.positionExit?.[amount]) delete exit[amount];
-    }
-    check.autoEstimates = (check.autoEstimates || []).filter(key => exit[key] && exit[key] === check.positionExit?.[key]);
     check.leverage = leverage;
-    check.positionExit = exit;
+    delete check.positionExit;
+    delete check.autoEstimates;
     check.thought = form.elements.reason.value.trim();
     if (check.action === 'reduce' && form.elements.realizedPnl) {
       const lockedPnl = optionalNumber(form.elements.realizedPnl.value.trim());
@@ -113,7 +106,6 @@ export function mountDecisionEditors({
     const exposure = currentExposure(trade, state.trades);
     const rawEntry = Number(trade.psychology?.decisionCheck?.entryPrice);
     const entryPrice = Number.isFinite(rawEntry) && rawEntry > 0 ? rawEntry : null;
-    const latestPosition = latestExecutedPositionEvent(trade, state.trades);
     adjustmentEditor.value.open(trade.psychology.exitAdjustments, async adjustments => {
       try {
         const res = await session.saveExitAdjustments(trade.id, adjustments, { expectedUserId: account });
@@ -127,7 +119,6 @@ export function mountDecisionEditors({
     }, {
       draft: drafts.read(key),
       position: { direction: trade.direction || '', entryPrice, notional: exposure.notional },
-      latestPosition,
       getPlan: items => currentExitPlan(trade, state.trades, items),
       write: value => account === state.journalUser?.id && drafts.write(key, value),
     });

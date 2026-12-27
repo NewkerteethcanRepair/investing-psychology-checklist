@@ -63,10 +63,32 @@ export function realizedPositionPnl(parent, records = []) {
   return { total: count ? total : null, loss, profit, count };
 }
 
-// Keep live estimates separate from the entry budget used for R and reconciliation.
+export function latestExecutedPositionAt(trade, records = []) {
+  let latest = 0;
+  for (const record of records) {
+    const check = record?.psychology?.decisionCheck;
+    if (!check || check.parentTradeId !== trade.id || !changesPosition(check.action)) continue;
+    if (positionRecordDetails(record).state !== 'executed') continue;
+    const ts = Date.parse(check.executedAt || record.createdAt) || 0;
+    if (ts > latest) latest = ts;
+  }
+  return latest;
+}
+
+export function hasUnreviewedPositionChange(trade, records = []) {
+  const latestPosAt = latestExecutedPositionAt(trade, records);
+  if (!latestPosAt) return false;
+  const adj = trade?.psychology?.exitAdjustments;
+  const itemTimes = (adj?.items || []).map(item => Date.parse(item.at) || 0);
+  const latestAdjAt = Math.max(Date.parse(adj?.updatedAt) || 0, ...itemTimes, 0);
+  return latestPosAt > latestAdjAt;
+}
+
+// Keep live SL/TP purely driven by entry plan + exitAdjustments (single source of truth).
+// Position add/reduce records only affect exposure & realized PnL and never overwrite or clear SL/TP.
 export function currentExitPlan(trade, records = [], adjustments = trade.psychology.exitAdjustments?.items || [], estimates = new Set()) {
+  void records;
   const plan = {...trade.psychology.decisionCheck?.plan};
-  const events = [];
   for (const item of adjustments) {
     const patch = {};
     for (const target of item.targets || [item.target]) {
@@ -75,23 +97,13 @@ export function currentExitPlan(trade, records = [], adjustments = trade.psychol
       if (change?.to) patch[target] = change.to;
       if (change?.amount) patch[target === 'stop' ? 'riskAtStop' : 'profitAtTake'] = change.amount;
     }
-    events.push({at: Date.parse(item.at) || 0, patch});
-  }
-  for (const record of records) {
-    const check = record.psychology?.decisionCheck;
-    if (!check || check.parentTradeId !== trade.id || !changesPosition(check.action) ||
-        positionRecordDetails(record).state !== 'executed') continue;
-    events.push({at: Date.parse(check.executedAt || record.createdAt) || 0, patch: check.positionExit || {}, resized: true, auto: check.autoEstimates});
-  }
-  for (const {patch, resized, auto} of events.sort((a, b) => a.at - b.at)) {
     for (const [level, amount] of [['stop', 'riskAtStop'], ['takeProfit', 'profitAtTake']]) {
       const moved = patch[level] && patch[level] !== plan[level];
       if (patch[level]) plan[level] = patch[level];
-      if (patch[amount] || moved || resized) {
+      if (patch[amount] || moved) {
         // null distinguishes invalidated amounts from fields never filled in.
         plan[amount] = patch[amount] || null;
-        if (patch[amount] && auto?.includes(amount)) estimates.add(amount);
-        else estimates.delete(amount);
+        estimates.delete(amount);
       }
     }
   }

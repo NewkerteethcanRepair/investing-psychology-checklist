@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { currentExitPlan, canAttachPositionReview, changesPosition, groupPositionReviews, listParentTrades, positionRecordDetails } from '../src/composables/positionReviews.mjs';
+import { currentExitPlan, canAttachPositionReview, changesPosition, groupPositionReviews, listParentTrades, positionRecordDetails, hasUnreviewedPositionChange } from '../src/composables/positionReviews.mjs';
 
 const trade = (id, action = 'entry', parentTradeId = undefined, status = 'open') => ({
   id, status, asset: 'BTC',
@@ -37,14 +37,24 @@ Object.assign(add.psychology.decisionCheck, {
   executedAt: '2026-12-10T01:00:00Z', positionExit: {riskAtStop: '15', profitAtTake: '30'},
 });
 half.psychology.decisionCheck.positionExit = {stop: '95', riskAtStop: '5'};
-assert.deepEqual(currentExitPlan(first, records), {...initial, riskAtStop: '15', profitAtTake: '30'});
+// Add/reduce records no longer overwrite or clear SL/TP; initial plan stays intact until exitAdjustments updates it.
+assert.deepEqual(currentExitPlan(first, records), initial);
+assert.equal(hasUnreviewedPositionChange(first, [add]), true);
 half.psychology.decisionCheck.executedAt = '2026-12-10T03:00:00Z';
-first.psychology.exitAdjustments = {status: 'changed', items: [
-  {at: '2026-12-10T02:00:00Z', targets: ['stop', 'takeProfit'], changes: {
-    stop: {to: '91', amount: '12'}, takeProfit: {to: '125', amount: '35'},
-  }},
-]};
-assert.deepEqual(currentExitPlan(first, [half, add]), {stop: '95', riskAtStop: '5', takeProfit: '125', profitAtTake: null});
+first.psychology.exitAdjustments = {
+  status: 'changed',
+  updatedAt: '2026-12-10T02:00:00Z',
+  items: [
+    {at: '2026-12-10T02:00:00Z', targets: ['stop', 'takeProfit'], changes: {
+      stop: {to: '91', amount: '12'}, takeProfit: {to: '125', amount: '35'},
+    }},
+  ],
+};
+// Even with a newer executed reduce/add record, exitAdjustments remains the single source of truth.
+assert.deepEqual(currentExitPlan(first, [half, add]), {stop: '91', riskAtStop: '12', takeProfit: '125', profitAtTake: '35'});
+assert.equal(hasUnreviewedPositionChange(first, [half, add]), true);
+first.psychology.exitAdjustments.updatedAt = '2026-12-10T04:00:00Z';
+assert.equal(hasUnreviewedPositionChange(first, [half, add]), false);
 assert.equal(currentExitPlan(first, [add]).riskAtStop, '12');
 assert.deepEqual(first.psychology.decisionCheck.plan, initial);
 assert.deepEqual(currentExitPlan(second, records), {});
@@ -62,24 +72,15 @@ assert.equal(previewAdd({...base, before:''}).total, null);
 assert.deepEqual(previewAdd({...base, leverage:5, edits:{stop:'95', riskAtStop:'7', takeProfit:'133'}}).patch,
   {stop:'95',riskAtStop:'7',takeProfit:'133'});
 const extra = trade('extra', 'add', opening.id);
-Object.assign(extra.psychology.decisionCheck, {marginInput:true, leverage:3, actualSize:'100', positionExit:projected.patch});
+Object.assign(extra.psychology.decisionCheck, {marginInput:true, leverage:3, actualSize:'100'});
 assert.equal(currentNotional(opening, [extra]), 1000);
 extra.psychology.decisionCheck.executedAt = '2026-12-11T17:15:00Z';
 assert.equal(currentNotional(opening, [extra]), 1300);
 assert.equal(opening.psychology.decisionCheck.leverage, 5);
 
 const resized = trade('resize','add',first.id);
-const moved = previewAdd({...base, edits:{stop:'85'}});
-Object.assign(resized.psychology.decisionCheck, {executedAt:'2026-12-10T04:00:00Z', positionExit:moved.patch, autoEstimates:moved.estimates});
-const estimates = new Set();
-const plan = currentExitPlan(first,[resized],[],estimates);
-assert.equal(plan.stop,'85');
-assert.equal(plan.riskAtStop,null);
-assert.equal(plan.profitAtTake,'26 USD');
-assert.deepEqual([...estimates],['profitAtTake']);
+Object.assign(resized.psychology.decisionCheck, {executedAt:'2026-12-10T04:00:00Z'});
+assert.deepEqual(currentExitPlan(first,[resized],[]), initial);
 assert.equal(currentExitPlan(first,[],[{target:'stop', changes:{stop:{to:'70'}}}]).riskAtStop,null);
 assert.equal(currentExitPlan(first,[],[{target:'stop', changes:{stop:{to:'70'}}}]).profitAtTake,'20');
-resized.psychology.decisionCheck.positionExit = {};
-assert.equal(currentExitPlan(first,[resized],[]).profitAtTake,null);
-assert.equal(currentExitPlan(first,[resized],[]).riskAtStop,null);
 assert.deepEqual(first.psychology.decisionCheck.plan,initial);

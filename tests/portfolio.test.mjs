@@ -29,13 +29,14 @@ assert.equal(after.exceeded,true);
 add.edits = {stop:'57000'};
 assert.equal(summarize(account,add,previewAdd(add)).risk,null);
 assert.equal(holdingRows([{...btc,psychology:{}}])[0].warning,'未填止损');
-const child = {id:'add',psychology:{decisionCheck:{action:'add',parentTradeId:'BTC',marginInput:true,actualSize:'25%',leverage:2,positionExit:{riskAtStop:'100'}}}};
+const child = {id:'add',psychology:{decisionCheck:{action:'add',parentTradeId:'BTC',marginInput:true,actualSize:'25%',leverage:2}}};
 assert.equal(holdingRows([btc,child])[0].margin,400);
 child.psychology.decisionCheck.executedAt = btc.createdAt;
 const resized = holdingRows([btc,child])[0];
 assert.equal(resized.margin,650);
 assert.equal(resized.notional,2500);
-assert.equal(resized.risk,100);
+assert.equal(resized.risk,80);
+assert.equal(resized.slNeedsCheck,true);
 const review = {outcome:'executed',actualPnl:-22};
 btc.psychology.processReview = review;
 const position = (id,h,overrides={}) => ({id,asset:'BTC-USDT-SWAP',direction:'做多',psychology:{positionHistory:{
@@ -65,7 +66,8 @@ const withFactorSnap = {
 };
 assert.equal(holdingRows([withFactorSnap])[0].factorSnapshot.compositeScore, 80.2);
 
-// Partial stop-loss (e.g. reduce 50% with locked loss -40 USDT) surfaces in holdingRows & summarizePortfolio.
+// Partial stop-loss (e.g. reduce 50% with locked loss -40 USDT) surfaces in holdingRows & summarizePortfolio,
+// while SL is updated via exitAdjustments instead of positionExit.
 const partialStop = {
   id: 'reduce-half',
   psychology: {
@@ -75,14 +77,20 @@ const partialStop = {
       actualSize: '50%',
       realizedPnl: -40,
       executedAt: '2026-11-20T02:00:00Z',
-      positionExit: { riskAtStop: '40 USDT' },
     },
   },
 };
-const reducedRows = holdingRows([entry('BTC', 400, 5, '80 USDT'), partialStop]);
+const btcAdjusted = entry('BTC', 400, 5, '80 USDT');
+btcAdjusted.psychology.exitAdjustments = {
+  status: 'changed',
+  updatedAt: '2026-11-20T02:05:00Z',
+  items: [{ at: '2026-11-20T02:05:00Z', targets: ['stop'], reason: 'risk', changes: { stop: { from: '58000', to: '58000', amount: '40 USDT' } } }],
+};
+const reducedRows = holdingRows([btcAdjusted, partialStop]);
 assert.equal(reducedRows[0].margin, 200);
 assert.equal(reducedRows[0].notional, 1000);
 assert.equal(reducedRows[0].risk, 40);
+assert.equal(reducedRows[0].slNeedsCheck, false);
 assert.equal(reducedRows[0].realizedPnl, -40);
 assert.equal(reducedRows[0].realizedLoss, 40);
 assert.equal(reducedRows[0].realizedProfit, 0);
@@ -215,7 +223,7 @@ assert.ok(Math.abs(hedged.netExposurePct - (1000 / 9000) * 100) < 1e-9);
 assert.equal(hedged.sameSideConcentrated, false);
 assert.equal(hedged.isHedged, true);
 
-// Trailing locked-profit stop adjustment after an add-position overrides the add's SL loss/blank cleanly.
+// Trailing locked-profit stop adjustment ALWAYS wins over legacy add-position positionExit, even if add is newer.
 const btcWithAddAndLock = {
   id: 'btc-lock',
   asset: 'BTC',
@@ -227,7 +235,7 @@ const btcWithAddAndLock = {
     exitAdjustments: {
       status: 'changed',
       items: [{
-        at: '2026-12-26T13:00:00Z',
+        at: null,
         targets: ['stop'],
         reason: 'planned',
         changes: { stop: { from: '', to: '', amount: '+24' } },
@@ -235,7 +243,7 @@ const btcWithAddAndLock = {
     },
   },
 };
-const btcAddBeforeLock = {
+const btcAddLaterLegacy = {
   id: 'btc-lock-add',
   psychology: {
     decisionCheck: {
@@ -249,7 +257,7 @@ const btcAddBeforeLock = {
     },
   },
 };
-const lockedRow = holdingRows([btcWithAddAndLock, btcAddBeforeLock])[0];
+const lockedRow = holdingRows([btcWithAddAndLock, btcAddLaterLegacy])[0];
 assert.equal(lockedRow.margin, 400);
 assert.equal(lockedRow.notional, 2000);
 assert.equal(lockedRow.stopStatus, 'locked');
@@ -257,3 +265,4 @@ assert.equal(lockedRow.stopPnl, 24);
 assert.equal(lockedRow.lockedProfit, 24);
 assert.equal(lockedRow.risk, 0);
 assert.equal(lockedRow.warning, '');
+assert.equal(lockedRow.slNeedsCheck, true);
