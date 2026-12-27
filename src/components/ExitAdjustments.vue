@@ -86,6 +86,37 @@
                   />
                 </el-select>
               </el-form-item>
+              <el-form-item
+                class="adjustment-time"
+                label="调整时间（决定与加减仓记录的先后覆盖顺序）"
+              >
+                <div class="adjustment-time-controls">
+                  <el-date-picker
+                    :model-value="dateValue(item.at)"
+                    type="datetime"
+                    format="YYYY-MM-DD HH:mm:ss"
+                    placeholder="选择调整时间"
+                    :clearable="false"
+                    @update:model-value="setItemTime(item, $event)"
+                  />
+                  <el-button
+                    link
+                    type="primary"
+                    size="small"
+                    @click="setItemNow(item)"
+                  >
+                    设为当前时间
+                  </el-button>
+                </div>
+                <el-alert
+                  v-if="isOverriddenByPosition(item)"
+                  class="adjustment-time-warning"
+                  type="warning"
+                  show-icon
+                  :closable="false"
+                  :title="`此调整时间早于${latestPosition.label}，保存后仍会被该加减仓记录覆盖。若本次调整在加减仓之后，请点击上方「设为当前时间」。`"
+                />
+              </el-form-item>
               <div
                 v-for="target in item.targets"
                 :key="target"
@@ -108,19 +139,15 @@
                 <el-form-item
                   v-if="target === 'stop'"
                   class="adjustment-stop-outcome"
-                  label="触及新止损位时（移动止损支持保本或锁盈）"
+                  label="触及新止损位时（填 0 表示已保本）"
                 >
                   <div class="stop-outcome-controls">
                     <el-radio-group
                       v-model="item.changes.stop.mode"
                       size="small"
-                      @change="onStopModeChange(item.changes.stop)"
                     >
                       <el-radio-button value="loss">
                         预计亏损
-                      </el-radio-button>
-                      <el-radio-button value="breakeven">
-                        已保本 (0)
                       </el-radio-button>
                       <el-radio-button value="locked">
                         移动锁盈 (+)
@@ -128,10 +155,15 @@
                     </el-radio-group>
                     <el-input
                       v-model="item.changes.stop.amount"
-                      :disabled="item.changes.stop.mode === 'breakeven'"
                       maxlength="80"
-                      :placeholder="item.changes.stop.mode === 'locked' ? '如 20 USDT（锁定的保底盈利）' : '如 50 USDT；留空会按新点位自动估算'"
+                      :placeholder="item.changes.stop.mode === 'locked' ? '如 24 USDT（保底盈利，填 0 为保本）' : '如 50 USDT（填 0 为保本；留空按新点位估算）'"
                     />
+                  </div>
+                  <div
+                    v-if="isBreakevenAmount(item.changes.stop.amount)"
+                    class="stop-estimate-hint stop-estimate-hint--gain"
+                  >
+                    <span>已识别为保本（0 USDT，触及止损不亏不赚）</span>
                   </div>
                   <div
                     v-if="stopEstimate(item.changes.stop.to) !== null"
@@ -220,6 +252,7 @@ const items = ref([]);
 const error = ref('');
 const saving = ref(false);
 const position = ref(null);
+const latestPosition = ref(null);
 let nextKey = 0;
 let save;
 let context;
@@ -229,14 +262,40 @@ watch([items, status], () => {
   draftMessage.value = context.write({status: status.value, items: items.value}) ? '草稿已存到本机' : '未缓存';
 }, {deep: true, flush: 'sync'});
 
+function dateValue(iso) {
+  const ts = Date.parse(iso);
+  return Number.isFinite(ts) ? new Date(ts) : null;
+}
+
+function setItemTime(item, val) {
+  item.at = val instanceof Date && Number.isFinite(val.getTime()) ? val.toISOString() : '';
+}
+
+function setItemNow(item) {
+  item.at = new Date().toISOString();
+}
+
+function isOverriddenByPosition(item) {
+  if (!latestPosition.value) return false;
+  return (Date.parse(item.at) || 0) <= latestPosition.value.at;
+}
+
+function isBreakevenAmount(raw) {
+  const text = String(raw || '').trim();
+  return Boolean(text) && readSignedStopPnl(text) === 0;
+}
+
 function parseStopEditorState(change = {}) {
   const raw = String(change.amount || '').trim();
-  if (['loss', 'breakeven', 'locked'].includes(change.mode)) {
-    return { mode: change.mode, amount: change.mode === 'breakeven' ? '0 USDT' : raw };
+  if (change.mode === 'breakeven') {
+    return { mode: 'locked', amount: '0 USDT' };
+  }
+  if (['loss', 'locked'].includes(change.mode)) {
+    return { mode: change.mode, amount: raw };
   }
   if (!raw) return { mode: 'loss', amount: '' };
   const signed = readSignedStopPnl(raw);
-  if (signed === 0) return { mode: 'breakeven', amount: '0 USDT' };
+  if (signed === 0) return { mode: 'locked', amount: raw };
   if (signed > 0) {
     return {
       mode: 'locked',
@@ -249,21 +308,11 @@ function parseStopEditorState(change = {}) {
 function formatStopAmountForSave(change = {}) {
   const mode = change.mode || 'loss';
   const raw = String(change.amount || '').trim();
-  if (mode === 'breakeven') return '0 USDT';
   if (!raw) return '';
-  if (mode === 'locked') {
-    const cleaned = raw.replace(/^[+-]\s*/, '');
-    return cleaned ? `+${cleaned}` : '';
-  }
-  return raw;
-}
-
-function onStopModeChange(stopChange) {
-  if (stopChange.mode === 'breakeven') {
-    stopChange.amount = '0 USDT';
-  } else if (readSignedStopPnl(stopChange.amount) === 0) {
-    stopChange.amount = '';
-  }
+  if (readSignedStopPnl(raw) === 0) return '0 USDT';
+  const cleaned = raw.replace(/^[+-]\s*/, '');
+  if (!cleaned) return '';
+  return mode === 'locked' ? `+${cleaned}` : cleaned;
 }
 
 function stopEstimate(stopTo) {
@@ -287,7 +336,7 @@ function applyStopEstimate(stopChange) {
     stopChange.mode = 'locked';
     stopChange.amount = formatted;
   } else if (value === 0) {
-    stopChange.mode = 'breakeven';
+    stopChange.mode = 'locked';
     stopChange.amount = '0 USDT';
   } else {
     stopChange.mode = 'loss';
@@ -322,6 +371,7 @@ async function discardDraft() {
 function open(original, onSave, options) {
   context = options;
   position.value = options?.position || null;
+  latestPosition.value = options?.latestPosition || null;
   const record = options.draft || original;
   draftMessage.value = options.draft ? '已恢复本机草稿' : '';
   status.value = record?.status || '';
@@ -366,6 +416,21 @@ async function submit() {
     error.value = '请至少记录一次调整，并为每次填写调整项目和原因。';
     return;
   }
+  if (status.value === 'changed') {
+    for (const item of items.value) {
+      if (!item.targets.includes('stop')) continue;
+      const stopChange = item.changes.stop;
+      const rawAmount = String(stopChange.amount || '').trim();
+      if (stopChange.mode === 'locked' && !rawAmount && stopEstimate(stopChange.to) === null) {
+        error.value = '选择「移动锁盈 (+)」时请填写锁定的保底盈利金额（填 0 表示保本），或填写新止损位以便自动估算。';
+        return;
+      }
+      if (rawAmount && readSignedStopPnl(rawAmount) === null) {
+        error.value = '止损预计盈亏格式无法识别，请填写有效数字（如 24 或 24 USDT，填 0 表示保本）。';
+        return;
+      }
+    }
+  }
   error.value = '';
   saving.value = true;
   try {
@@ -406,6 +471,9 @@ defineExpose({ open });
 .adjustment-row-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 10px; }
 .adjustment-row-fields :deep(.el-form-item) { margin-bottom: 0; }
 .adjustment-row-fields :deep(.el-form-item__label) { margin-bottom: 4px; }
+.adjustment-time { grid-column: 1 / -1; }
+.adjustment-time-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; }
+.adjustment-time-warning { margin-top: 6px; }
 .adjustment-levels { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .adjustment-stop-outcome { grid-column: 1 / -1; }
 .stop-outcome-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; }

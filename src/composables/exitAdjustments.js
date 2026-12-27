@@ -1,4 +1,5 @@
 import { readSignedStopPnl } from './reconciliationReturns.mjs';
+import { changesPosition, positionChangeActions, positionRecordDetails } from './positionReviews.mjs';
 
 export const adjustmentTargets = { stop: '止损', takeProfit: '止盈' };
 export const adjustmentReasons = {
@@ -12,6 +13,32 @@ export const adjustmentReasons = {
 
 export function targetsForAdjustment(item) {
   return item.targets || (item.target ? [item.target] : []);
+}
+
+export function formatAdjustmentTime(value) {
+  const ts = Date.parse(value);
+  if (!Number.isFinite(ts)) return '';
+  return new Date(ts).toLocaleString('zh-CN', { hour12: false });
+}
+
+export function latestExecutedPositionEvent(trade, records = []) {
+  let latest = null;
+  for (const record of records) {
+    const check = record?.psychology?.decisionCheck;
+    if (!check || check.parentTradeId !== trade.id || !changesPosition(check.action)) continue;
+    if (positionRecordDetails(record).state !== 'executed') continue;
+    const raw = check.executedAt || record.createdAt;
+    const ts = Date.parse(raw) || 0;
+    if (!latest || ts >= latest.at) {
+      latest = {
+        at: ts,
+        iso: raw || '',
+        action: check.action,
+        label: `${positionChangeActions[check.action] || '加减仓'}${formatAdjustmentTime(raw) ? `（${formatAdjustmentTime(raw)}）` : ''}`,
+      };
+    }
+  }
+  return latest;
 }
 
 export function exitAdjustmentSummary(record) {
@@ -54,16 +81,31 @@ export function exitAdjustmentHistory(record, esc) {
       }
       return `${adjustmentTargets[target] || ''}${levels}${amountNote}`;
     }).join('、');
-    return `<li><strong>${esc(changes)}</strong> · ${esc(adjustmentReasons[item.reason])}${item.note ? `<div>${esc(item.note)}</div>` : ''}</li>`;
+    const timeLabel = formatAdjustmentTime(item.at);
+    const timeTag = timeLabel
+      ? ` · <time>${esc(timeLabel)}</time>`
+      : ' · <small class="privacy">未记时间</small>';
+    return `<li><strong>${esc(changes)}</strong> · ${esc(adjustmentReasons[item.reason])}${timeTag}${item.note ? `<div>${esc(item.note)}</div>` : ''}</li>`;
   }).join('');
   return `<details class="exit-adjustment-history"><summary>查看每次调整</summary><ol>${rows}</ol></details>`;
 }
 
-export function exitAdjustmentsMarkup(trade, esc, readOnly = false) {
+export function exitAdjustmentsMarkup(trade, esc, readOnly = false, records = []) {
   const record = trade.psychology.exitAdjustments;
+  let overrideNotice = '';
+  if (record?.status === 'changed' && record.items?.length && records.length) {
+    const latestPos = latestExecutedPositionEvent(trade, records);
+    if (latestPos) {
+      const maxAdjustAt = Math.max(...record.items.map(item => Date.parse(item.at) || 0));
+      if (maxAdjustAt <= latestPos.at) {
+        overrideNotice = `<p class="privacy">提示：当前调整时间早于${esc(latestPos.label)}，整仓 SL / TP 以该加减仓记录为准；若实际是在加减仓之后调整，请点「编辑调整」更新时间。</p>`;
+      }
+    }
+  }
   return `<section class="exit-adjustments">
     <div class="exit-adjustments-head"><div><strong>止盈止损调整</strong><span class="tag">${esc(exitAdjustmentSummary(record))}</span></div>
     ${readOnly ? '' : `<button type="button" data-action="edit-exit-adjustments" class="secondary">${record ? '编辑调整' : '记录调整'}</button>`}</div>
     ${exitAdjustmentHistory(record, esc)}
+    ${overrideNotice}
   </section>`;
 }

@@ -191,7 +191,7 @@ export function decisionReviewMarkup(trade, esc, positionReviews = '', missingPa
     ${!isBackfill ? `<p class="trade-date">${late ? '实际开仓 ' + esc(displayTime(check.executedAt)) + ' · ' : ''}首次记录 ${esc(displayTime(p.recordedAt || trade.createdAt))}${p.supplementedAt ? ' · 最近补充 ' + esc(displayTime(p.supplementedAt)) : ''}</p>${checkDetailsMarkup(check, esc)}` : ''}
     ${archived && Object.hasOwn(pnlDirections, review.result) ? `<p class="privacy">此前手填的实际结果 · ${pnlDirections[review.result]}</p>` : ''}
     ${biasTagsMarkup(review.biasTags, esc)}
-    ${exitAdjustmentsMarkup(trade, esc, locked)}
+    ${exitAdjustmentsMarkup(trade, esc, locked, records)}
     ${locked ? '<div class="review-card-actions"><button type="button" class="secondary" data-action="unarchive-review">撤回归档（重新复盘）</button></div>' : `${specialEditing ? '<p class="archive-notice">归档更正仅用于修正记录错误。保存后继续归档，也可直接撤回归档。</p>' : ''}<div class="review-card-actions">${closeButton}${editor}</div>
         ${specialEditing ? `<button type="button" data-action="unarchive-review" class="secondary">撤回归档</button>${canRecordExit(trade) ? '<button type="button" data-action="edit-archived-exit" class="quiet">更正退出结果</button>' : ''}<button type="button" data-action="cancel-archived-edit" class="quiet">退出更正</button>` : ''}`}
     ${positionReviews}

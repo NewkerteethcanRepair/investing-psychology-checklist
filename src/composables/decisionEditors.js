@@ -1,5 +1,6 @@
 import { currentExposure } from './addPosition.mjs';
 import { changesPosition, positionRecordDetails, currentExitPlan, realizedPositionPnl } from './positionReviews.mjs';
+import { latestExecutedPositionEvent } from './exitAdjustments';
 import { readPositionExit } from './decisionFields.mjs';
 import { stamp, $ } from './journalFormat';
 import { canRecordExit } from './reconciliationReturns.mjs';
@@ -112,6 +113,7 @@ export function mountDecisionEditors({
     const exposure = currentExposure(trade, state.trades);
     const rawEntry = Number(trade.psychology?.decisionCheck?.entryPrice);
     const entryPrice = Number.isFinite(rawEntry) && rawEntry > 0 ? rawEntry : null;
+    const latestPosition = latestExecutedPositionEvent(trade, state.trades);
     adjustmentEditor.value.open(trade.psychology.exitAdjustments, async adjustments => {
       try {
         const res = await session.saveExitAdjustments(trade.id, adjustments, { expectedUserId: account });
@@ -125,6 +127,7 @@ export function mountDecisionEditors({
     }, {
       draft: drafts.read(key),
       position: { direction: trade.direction || '', entryPrice, notional: exposure.notional },
+      latestPosition,
       getPlan: items => currentExitPlan(trade, state.trades, items),
       write: value => account === state.journalUser?.id && drafts.write(key, value),
     });

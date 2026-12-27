@@ -214,3 +214,46 @@ assert.equal(hedged.netNotional, 1000);
 assert.ok(Math.abs(hedged.netExposurePct - (1000 / 9000) * 100) < 1e-9);
 assert.equal(hedged.sameSideConcentrated, false);
 assert.equal(hedged.isHedged, true);
+
+// Trailing locked-profit stop adjustment after an add-position overrides the add's SL loss/blank cleanly.
+const btcWithAddAndLock = {
+  id: 'btc-lock',
+  asset: 'BTC',
+  direction: '做多',
+  status: 'open',
+  createdAt: '2026-12-23T00:00:00Z',
+  psychology: {
+    decisionCheck: { action: 'entry', investment: 300, leverage: 5, plan: {} },
+    exitAdjustments: {
+      status: 'changed',
+      items: [{
+        at: '2026-12-26T13:00:00Z',
+        targets: ['stop'],
+        reason: 'planned',
+        changes: { stop: { from: '', to: '', amount: '+24' } },
+      }],
+    },
+  },
+};
+const btcAddBeforeLock = {
+  id: 'btc-lock-add',
+  psychology: {
+    decisionCheck: {
+      action: 'add',
+      parentTradeId: 'btc-lock',
+      marginInput: true,
+      actualSize: '100',
+      leverage: 5,
+      executedAt: '2026-12-26T12:02:52Z',
+      positionExit: { riskAtStop: '24' },
+    },
+  },
+};
+const lockedRow = holdingRows([btcWithAddAndLock, btcAddBeforeLock])[0];
+assert.equal(lockedRow.margin, 400);
+assert.equal(lockedRow.notional, 2000);
+assert.equal(lockedRow.stopStatus, 'locked');
+assert.equal(lockedRow.stopPnl, 24);
+assert.equal(lockedRow.lockedProfit, 24);
+assert.equal(lockedRow.risk, 0);
+assert.equal(lockedRow.warning, '');

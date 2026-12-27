@@ -1,5 +1,5 @@
 import { positionChangeActions } from './positionReviews.mjs';
-import { exitMethods } from './reconciliationReturns.mjs';
+import { exitMethods, readSignedStopPnl } from './reconciliationReturns.mjs';
 
 export const moods = {
   unsure: '拿不准', excited: '很兴奋，想马上开', fomo: '怕错过反弹',
@@ -49,8 +49,13 @@ export function planFields(action) {
   return {};
 }
 
-export function estimateFieldClass(name) {
-  if (name === 'riskAtStop' || name === 'totalRisk') return 'expected-pnl-field pnl-loss';
+export function estimateFieldClass(name, value = '') {
+  if (name === 'riskAtStop') {
+    const signed = readSignedStopPnl(value);
+    if (signed !== null && signed >= 0) return 'expected-pnl-field pnl-gain';
+    return 'expected-pnl-field pnl-loss';
+  }
+  if (name === 'totalRisk') return 'expected-pnl-field pnl-loss';
   return name === 'profitAtTake' ? 'expected-pnl-field pnl-gain' : '';
 }
 
@@ -60,9 +65,15 @@ export function planFieldMarkup(fields) {
 }
 
 export function positionExitFields(values = {}, esc = String) {
+  const fieldMeta = {
+    stop: exitPlanFields.stop,
+    riskAtStop: ['SL 预计盈亏（锁盈填 +，0 为保本）', '如 20（亏）或 +24（锁盈）、0（保本）'],
+    takeProfit: exitPlanFields.takeProfit,
+    profitAtTake: exitPlanFields.profitAtTake,
+  };
   return `<p class="privacy">点位留空沿用上次值。仓位变化后请填写整仓金额，留空标为待重新计算。只记计划不会更新持仓。</p>
-    <div class="holding-fields exit-plan-inputs">${Object.entries(exitPlanFields).map(([key, [label, placeholder]]) =>
-      `<label class="field ${estimateFieldClass(key)}"><span>${label}（选填）</span><input name="position_${key}" maxlength="300" placeholder="${placeholder}" value="${esc(values[key] ?? '')}"></label>`).join('')}</div>`;
+    <div class="holding-fields exit-plan-inputs">${Object.entries(fieldMeta).map(([key, [label, placeholder]]) =>
+      `<label class="field ${estimateFieldClass(key, values[key])}"><span>${label}（选填）</span><input name="position_${key}" maxlength="300" placeholder="${placeholder}" value="${esc(values[key] ?? '')}"></label>`).join('')}</div>`;
 }
 
 export function readPositionExit(form) {
@@ -72,7 +83,15 @@ export function readPositionExit(form) {
 
 export function exitSummary(values, esc) {
   return Object.entries(exitPlanFields).filter(([key]) => values?.[key])
-    .map(([key, [label]]) => label + ' ' + esc(values[key])).join(' · ');
+    .map(([key, [label]]) => {
+      let displayLabel = label;
+      if (key === 'riskAtStop') {
+        const signed = readSignedStopPnl(values[key]);
+        if (signed !== null && signed > 0) displayLabel = 'SL 保底锁盈';
+        else if (signed === 0) displayLabel = 'SL 已保本';
+      }
+      return displayLabel + ' ' + esc(values[key]);
+    }).join(' · ');
 }
 
 export const usdtFormat = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 8});

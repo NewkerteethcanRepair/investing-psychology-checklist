@@ -1,5 +1,5 @@
-const amountPattern = /^\$?\s*([+-]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+))\s*(?:USD|USDT|美元|刀)?$/i;
-const signedStopPattern = /^(?:(锁盈|锁定盈利|保底盈利|止盈|盈利|亏损|预计亏损|止损)\s*)?([+-])?\s*\$?\s*([+-])?\s*((?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+))\s*(?:USD|USDT|美元|刀)?$/i;
+const amountPattern = /^\$?\s*([+-]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+))\s*(?:USDT|USD|U|美元|刀)?$/i;
+const signedStopPattern = /^(?:(锁盈|锁定盈利|保底盈利|止盈|盈利|亏损|预计亏损|止损)\s*)?([+-])?\s*\$?\s*([+-])?\s*((?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+))\s*(?:USDT|USD|U|美元|刀)?$/i;
 const directionSign = { win: 1, loss: -1, flat: 0 };
 
 export function readExpectedDollars(value) {

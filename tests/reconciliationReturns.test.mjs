@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { legacyExitMethod, legacyExitText, updateExitReview } from '../src/composables/exitReview.mjs';
-import { canRecordExit, readExpectedDollars, readExpectedPnl, summarizeActualReturns } from '../src/composables/reconciliationReturns.mjs';
+import { canRecordExit, readExpectedDollars, readExpectedPnl, readSignedStopPnl, summarizeActualReturns } from '../src/composables/reconciliationReturns.mjs';
+import { exitSummary } from '../src/composables/decisionFields.mjs';
 
 const review = (expectedResult, expectedAmount) => ({expectedResult, expectedAmount});
 
@@ -10,7 +11,17 @@ assert.equal(readExpectedDollars('1,00 USDT'), null);
 assert.equal(readExpectedDollars('0'), 0);
 assert.equal(readExpectedDollars('20 USD'), 20);
 assert.equal(readExpectedDollars('约 $30'), 30);
+assert.equal(readExpectedDollars('24u'), 24);
+assert.equal(readExpectedDollars('24 U'), 24);
 assert.equal(readExpectedDollars('20 CNY'), null);
+assert.equal(readSignedStopPnl('+24'), 24);
+assert.equal(readSignedStopPnl('+24u'), 24);
+assert.equal(readSignedStopPnl('24U'), -24);
+assert.equal(readSignedStopPnl('0 USDT'), 0);
+assert.equal(readSignedStopPnl('+0'), 0);
+assert.equal(exitSummary({ riskAtStop: '+24' }, String), 'SL 保底锁盈 +24');
+assert.equal(exitSummary({ riskAtStop: '0 USDT' }, String), 'SL 已保本 0 USDT');
+assert.equal(exitSummary({ riskAtStop: '24' }, String), 'SL 预计亏损 24');
 assert.equal(readExpectedPnl(review('win', 20.5)), 20.5);
 assert.equal(readExpectedPnl(review('loss', '−20.5 USDT')), -20.5);
 assert.equal(readExpectedPnl(review('flat', 0)), 0);
