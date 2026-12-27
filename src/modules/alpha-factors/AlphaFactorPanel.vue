@@ -8,7 +8,7 @@
       <div class="alpha-head">
         <div class="alpha-head-title">
           <div class="alpha-title-row">
-            <h2>{{ query.assetClass === 'stock' ? 'AF_1118 · OKX 股票 5 因子日线监控' : `AF_1118+ · OKX 加密 ${activeFactorMeta.length} 因子日线监控` }}</h2>
+            <h2>{{ query.assetClass === 'stock' ? `AF_1118 · OKX 股票 ${activeFactorMeta.length} 因子日线监控` : `AF_1118+ · OKX 加密 ${activeFactorMeta.length} 因子日线监控` }}</h2>
             <el-tag
               type="info"
               effect="plain"
@@ -27,8 +27,8 @@
           </div>
           <p class="alpha-subtitle">
             {{ query.assetClass === 'stock'
-              ? '股票合约池严格仅使用 AF_1118 原 5 因子（BRK20 · RM12 · SEQ10 · CMF20 · DTI 20/60），基于 OKX 日线实时计算，绝不混入加密因子。'
-              : '加密货币池默认市值前 15（≥ $30亿且过滤 Meme/空气币），基于 OKX 日线、持仓量 (OI)、大户多空比与主动买卖成交额实时计算，展示 AF_1118 5 核心 + 残差动量 + OI 价仓确认 + 聪明钱偏离 + 低波蓄势 + 45日主动买盘失衡。' }}
+              ? `股票合约池仅使用 AF_1118 已启用因子（${activeFactorCodes}），基于 OKX 日线实时计算，绝不混入加密因子。`
+              : `加密货币池默认市值前 15（≥ $30亿且过滤 Meme/空气币），基于 OKX 日线、持仓量 (OI)、大户多空比与资金费率实时计算（当前启用 ${activeFactorMeta.length} 因子：${activeFactorCodes}；暂未启用：BRK20 · TAKERIMB45）。` }}
           </p>
         </div>
         <div class="alpha-head-actions">
@@ -71,15 +71,15 @@
           @change="onAssetClassChange()"
         >
           <el-radio-button value="crypto">
-            加密货币蓝筹池（11 因子）
+            加密货币蓝筹池（{{ cryptoFactorCount }} 因子）
           </el-radio-button>
           <el-radio-button value="stock">
-            股票合约池（纯 5 因子）
+            股票合约池（纯 {{ stockFactorCount }} 因子）
           </el-radio-button>
         </el-radio-group>
         <small class="asset-class-note">
           {{ query.assetClass === 'stock'
-            ? '股票合约仅使用 AF_1118 原 5 因子，剔除加密专属衍生品与残差动量因子，与加密货币完全隔离。'
+            ? `股票合约仅使用 AF_1118 启用因子（${stockFactorCount} 因子），剔除加密专属衍生品与残差动量因子，与加密货币完全隔离。`
             : '已剔除美股合约、大宗商品、稳定币及 Meme 垃圾币（SHIB/PEPE/WIF 等，保留 DOGE），默认按全球市值门槛筛选主流蓝筹。' }}
         </small>
       </div>
@@ -578,7 +578,7 @@
         >
           <div class="block-head">
             <div>
-              <h3>2. 单标的 {{ query.assetClass === 'stock' ? 'AF_1118 5 因子' : `AF_1118+ ${activeFactorMeta.length} 因子` }}透视面板</h3>
+              <h3>2. 单标的 {{ query.assetClass === 'stock' ? `AF_1118 ${activeFactorMeta.length} 因子` : `AF_1118+ ${activeFactorMeta.length} 因子` }}透视面板</h3>
               <small>展示 OKX 最新日线各因子读数、池内横截面分位，并按当前「{{ tradeSide === 'short' ? '看空' : '看多' }}」视角评估 4H/1H 入场节奏。</small>
             </div>
             <div class="coin-panel-actions">
@@ -844,7 +844,7 @@
                 />
                 <el-option
                   v-if="query.assetClass === 'crypto'"
-                  :label="evalOpts.scoreMode === 'core' ? '按 AF 核心 (3因子)' : '按 AF_1118 (5因子)'"
+                  :label="evalOpts.scoreMode === 'core' ? `按 AF 核心 (${coreFocusedCount}因子)` : `按 AF_1118 (${coreActiveCount}因子)`"
                   value="af1118"
                 />
                 <el-option
@@ -953,7 +953,7 @@
                   v-if="query.assetClass === 'crypto'"
                   class="cell-sub"
                 >
-                  {{ evalOpts.scoreMode === 'core' ? 'AF3' : 'AF5' }} {{ row.af1118Score !== null ? row.af1118Score.toFixed(1) : '—' }}
+                  {{ evalOpts.scoreMode === 'core' ? `AF${coreFocusedCount}` : `AF${coreActiveCount}` }} {{ row.af1118Score !== null ? row.af1118Score.toFixed(1) : '—' }}
                 </div>
                 <div
                   v-else-if="evalOpts.scoreMode !== 'equal'"
@@ -1053,6 +1053,7 @@
             </el-table-column>
 
             <el-table-column
+              v-if="activeFactorKeySet.has('brk')"
               label="BRK20 距前高"
               width="110"
               align="right"
@@ -1174,7 +1175,7 @@
             </el-table-column>
 
             <el-table-column
-              v-if="query.assetClass === 'crypto'"
+              v-if="query.assetClass === 'crypto' && activeFactorKeySet.has('takerimb')"
               label="TAKERIMB45 吃单"
               width="126"
               align="right"
@@ -1283,7 +1284,13 @@ const query = reactive({
   minMarketCapUsd: 3000000000,
 });
 
+const cryptoFactorCount = factorMetaForClass('crypto').length;
+const stockFactorCount = factorMetaForClass('stock').length;
+const coreActiveCount = stockFactorCount;
+const coreFocusedCount = factorMetaForClass('stock').filter(m => !OBSERVATION_FACTOR_KEYS.includes(m.key)).length;
 const activeFactorMeta = computed(() => factorMetaForClass(query.assetClass));
+const activeFactorKeySet = computed(() => new Set(activeFactorMeta.value.map(m => m.key)));
+const activeFactorCodes = computed(() => activeFactorMeta.value.map(m => m.code).join(' · '));
 
 const evalOpts = reactive({
   closedOnly: false,
@@ -1520,7 +1527,12 @@ const sourceLabel = computed(() => {
       : meta.mcapSource === 'custom'
         ? '自定义池'
         : '主流市值池';
-  return `${ex} · ${poolTag}${meta.fromLocalCache ? '（本机缓存）' : ''}`;
+  const cacheTag = meta.fromLocalCache
+    ? '（本机缓存）'
+    : meta.incrementalCount > 0
+      ? '（增量刷新）'
+      : '';
+  return `${ex} · ${poolTag}${cacheTag}`;
 });
 
 function loadDemo() {

@@ -368,8 +368,9 @@ export function createMarketExchange({
     };
   }
 
-  async function fetchOkxFunding(instIds = [], { preferredHostIndex = 0, pages = 3, batchSize = 4, batchDelayMs = 150 } = {}) {
+  async function fetchOkxFunding(instIds = [], { preferredHostIndex = 0, pages = 3, limit = 100, batchSize = 4, batchDelayMs = 150 } = {}) {
     const unique = [...new Set(instIds.filter(id => typeof id === 'string' && id.endsWith('-USDT-SWAP')))];
+    const pageLimit = Math.max(10, Math.min(100, Math.round(Number(limit) || 100)));
     const funding = {};
     let hostIndex = preferredHostIndex;
     for (let i = 0; i < unique.length; i += batchSize) {
@@ -379,7 +380,7 @@ export function createMarketExchange({
         let afterParam = '';
         for (let page = 0; page < pages; page++) {
           try {
-            const path = `/api/v5/public/funding-rate-history?instId=${encodeURIComponent(instId)}&limit=100${afterParam ? `&after=${afterParam}` : ''}`;
+            const path = `/api/v5/public/funding-rate-history?instId=${encodeURIComponent(instId)}&limit=${pageLimit}${afterParam ? `&after=${afterParam}` : ''}`;
             const { data, hostIndex: usedHost } = await fetchOkxJson(path, hostIndex);
             hostIndex = usedHost;
             if (!Array.isArray(data) || !data.length) break;
@@ -392,7 +393,7 @@ export function createMarketExchange({
               if (tsNum < oldestTs) oldestTs = tsNum;
               if (!byTs.has(ts)) byTs.set(ts, [ts, String(rate)]);
             }
-            if (data.length < 90 || !Number.isFinite(oldestTs)) break;
+            if (data.length < Math.min(90, pageLimit) || !Number.isFinite(oldestTs)) break;
             afterParam = String(oldestTs);
           } catch {
             break;
@@ -408,12 +409,13 @@ export function createMarketExchange({
     return funding;
   }
 
-  async function fetchOkxRubikSeries(endpoint, instId, mapRow, { pages = 2, preferredHostIndex = 0 } = {}) {
+  async function fetchOkxRubikSeries(endpoint, instId, mapRow, { pages = 2, limit = 100, preferredHostIndex = 0 } = {}) {
+    const pageLimit = Math.max(5, Math.min(100, Math.round(Number(limit) || 100)));
     const byTs = new Map();
     let hostIndex = preferredHostIndex;
     let endParam = '';
     for (let page = 0; page < pages; page++) {
-      const qs = `instId=${encodeURIComponent(instId)}&period=1D&limit=100${endParam ? `&end=${endParam}` : ''}`;
+      const qs = `instId=${encodeURIComponent(instId)}&period=1D&limit=${pageLimit}${endParam ? `&end=${endParam}` : ''}`;
       try {
         const { data, hostIndex: usedHost } = await fetchOkxJson(`${endpoint}?${qs}`, hostIndex);
         hostIndex = usedHost;
@@ -426,7 +428,7 @@ export function createMarketExchange({
           if (Number.isFinite(tsNum) && tsNum < oldestTs) oldestTs = tsNum;
           if (!byTs.has(mapped[0])) byTs.set(mapped[0], mapped);
         }
-        if (data.length < 90 || !Number.isFinite(oldestTs)) break;
+        if (data.length < Math.min(90, pageLimit) || !Number.isFinite(oldestTs)) break;
         endParam = String(oldestTs);
       } catch {
         break;
@@ -436,7 +438,7 @@ export function createMarketExchange({
     return { rows, hostIndex };
   }
 
-  async function fetchOkxDerivatives(instIds = [], { preferredHostIndex = 0, pages = 2, batchSize = 2, batchDelayMs = 220 } = {}) {
+  async function fetchOkxDerivatives(instIds = [], { preferredHostIndex = 0, pages = 2, limit = 100, batchSize = 2, batchDelayMs = 220 } = {}) {
     const unique = [...new Set(instIds.filter(id => typeof id === 'string' && id.endsWith('-USDT-SWAP')))];
     const derivatives = {};
     let hostIndex = preferredHostIndex;
@@ -459,10 +461,10 @@ export function createMarketExchange({
       const slice = unique.slice(i, i + batchSize);
       const settled = await Promise.all(slice.map(async instId => {
         const [oiRes, topPosRes, allAcctRes, takerVolRes] = await Promise.all([
-          fetchOkxRubikSeries('/api/v5/rubik/stat/contracts/open-interest-history', instId, mapOi, { pages, preferredHostIndex: hostIndex }),
-          fetchOkxRubikSeries('/api/v5/rubik/stat/contracts/long-short-position-ratio-contract-top-trader', instId, mapRatio, { pages, preferredHostIndex: hostIndex }),
-          fetchOkxRubikSeries('/api/v5/rubik/stat/contracts/long-short-account-ratio-contract', instId, mapRatio, { pages, preferredHostIndex: hostIndex }),
-          fetchOkxRubikSeries('/api/v5/rubik/stat/taker-volume-contract', instId, mapTakerVol, { pages, preferredHostIndex: hostIndex }),
+          fetchOkxRubikSeries('/api/v5/rubik/stat/contracts/open-interest-history', instId, mapOi, { pages, limit, preferredHostIndex: hostIndex }),
+          fetchOkxRubikSeries('/api/v5/rubik/stat/contracts/long-short-position-ratio-contract-top-trader', instId, mapRatio, { pages, limit, preferredHostIndex: hostIndex }),
+          fetchOkxRubikSeries('/api/v5/rubik/stat/contracts/long-short-account-ratio-contract', instId, mapRatio, { pages, limit, preferredHostIndex: hostIndex }),
+          fetchOkxRubikSeries('/api/v5/rubik/stat/taker-volume-contract', instId, mapTakerVol, { pages, limit, preferredHostIndex: hostIndex }),
         ]);
         hostIndex = oiRes.hostIndex;
         return [instId, { oi: oiRes.rows, topPos: topPosRes.rows, allAcct: allAcctRes.rows, takerVol: takerVolRes.rows }];
@@ -605,8 +607,9 @@ export function createMarketExchange({
     };
   }
 
-  async function fetchBinanceFunding(pairs = [], { batchSize = 6, batchDelayMs = 80 } = {}) {
+  async function fetchBinanceFunding(pairs = [], { limit = 500, batchSize = 6, batchDelayMs = 80 } = {}) {
     const unique = [...new Set(pairs.filter(p => typeof p === 'string' && p.endsWith('USDT')))];
+    const reqLimit = Math.max(10, Math.min(500, Math.round(Number(limit) || 500)));
     const funding = {};
     for (let i = 0; i < unique.length; i += batchSize) {
       const slice = unique.slice(i, i + batchSize);
@@ -614,7 +617,7 @@ export function createMarketExchange({
         try {
           const { data } = await fetchBinanceJson(
             BINANCE_FUTURES_HOSTS,
-            `/fapi/v1/fundingRate?symbol=${encodeURIComponent(pair)}&limit=500`
+            `/fapi/v1/fundingRate?symbol=${encodeURIComponent(pair)}&limit=${reqLimit}`
           );
           return [pair, data.map(r => [String(r.fundingTime), String(r.fundingRate)])];
         } catch {

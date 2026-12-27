@@ -10,6 +10,7 @@ export const FACTOR_META = [
     enName: 'BRK20 vs prior high',
     description: '收盘价相对前 20 根最高价的偏离幅度，衡量突破与动量强弱。',
     format: 'percent',
+    disabled: true,
   },
   {
     key: 'rm12',
@@ -99,6 +100,7 @@ export const FACTOR_META = [
     format: 'percent',
     extension: true,
     swapOnly: true,
+    disabled: true,
   },
   {
     key: 'carry',
@@ -112,6 +114,9 @@ export const FACTOR_META = [
     swapOnly: true,
   },
 ];
+
+export const DISABLED_FACTOR_KEYS = Object.freeze(FACTOR_META.filter(m => m.disabled).map(m => m.key));
+const DISABLED_FACTOR_SET = new Set(DISABLED_FACTOR_KEYS);
 
 function strictSum(series, index, length) {
   if (index < length - 1) return null;
@@ -184,6 +189,7 @@ function stdAt(logReturns, endIndex, length) {
  */
 export function computeFactorSeries(rawCandles, options = {}) {
   const closedOnly = options.closedOnly !== false;
+  const skipDisabled = Boolean(options.skipDisabled);
   const weightRecent = Boolean(options.weightRecent);
   const halfLifeBars = Number.isFinite(Number(options.halfLifeBars)) && Number(options.halfLifeBars) >= 0.5
     ? Number(options.halfLifeBars)
@@ -233,7 +239,7 @@ export function computeFactorSeries(rawCandles, options = {}) {
         : (high4 - low4);
     }
 
-    // 1. Breakout 20
+    // 1. Breakout 20 (still track prevHigh/prevLow for 20D range position even when BRK20 is disabled)
     let prevHigh = null;
     let prevLow = null;
     let brk = null;
@@ -244,7 +250,9 @@ export function computeFactorSeries(rawCandles, options = {}) {
         if (candles[j].high > prevHigh) prevHigh = candles[j].high;
         if (candles[j].low < prevLow) prevLow = candles[j].low;
       }
-      brk = prevHigh !== 0 ? close / prevHigh - 1.0 : null;
+      if (!skipDisabled || !DISABLED_FACTOR_SET.has('brk')) {
+        brk = prevHigh !== 0 ? close / prevHigh - 1.0 : null;
+      }
     }
 
     // 2. Range Migration 12

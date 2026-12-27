@@ -41,11 +41,11 @@ const RETRY_COOLDOWN_MS = 2 * 60 * 1000;
 const TIMING_RETRY_COOLDOWN_MS = 60 * 1000;
 const TIMING_FRESH_MS = 2 * 60 * 1000;
 
-const QUICK_KEYS_CRYPTO_CORE = ['takerimb', 'carry', 'smartls', 'brk', 'resmom'];
-const QUICK_KEYS_CRYPTO_DEFENSIVE = ['takerimb', 'carry', 'smartls', 'dti', 'oidiv'];
-const QUICK_KEYS_CRYPTO_ALL = ['takerimb', 'carry', 'smartls', 'brk', 'oidiv'];
-const QUICK_KEYS_STOCK_CORE = ['brk', 'rm12', 'seq'];
-const QUICK_KEYS_STOCK_ALL = ['brk', 'rm12', 'seq', 'cmf', 'dti'];
+const QUICK_KEYS_CRYPTO_CORE = ['carry', 'smartls', 'resmom', 'oidiv', 'rm12'];
+const QUICK_KEYS_CRYPTO_DEFENSIVE = ['carry', 'smartls', 'dti', 'oidiv', 'volc'];
+const QUICK_KEYS_CRYPTO_ALL = ['carry', 'smartls', 'oidiv', 'rm12', 'seq'];
+const QUICK_KEYS_STOCK_CORE = ['rm12', 'seq'];
+const QUICK_KEYS_STOCK_ALL = ['rm12', 'seq', 'cmf', 'dti'];
 
 export function readPreferredScoreMode(storage = typeof localStorage !== 'undefined' ? localStorage : null) {
   if (!storage) return DEFAULT_FACTOR_EVAL_OPTS.scoreMode;
@@ -71,8 +71,8 @@ export function scoreModeMeta(mode) {
 
 export function factorMetaForClass(assetClass) {
   return assetClass === 'stock'
-    ? FACTOR_META.filter(m => !m.extension)
-    : FACTOR_META;
+    ? FACTOR_META.filter(m => !m.extension && !m.disabled)
+    : FACTOR_META.filter(m => !m.disabled);
 }
 
 export function scoreTagType(score) {
@@ -756,6 +756,7 @@ export function createFactorWorkspace({
         warning: '',
         fetchedAt: '',
         fromLocalCache: false,
+        incrementalCount: 0,
       },
     },
   });
@@ -852,6 +853,7 @@ export function createFactorWorkspace({
     state.panel.meta.warning = '';
     state.panel.meta.fetchedAt = result.fetchedAt;
     state.panel.meta.fromLocalCache = false;
+    state.panel.meta.incrementalCount = 0;
     state.panel.hasLoadedOnce = true;
     return evaluatePanel(cls, evalOpts);
   }
@@ -875,6 +877,7 @@ export function createFactorWorkspace({
       state.panel.meta.warning = result.warning || '';
       state.panel.meta.fetchedAt = result.fetchedAt || new Date(now()).toISOString();
       state.panel.meta.fromLocalCache = Boolean(result.fromLocalCache);
+      state.panel.meta.incrementalCount = Number(result.incrementalCount) || 0;
       state.panel.hasLoadedOnce = true;
       return evaluatePanel(cls, evalOpts);
     } catch (err) {

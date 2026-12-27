@@ -3,6 +3,7 @@
 // Strictly isolates asset classes (crypto vs stock) and never sum-accumulates volumes across exchanges.
 
 import {
+  DISABLED_FACTOR_KEYS,
   FACTOR_META,
   attachResidualMomentum,
   computeFactorSeries,
@@ -15,7 +16,8 @@ import {
   parseTimeValueSeries,
 } from './factors.mjs';
 
-const CORE_KEYS = FACTOR_META.filter(m => !m.extension).map(m => m.key);
+const DISABLED_SET = new Set(DISABLED_FACTOR_KEYS);
+const CORE_KEYS = FACTOR_META.filter(m => !m.extension && !m.disabled).map(m => m.key);
 
 export const OBSERVATION_FACTOR_KEYS = Object.freeze(['cmf', 'dti']);
 const OBSERVATION_SET = new Set(OBSERVATION_FACTOR_KEYS);
@@ -361,7 +363,7 @@ export function detectMarketWeather(prepared, latestTs, assetClass = 'crypto') {
     defensive: {
       label: '弱势/高波防御',
       tagType: 'warning',
-      tiltText: '拉高 DTI 1.5× / SMARTLS 1.4× / SEQ·OIDIV·VOLC 1.3×，压低 BRK20 0.5× 防假突破',
+      tiltText: '拉高 DTI 1.5× / SMARTLS·CARRY 1.4× / SEQ·OIDIV·VOLC 1.3×，压低 RM12 0.7× / RESMOM 0.8× 防假突破',
     },
   }[state];
 
@@ -626,8 +628,9 @@ function classifyFactorState(meanIC, avgLsReturn, tStat, pValue, periods, horizo
 
 function buildFusedCoinSeries(coin, factorOptions, assetClass = 'crypto') {
   const isCrypto = assetClass === 'crypto';
+  const evalFactorOptions = { ...factorOptions, skipDisabled: true };
   const buildEntry = (exName, rawCandles) => {
-    const series = computeFactorSeries(rawCandles, factorOptions);
+    const series = computeFactorSeries(rawCandles, evalFactorOptions);
     if (!series.length) return null;
     const byTs = new Map(series.map(p => [p.ts, p]));
     const timestamps = series.map(p => p.ts);
@@ -636,7 +639,8 @@ function buildFusedCoinSeries(coin, factorOptions, assetClass = 'crypto') {
     const oiHist = rawDeriv ? parseTimeValueSeries(rawDeriv.oi, 1) : [];
     const topPosHist = rawDeriv ? parseTimeValueSeries(rawDeriv.topPos, 1) : [];
     const allAcctHist = rawDeriv ? parseTimeValueSeries(rawDeriv.allAcct, 1) : [];
-    const takerVolHist = rawDeriv ? parseTakerVolumeSeries(rawDeriv.takerVol) : [];
+    const takerEnabled = isCrypto && !DISABLED_SET.has('takerimb');
+    const takerVolHist = takerEnabled && rawDeriv ? parseTakerVolumeSeries(rawDeriv.takerVol) : [];
     const fundingHist = isCrypto
       ? parseFundingHistory(coin.fundingByExchange?.[exName] || coin.fundingHistory)
       : [];
@@ -644,7 +648,7 @@ function buildFusedCoinSeries(coin, factorOptions, assetClass = 'crypto') {
     const smartlsByTs = topPosHist.length
       ? computeSmartMoneyAtTs(timestamps, topPosHist, allAcctHist, 86400000, 20)
       : new Map();
-    const takerimbByTs = isCrypto ? computeTakerImbalanceAtTs(series, takerVolHist, 86400000, 45) : new Map();
+    const takerimbByTs = takerEnabled ? computeTakerImbalanceAtTs(series, takerVolHist, 86400000, 45) : new Map();
     const carryByTs = fundingHist.length
       ? computeFundingCarryAtTs(timestamps, fundingHist, 86400000, 7 * 86400000, 15)
       : new Map();
@@ -732,7 +736,7 @@ function buildFusedCoinSeries(coin, factorOptions, assetClass = 'crypto') {
       points.push(p);
       byExchange[ex.name] = {
         close: p.close,
-        brk: p.brk,
+        brk: DISABLED_SET.has('brk') ? null : p.brk,
         rm12: p.rm12,
         seq: p.seq,
         cmf: p.cmf,
@@ -740,7 +744,7 @@ function buildFusedCoinSeries(coin, factorOptions, assetClass = 'crypto') {
         oidiv: exOidiv,
         smartls: exSmartls,
         volc: exVolc,
-        takerimb: exTakerimb,
+        takerimb: DISABLED_SET.has('takerimb') ? null : exTakerimb,
         carry: exCarry,
       };
     }
@@ -784,10 +788,11 @@ function buildFusedCoinSeries(coin, factorOptions, assetClass = 'crypto') {
       exchangeCount: points.length,
       byExchange,
       resmom: null,
+      brk: null,
       oidiv: oidivVals.length ? mean(oidivVals) : null,
       smartls: smartlsVals.length ? mean(smartlsVals) : null,
       volc: volcVals.length ? mean(volcVals) : null,
-      takerimb: takerimbVals.length ? mean(takerimbVals) : null,
+      takerimb: DISABLED_SET.has('takerimb') ? null : (takerimbVals.length ? mean(takerimbVals) : null),
       carry: carryVals.length ? mean(carryVals) : null,
     };
 
@@ -877,8 +882,8 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
   }
 
   const activeFactorMeta = assetClass === 'stock'
-    ? FACTOR_META.filter(m => !m.extension)
-    : FACTOR_META;
+    ? FACTOR_META.filter(m => !m.extension && !m.disabled)
+    : FACTOR_META.filter(m => !m.disabled);
   const activeFactorKeys = activeFactorMeta.map(m => m.key);
   const equalRawWeights = Object.fromEntries(activeFactorKeys.map(k => [k, 1]));
 

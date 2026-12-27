@@ -44,8 +44,8 @@ function parseUniverseQuery(request) {
     url,
     instType: url.searchParams.get('instType') === 'SPOT' ? 'SPOT' : 'SWAP',
     assetClass: url.searchParams.get('assetClass') === 'stock' ? 'stock' : 'crypto',
-    limit: Math.max(5, Math.min(36, Math.round(Number(url.searchParams.get('limit')) || 30))),
-    bars: Math.max(90, Math.min(300, Math.round(Number(url.searchParams.get('bars')) || 300))),
+    limit: Math.max(1, Math.min(36, Math.round(Number(url.searchParams.get('limit')) || 30))),
+    bars: Math.max(3, Math.min(300, Math.round(Number(url.searchParams.get('bars')) || 300))),
     refresh: url.searchParams.get('refresh') === '1',
     customSymbols: parseCustomSymbols(url.searchParams.get('symbols')),
   };
@@ -89,14 +89,18 @@ export async function handleOkxFunding(request) {
   const url = new URL(request.url);
   const instIds = [...new Set(parseRawList(url.searchParams.get('instIds')).filter(id => id.endsWith('-USDT-SWAP')))].slice(0, 36);
   const refresh = url.searchParams.get('refresh') === '1';
+  const pages = Math.max(1, Math.min(3, Math.round(Number(url.searchParams.get('pages')) || 3)));
+  const limit = Math.max(10, Math.min(100, Math.round(Number(url.searchParams.get('limit')) || 100)));
   if (!instIds.length) return reply({ funding: {}, fetchedAt: new Date().toISOString() });
 
   const cacheUrl = new URL(url.origin + url.pathname);
   cacheUrl.searchParams.set('instIds', [...instIds].sort().join(','));
+  cacheUrl.searchParams.set('pages', String(pages));
+  cacheUrl.searchParams.set('limit', String(limit));
 
   return withWorkerCache(cacheUrl, refresh, async () => {
     try {
-      const funding = await exchange.fetchOkxFunding(instIds);
+      const funding = await exchange.fetchOkxFunding(instIds, { pages, limit });
       return reply({ exchange: 'okx', fetchedAt: new Date().toISOString(), funding }, 200, { 'Cache-Control': 'public, max-age=600' });
     } catch (err) {
       return reply({ error: `OKX 资金费率拉取失败：${err?.message || '请稍后重试'}` }, 502);
@@ -109,14 +113,18 @@ export async function handleOkxDerivatives(request) {
   const url = new URL(request.url);
   const instIds = [...new Set(parseRawList(url.searchParams.get('instIds')).filter(id => id.endsWith('-USDT-SWAP')))].slice(0, 30);
   const refresh = url.searchParams.get('refresh') === '1';
+  const pages = Math.max(1, Math.min(2, Math.round(Number(url.searchParams.get('pages')) || 2)));
+  const limit = Math.max(5, Math.min(100, Math.round(Number(url.searchParams.get('limit')) || 100)));
   if (!instIds.length) return reply({ derivatives: {}, fetchedAt: new Date().toISOString() });
 
   const cacheUrl = new URL(url.origin + url.pathname);
   cacheUrl.searchParams.set('instIds', [...instIds].sort().join(','));
+  cacheUrl.searchParams.set('pages', String(pages));
+  cacheUrl.searchParams.set('limit', String(limit));
 
   return withWorkerCache(cacheUrl, refresh, async () => {
     try {
-      const derivatives = await exchange.fetchOkxDerivatives(instIds);
+      const derivatives = await exchange.fetchOkxDerivatives(instIds, { pages, limit });
       return reply({ exchange: 'okx', fetchedAt: new Date().toISOString(), derivatives }, 200, { 'Cache-Control': 'public, max-age=600' });
     } catch (err) {
       return reply({ error: `OKX 衍生品指标拉取失败：${err?.message || '请稍后重试'}` }, 502);
@@ -215,14 +223,16 @@ export async function handleBinanceFunding(request) {
   const url = new URL(request.url);
   const pairs = [...new Set(parseRawList(url.searchParams.get('symbols')).filter(s => s.endsWith('USDT')))].slice(0, 36);
   const refresh = url.searchParams.get('refresh') === '1';
+  const limit = Math.max(10, Math.min(500, Math.round(Number(url.searchParams.get('limit')) || 500)));
   if (!pairs.length) return reply({ funding: {}, fetchedAt: new Date().toISOString() });
 
   const cacheUrl = new URL(url.origin + url.pathname);
   cacheUrl.searchParams.set('symbols', [...pairs].sort().join(','));
+  cacheUrl.searchParams.set('limit', String(limit));
 
   return withWorkerCache(cacheUrl, refresh, async () => {
     try {
-      const funding = await exchange.fetchBinanceFunding(pairs);
+      const funding = await exchange.fetchBinanceFunding(pairs, { limit });
       return reply({ exchange: 'binance', fetchedAt: new Date().toISOString(), funding }, 200, { 'Cache-Control': 'public, max-age=600' });
     } catch (err) {
       return reply({ error: `Binance 资金费率拉取失败：${err?.message || '请稍后重试'}` }, 502);
