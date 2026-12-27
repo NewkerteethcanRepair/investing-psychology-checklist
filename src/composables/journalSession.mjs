@@ -2,7 +2,7 @@
 // Pure ESM with zero DOM or Vue dependencies; persistence and local draft storage sit behind seams.
 
 import { canAttachPositionReview, changesPosition, parentTradeId } from './positionReviews.mjs';
-import { validateOrderHistory, orderHistoryFromTrades } from './orderHistory.mjs';
+import { validateOrderHistory, orderHistoryFromTrades, mergePositionCsv } from './journalIngestion.mjs';
 import { overlappingExecutions, reconcileExecutions, buildOrderExecutions } from './orderExecutions.mjs';
 import { positionMatches, applyMatch } from './positionMatches.mjs';
 import { canRecordExit, tradeDirections, rememberInitialAmounts, readExpectedPnl } from './reconciliationReturns.mjs';
@@ -10,7 +10,6 @@ import { newBackfillActions, legacyExitActions, outcomes, exitPlanFields } from 
 import { executionChoices } from './journalDrafts.mjs';
 import { updateExitReview } from './exitReview.mjs';
 import { readBiasTags } from './reviewBiases.mjs';
-import { mergePositionCsv } from './okxPositions.mjs';
 import { normalizeAssetInput } from './entryDecision.mjs';
 
 function cloneValue(value) {
@@ -443,6 +442,17 @@ export function createJournalSession({
     return update;
   }
 
+  async function restoreSnapshot(change, { expectedUserId } = {}) {
+    return runWrite(async () => {
+      if (change && Object.keys(change).length > 0) {
+        await state.journal.save(change);
+      }
+      await load();
+      onChange('restoreSnapshot', { change });
+      return { count: state.trades.length };
+    }, { expectedUserId });
+  }
+
   async function clearAll({ expectedUserId } = {}) {
     await runWrite(async () => {
       await state.journal.save({
@@ -472,6 +482,7 @@ export function createJournalSession({
     saveExitAdjustments,
     importPositions,
     writeOrderHistory,
+    restoreSnapshot,
     clearAll,
     getPositionMatches: trade => positionMatches(trade, state.trades),
   };

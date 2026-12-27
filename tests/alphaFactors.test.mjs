@@ -6,9 +6,11 @@ import {
   computeFundingCarryAtTs,
   computeOiDivergenceAtTs,
   computeSmartMoneyAtTs,
+  computeTakerImbalanceAtTs,
   parseBinanceCandles,
   parseFundingHistory,
   parseOkxCandles,
+  parseTakerVolumeSeries,
   parseTimeValueSeries,
 } from '../src/modules/alpha-factors/factors.mjs';
 import {
@@ -30,8 +32,8 @@ import {
 const DAY_MS = 86400000;
 const BASE_TS = Date.UTC(2026, 0, 1);
 
-// 0. All 9 factors present (AF_1118 5 core + RESMOM20 + OIDIV5 + SMARTLS + VOLC; CARRY3D removed).
-assert.deepEqual(FACTOR_META.map(m => m.key), ['brk', 'rm12', 'seq', 'cmf', 'dti', 'resmom', 'oidiv', 'smartls', 'volc']);
+// 0. All 11 factors present (AF_1118 5 core + RESMOM20 + OIDIV5 + SMARTLS + VOLC + TAKERIMB45 + CARRY7D).
+assert.deepEqual(FACTOR_META.map(m => m.key), ['brk', 'rm12', 'seq', 'cmf', 'dti', 'resmom', 'oidiv', 'smartls', 'volc', 'takerimb', 'carry']);
 
 // 1. Parse both OKX and Binance candles with confirm flags.
 const parsedFull = parseOkxCandles([
@@ -82,17 +84,33 @@ const binFunding = Array.from({ length: 12 }, (_, k) => ({
 const carryOkx = computeFundingCarryAtTs(steadyBars.slice(0, 6).map(b => b.ts), parseFundingHistory(okxFunding), DAY_MS);
 assert.ok(Math.abs(carryOkx.get(steadyBars[2].ts) - 0.0018) < 1e-12);
 
+// 7-day contrarian funding carry (funding_carry__w7, direction +1): 21 x 8h settlements of -0.0002 => +0.0042.
+const okxFunding7d = Array.from({ length: 30 }, (_, k) => ({
+  ts: BASE_TS + (k + 1) * 8 * 3600000,
+  rate: -0.0002,
+}));
+const binFunding7d = Array.from({ length: 30 }, (_, k) => ({
+  ts: BASE_TS + (k + 1) * 8 * 3600000,
+  rate: 0.0001,
+}));
+const carry7dOkx = computeFundingCarryAtTs(steadyBars.slice(0, 10).map(b => b.ts), parseFundingHistory(okxFunding7d), DAY_MS, 7 * DAY_MS, 15);
+assert.equal(carry7dOkx.get(steadyBars[2].ts), null); // < 15 settlements
+assert.ok(Math.abs(carry7dOkx.get(steadyBars[6].ts) - 0.0042) < 1e-12); // 21 * -(-0.0002)
+
 const fusedCheck = evaluateFactorUniverse([
   {
     symbol: 'SOL',
     instId: 'SOL-USDT-SWAP',
     exchanges: { okx: okxOnly, binance: binOnly },
-    fundingByExchange: { okx: okxFunding, binance: binFunding },
+    fundingByExchange: { okx: okxFunding7d, binance: binFunding7d },
   },
 ], { weightRecent: false, horizon: 1, lookback: 10 });
 const solRow = fusedCheck.coins[0];
 assert.equal(solRow.dualExchange, true);
 assert.ok(Math.abs(solRow.cmf - (-0.25)) < 1e-12);
+// Fused 7D carry averages OKX (+0.0042) and Binance (-0.0021) => +0.00105 on day 7 (or latest day with funding).
+assert.ok(Number.isFinite(solRow.latestFundingRate));
+assert.ok(Math.abs(solRow.latestFundingRate - (-0.00005)) < 1e-12);
 
 // 4. Residual momentum (RESMOM20): pure 2x beta coin = 0 residual, pure alpha coin > 0.
 const btcBars = [];
@@ -140,7 +158,7 @@ assert.ok(!cryptoDemo.coins.some(c => ['NVDA', 'TSLA', 'AAPL', 'SHIB', 'DOGE', '
 const cryptoEval = evaluateFactorUniverse(cryptoDemo.coins, { assetClass: 'crypto', weightRecent: true, horizon: 7, lookback: 120, sortBy: 'tstat' });
 assert.equal(cryptoEval.coinCount, 15);
 assert.equal(cryptoEval.dualExchangeCount, 15);
-assert.equal(cryptoEval.leaderboard.length, 9);
+assert.equal(cryptoEval.leaderboard.length, 11);
 assert.ok(cryptoEval.leaderboard.every(f => Number.isFinite(f.meanIC) && Number.isFinite(f.tStat) && Number.isFinite(f.pValue)));
 
 const stockDemo = buildDemoUniverse({ assetClass: 'stock', exchangeMode: 'fused', instType: 'SWAP', limit: 15, bars: 300 });
@@ -150,7 +168,7 @@ const stockEval = evaluateFactorUniverse(stockDemo.coins, { assetClass: 'stock',
 assert.equal(stockEval.coinCount, 15);
 assert.equal(stockEval.leaderboard.length, 5);
 assert.deepEqual(stockEval.leaderboard.map(f => f.key).sort(), ['brk', 'cmf', 'dti', 'rm12', 'seq']);
-assert.ok(stockEval.coins.every(c => c.resmom === null && c.oidiv === null && c.smartls === null && c.volc === null));
+assert.ok(stockEval.coins.every(c => c.resmom === null && c.oidiv === null && c.smartls === null && c.volc === null && c.takerimb === null && c.carry === null));
 
 // 7. Unconfirmed forming bar (closedOnly=false) never leaks into historical leaderboard.
 const withForming = cryptoDemo.coins.map((coin, idx) => {
@@ -179,14 +197,20 @@ assert.deepEqual(
 import {
   DEFAULT_FACTOR_EVAL_OPTS,
   atrStopPrice,
+  buildAtrSummary,
   buildFactorSnapshot,
+  buildTimingRowSummary,
   captureSymbolSnapshot,
   classifyFactorAsset,
+  createFactorWorkspace,
   factorDirectionHint,
   lookupFactorInPools,
   normalizeFactorSymbol,
+  quickFactorKeysFor,
   shouldCaptureFactorSnapshot,
-} from '../src/modules/alpha-factors/factorLookup.mjs';
+  sortAndFilterCoins,
+} from '../src/modules/alpha-factors/factorStore.mjs';
+import { createBrowserMarketAdapter } from '../src/modules/alpha-factors/okxMarket.mjs';
 
 assert.equal(DEFAULT_FACTOR_EVAL_OPTS.closedOnly, false);
 
@@ -211,7 +235,7 @@ const btcMatch = lookupFactorInPools(livePools, 'btc-usdt-swap');
 assert.ok(btcMatch);
 assert.equal(btcMatch.symbol, 'BTC');
 assert.equal(btcMatch.assetClass, 'crypto');
-assert.equal(btcMatch.factorMeta.length, 9);
+assert.equal(btcMatch.factorMeta.length, 11);
 
 const nvdaMatch = lookupFactorInPools(livePools, 'nvda');
 assert.ok(nvdaMatch);
@@ -424,11 +448,13 @@ for (const c of stockEqual.coins) {
 const cryptoCore = evaluateFactorUniverse(cryptoDemo.coins, { assetClass: 'crypto', scoreMode: 'core', horizon: 5, lookback: 60 });
 assert.equal(cryptoCore.factorWeights.cmf, 0);
 assert.equal(cryptoCore.factorWeights.dti, 0);
-assert.ok(Math.abs(cryptoCore.factorWeights.brk - 1 / 7) < 1e-12);
-assert.ok(Math.abs(cryptoCore.factorWeights.resmom - 1 / 7) < 1e-12);
-assert.ok(Math.abs(cryptoCore.factorWeights.oidiv - 1 / 7) < 1e-12);
-assert.ok(Math.abs(cryptoCore.factorWeights.smartls - 1 / 7) < 1e-12);
-assert.ok(Math.abs(cryptoCore.factorWeights.volc - 1 / 7) < 1e-12);
+assert.ok(Math.abs(cryptoCore.factorWeights.brk - 1 / 9) < 1e-12);
+assert.ok(Math.abs(cryptoCore.factorWeights.resmom - 1 / 9) < 1e-12);
+assert.ok(Math.abs(cryptoCore.factorWeights.oidiv - 1 / 9) < 1e-12);
+assert.ok(Math.abs(cryptoCore.factorWeights.smartls - 1 / 9) < 1e-12);
+assert.ok(Math.abs(cryptoCore.factorWeights.volc - 1 / 9) < 1e-12);
+assert.ok(Math.abs(cryptoCore.factorWeights.takerimb - 1 / 9) < 1e-12);
+assert.ok(Math.abs(cryptoCore.factorWeights.carry - 1 / 9) < 1e-12);
 assert.equal(liveSnap.scoreMode, 'adaptive');
 
 // 11. Real-time market weather weighting ('regime'): zero-lag trend vs defensive switch.
@@ -512,6 +538,37 @@ const noisyBars = Array.from({ length: 40 }, (_, i) => {
 });
 const noisySeries = computeFactorSeries(noisyBars);
 assert.ok(noisySeries[39].volc < -0.5, 'expanded 7D ATR vs 30D ATR => negative VOLC');
+
+// 12b. TAKERIMB45: exact MA_45(2 * TakerBuyQuoteVolume / QuoteVolume - 1) on Binance klines & OKX rubik [ts, sellVol, buyVol].
+const bnTakerKlines = Array.from({ length: 50 }, (_, i) => [
+  BASE_TS + i * DAY_MS, '100', '102', '99', '101', '1000',
+  BASE_TS + (i + 1) * DAY_MS - 1,
+  '100000', // quoteAssetVolume
+  500,
+  '600',
+  i < 45 ? '60000' : '40000', // takerBuyQuoteAssetVolume (60% -> +0.20, then 40% -> -0.20)
+  '0',
+]);
+const parsedBnTaker = parseBinanceCandles(bnTakerKlines, BASE_TS + 60 * DAY_MS);
+const bnTakerSeries = computeFactorSeries(parsedBnTaker);
+const bnTakerMap = computeTakerImbalanceAtTs(bnTakerSeries, [], DAY_MS, 45);
+assert.equal(bnTakerMap.get(bnTakerSeries[43].ts), null, 'fewer than 45 bars => null');
+assert.ok(Math.abs(bnTakerMap.get(bnTakerSeries[44].ts) - 0.2) < 1e-12, '45 bars at 60% buy => +0.20');
+// Bar 45 has 44 bars at +0.20 and 1 bar at -0.20 => (44*0.2 - 0.2)/45 = 8.6/45.
+assert.ok(Math.abs(bnTakerMap.get(bnTakerSeries[45].ts) - (8.6 / 45)) < 1e-12);
+
+// OKX taker-volume-contract rows are [ts, sellVol, buyVol] and parseTakerVolumeSeries is idempotent.
+const okxTakerRows = Array.from({ length: 50 }, (_, i) => [String(BASE_TS + i * DAY_MS), '350', '650']);
+const parsedOkxTaker = parseTakerVolumeSeries(okxTakerRows);
+assert.equal(parsedOkxTaker.length, 50);
+assert.ok(Math.abs(parsedOkxTaker[0].value - 0.3) < 1e-12, 'sell=350, buy=650 => 2*650/1000 - 1 = +0.30');
+const reparsedOkxTaker = parseTakerVolumeSeries(parsedOkxTaker);
+assert.equal(reparsedOkxTaker.length, 50);
+assert.ok(Math.abs(reparsedOkxTaker[0].value - 0.3) < 1e-12, 'idempotent re-parse after cache hydration');
+const okxTakerSeries = computeFactorSeries(steadyBars.slice(0, 50));
+const okxTakerMap = computeTakerImbalanceAtTs(okxTakerSeries, reparsedOkxTaker, DAY_MS, 45);
+assert.equal(okxTakerMap.get(okxTakerSeries[43].ts), null);
+assert.ok(Math.abs(okxTakerMap.get(okxTakerSeries[44].ts) - 0.3) < 1e-12);
 
 // 13. Empirical NW t-stat adaptive weighting ('adaptive' default): 40% cap, negative zeroing & weather fallback.
 assert.equal(defaultEval.scoreMode, 'adaptive');
@@ -626,4 +683,243 @@ assert.equal(attrReport.byWeather.find(r => r.key === 'trend').net, 250);
 assert.equal(attrReport.byWeather.find(r => r.key === 'defensive').net, -200);
 assert.match(attrReport.headline, /过热别追/);
 
-console.log('Alpha factors (9-factor crypto / 5-factor stock split + OI/SMARTLS/VOLC + adaptive NW-t weighting + short timing + factor attribution) tests passed.');
+// 15. Deep Factor Workspace lifecycle, Symbol Assessment projection & injectable Browser Market Adapter.
+function makeMemoryStorage() {
+  const map = new Map();
+  return {
+    get length() { return map.size; },
+    key(idx) { return [...map.keys()][idx] ?? null; },
+    getItem(k) { return map.has(k) ? map.get(k) : null; },
+    setItem(k, v) { map.set(k, String(v)); },
+    removeItem(k) { map.delete(k); },
+  };
+}
+
+let clockMs = Date.parse('2026-12-27T10:00:00.000Z');
+let universeCalls = 0;
+let timingCalls = 0;
+let liveFlag = false;
+let previewFlag = false;
+const focusEvents = [];
+
+const stubAdapter = {
+  readLatestCachedUniverse: () => null,
+  loadUniverse: async query => {
+    universeCalls++;
+    const demo = buildDemoUniverse({
+      assetClass: query.assetClass || 'crypto',
+      exchangeMode: 'okx',
+      instType: 'SWAP',
+      limit: 8,
+      bars: 150,
+    });
+    return {
+      ...demo,
+      sources: ['okx-worker'],
+      activeExchanges: ['okx'],
+      mcapSource: 'coingecko',
+      warning: '',
+      fetchedAt: new Date(clockMs).toISOString(),
+    };
+  },
+  loadTiming: async symbol => {
+    timingCalls++;
+    return { ...readyTiming, symbol, instId: `${symbol}-USDT-SWAP`, fetchedAt: new Date(clockMs).toISOString() };
+  },
+};
+
+const workspace = createFactorWorkspace({
+  marketAdapter: stubAdapter,
+  isLiveAllowed: () => liveFlag,
+  isPreviewDemo: () => previewFlag,
+  readScoreMode: () => 'adaptive',
+  onFocusPanel: req => focusEvents.push(req),
+  now: () => clockMs,
+});
+
+// Guest mode falls back to demo cleanly without calling live adapter.
+await workspace.loadPanelUniverse({ assetClass: 'crypto', limit: 8 }, { scoreMode: 'adaptive' });
+assert.equal(universeCalls, 0);
+assert.equal(workspace.state.panel.guestDemoOnly, true);
+assert.equal(workspace.state.panel.meta.source, 'demo');
+assert.equal(workspace.state.crypto.source, 'demo');
+assert.equal(workspace.assessSymbols({ mode: 'entry', symbols: ['BTC'], allowDemo: false }).length, 0);
+assert.equal(workspace.assessSymbols({ mode: 'entry', symbols: ['BTC'], allowDemo: true }).length, 1);
+
+// Authenticated mode loads live universe, populates pool, evaluates, and caches 4H/1H timing.
+liveFlag = true;
+const liveRep = await workspace.loadPanelUniverse({ assetClass: 'crypto', limit: 8 }, { scoreMode: 'regime' });
+assert.equal(universeCalls, 1);
+assert.ok(liveRep && liveRep.coins.length === 8);
+assert.equal(workspace.state.panel.meta.source, 'okx-worker');
+assert.equal(workspace.state.crypto.scoreMode, 'regime');
+
+await workspace.ensureEntryTiming('btc-usdt-swap');
+await workspace.ensureEntryTiming('BTC'); // served from 2-min freshness cache
+assert.equal(timingCalls, 1);
+clockMs += 3 * 60 * 1000;
+await workspace.ensureEntryTiming('BTC'); // expired => refetches
+assert.equal(timingCalls, 2);
+
+// Symbol Assessment projection covers entry (live + timing), holding (live + delta), timing-only, and snapshot-only.
+const entryAssess = workspace.assessSymbols({
+  mode: 'entry',
+  symbols: ['btc', 'BTC-USDT-SWAP', 'UNKNOWN'],
+  direction: '做多',
+  leverage: 1,
+});
+assert.equal(entryAssess.length, 1);
+assert.equal(entryAssess[0].symbol, 'BTC');
+assert.equal(entryAssess[0].live, true);
+assert.equal(entryAssess[0].timingEval.verdict, 'ready');
+assert.ok(entryAssess[0].quickFactors.length > 0);
+
+const holdAssess = workspace.assessSymbols({
+  mode: 'holding',
+  asset: 'BTC-USDT-SWAP',
+  direction: '做多',
+  entrySnapshot: { symbol: 'BTC', assetClass: 'crypto', compositeScore: 40 },
+});
+assert.equal(holdAssess.length, 1);
+assert.ok(Number.isFinite(holdAssess[0].delta));
+assert.equal(holdAssess[0].entryScore, 40);
+
+const snapOnlyAssess = workspace.assessSymbols({
+  mode: 'holding',
+  asset: 'SNDK',
+  entrySnapshot: {
+    symbol: 'SNDK',
+    assetClass: 'stock',
+    scoreMode: 'core',
+    compositeScore: 66.5,
+    values: { brk: 0.05, rm12: 0.2, seq: 0.4, cmf: 0.1, dti: 0.2 },
+    ranks: { brk: 2 },
+    percentiles: { brk: 90 },
+    poolSize: 15,
+    capturedAt: '2026-12-27T09:00:00.000Z',
+  },
+});
+assert.equal(snapOnlyAssess.length, 1);
+assert.equal(snapOnlyAssess[0].live, false);
+assert.equal(snapOnlyAssess[0].score, 66.5);
+assert.equal(snapOnlyAssess[0].allFactors.find(f => f.key === 'cmf').observationOnly, true);
+
+// Sorting/filtering, timing row summary, ATR summary & panel focus request.
+const longSorted = sortAndFilterCoins(liveRep.coins, { sortBy: 'composite', tradeSide: 'long' });
+const shortSorted = sortAndFilterCoins(liveRep.coins, { sortBy: 'composite', tradeSide: 'short' });
+assert.ok(longSorted[0].compositeScore >= longSorted[longSorted.length - 1].compositeScore);
+assert.ok(shortSorted[0].compositeScore <= shortSorted[shortSorted.length - 1].compositeScore);
+assert.equal(sortAndFilterCoins(liveRep.coins, { keyword: 'btc' }).length, 1);
+
+const rowSummary = buildTimingRowSummary(longSorted[0], readyTiming, '做多');
+assert.equal(rowSummary.badge, '可关注');
+assert.match(rowSummary.fullTooltip, /回踩参考区/);
+const atrSummary = buildAtrSummary({ close: 100, atr14Pct: 0.085, atr4dPct: 0.16 });
+assert.equal(atrSummary.tone, 'val-neg');
+assert.match(atrSummary.tooltip, /1日 ATR\(14\) 8\.5%/);
+assert.deepEqual(quickFactorKeysFor('stock', 'core'), ['brk', 'rm12', 'seq']);
+
+workspace.openInPanel('sol-usdt-swap', 'crypto');
+assert.equal(focusEvents.length, 1);
+assert.equal(focusEvents[0].symbol, 'SOL');
+
+// Injectable Browser Market Adapter: Worker -> direct fallback + topUp + localStorage cache round-trip.
+const memStore = makeMemoryStorage();
+let workerHits = 0;
+let directHits = 0;
+const sampleCandleRows = makeTrendCoins(0.004, 0.02)[0].exchanges.binance.slice(0, 30).map(b => [
+  String(b.ts), String(b.open), String(b.high), String(b.low), String(b.close), String(b.volume), '1',
+]);
+const browserAdapter = createBrowserMarketAdapter({
+  getStorage: () => memStore,
+  now: () => clockMs,
+  sleep: () => Promise.resolve(),
+  fetchImpl: async url => {
+    const s = String(url);
+    if (s.includes('/api/factors/okx/derivatives')) {
+      return { ok: true, status: 200, json: async () => ({ derivatives: {} }) };
+    }
+    if (s.includes('/api/factors/okx/funding')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          funding: {
+            'BTC-USDT-SWAP': okxFunding7d.map(r => [String(r.ts), String(r.rate)]),
+          },
+        }),
+      };
+    }
+    if (s.includes('/api/factors/okx/timing')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          symbol: 'BTC',
+          instId: 'BTC-USDT-SWAP',
+          candles4h: makeBars(pullback4h, 4 * HOUR_MS, 0.025).map(b => [String(b.ts), String(b.open), String(b.high), String(b.low), String(b.close), '100', '1']),
+          candles1h: makeBars(reclaimed1h, HOUR_MS, 0.012).map(b => [String(b.ts), String(b.open), String(b.high), String(b.low), String(b.close), '100', '1']),
+          btcCandles4h: [],
+          fetchedAt: new Date(clockMs).toISOString(),
+        }),
+      };
+    }
+    if (s.includes('/api/factors/okx?')) {
+      workerHits++;
+      return { ok: false, status: 503, json: async () => ({ error: 'worker offline' }) };
+    }
+    return { ok: false, status: 500, json: async () => ({}) };
+  },
+  exchange: {
+    fetchOkxUniverse: async params => {
+      directHits++;
+      if (params.customSymbols.includes('ETH') && directHits === 1) {
+        return {
+          coins: [{ symbol: 'BTC', instId: 'BTC-USDT-SWAP', last: 100, change24h: 0.02, volCcy24h: 1e9, candles: sampleCandleRows }],
+          missingSymbols: ['ETH'],
+          requestedCount: 2,
+          partial: true,
+        };
+      }
+      return {
+        coins: [{ symbol: 'ETH', instId: 'ETH-USDT-SWAP', last: 200, change24h: 0.01, volCcy24h: 5e8, candles: sampleCandleRows }],
+        missingSymbols: [],
+        requestedCount: 1,
+        partial: false,
+      };
+    },
+    fetchOkxDerivatives: async () => ({}),
+    fetchOkxFunding: async () => ({}),
+    fetchEntryTiming: async () => { throw new Error('should not hit direct timing'); },
+  },
+});
+
+const loaded = await browserAdapter.loadUniverse({
+  assetClass: 'crypto',
+  exchangeMode: 'okx',
+  instType: 'SWAP',
+  limit: 5,
+  symbols: 'BTC,ETH',
+});
+assert.equal(workerHits, 2); // initial + topUpMissingSymbols
+assert.equal(directHits, 2);
+assert.deepEqual(loaded.coins.map(c => c.symbol).sort(), ['BTC', 'ETH']);
+assert.equal(loaded.coins.find(c => c.symbol === 'BTC').fundingByExchange.okx.length, 30);
+assert.equal(loaded.fromLocalCache, false);
+
+// Second call hits in-memory localStorage cache with zero new network requests.
+const fromCache = await browserAdapter.loadUniverse({
+  assetClass: 'crypto',
+  exchangeMode: 'okx',
+  instType: 'SWAP',
+  limit: 5,
+  symbols: 'BTC,ETH',
+});
+assert.equal(fromCache.fromLocalCache, true);
+assert.equal(workerHits, 2);
+assert.equal(browserAdapter.readLatestCachedUniverse('crypto', 'okx').coins.length, 2);
+
+const timingLoaded = await browserAdapter.loadTiming('BTC');
+assert.ok(timingLoaded && timingLoaded.trigger1hLong === 'reclaimed');
+
+console.log('Alpha factors (10-factor crypto / 5-factor stock split + OI/SMARTLS/VOLC/TAKERIMB45 + adaptive NW-t weighting + short timing + factor attribution + workspace & browser adapter) tests passed.');

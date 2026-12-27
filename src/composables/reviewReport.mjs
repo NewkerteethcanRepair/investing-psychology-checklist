@@ -1,25 +1,17 @@
-import { changesPosition } from './positionReviews.mjs';
-import { planDeviation } from './planDeviation.mjs';
 import { readMindset } from './mindset.mjs';
 import { entryMoods } from './journalAnalysis.mjs';
 import { reviewBiases, reviewBiasHints, readBiasTags } from './reviewBiases.mjs';
-import { initialRiskAmount } from './reconciliationReturns.mjs';
+import {
+  createOutcomeBucket,
+  finalizeOutcomeBucket,
+  planDeviation,
+  recordOutcome,
+  settledCloseArchives,
+} from './reconciliationReturns.mjs';
 import { signedFormat } from './decisionFields.mjs';
 
 function formatUsd(value) {
   return signedFormat.format(Number(value.toFixed(2))) + ' USD';
-}
-
-function emptyBucket() {
-  return { count: 0, wins: 0, losses: 0, flats: 0, net: 0 };
-}
-
-function addToBucket(bucket, pnl) {
-  bucket.count++;
-  bucket.net += pnl;
-  if (pnl > 0) bucket.wins++;
-  else if (pnl < 0) bucket.losses++;
-  else bucket.flats++;
 }
 
 function buildHeadline({ planned, deviated, unplanned, deviation }) {
@@ -46,36 +38,23 @@ function buildHeadline({ planned, deviated, unplanned, deviation }) {
 }
 
 export function buildReviewReport(decisions, { from = '', to = '' } = {}) {
-  const filtered = (Array.isArray(decisions) ? decisions : []).filter(t => {
-    const check = t.psychology?.decisionCheck;
-    if (!check || changesPosition(check.action)) return false;
-    return (!from || t.date >= from) && (!to || t.date <= to);
-  });
+  const { entries: filtered, settled } = settledCloseArchives(decisions, { from, to });
 
-  const planned = emptyBucket();
-  const deviated = emptyBucket();
-  const unplanned = emptyBucket();
+  const planned = createOutcomeBucket();
+  const deviated = createOutcomeBucket();
+  const unplanned = createOutcomeBucket();
   const habitMap = new Map();
 
   let settledCount = 0;
   let totalNet = 0;
 
-  for (const trade of filtered) {
-    const review = trade.psychology?.processReview || {};
-    const check = trade.psychology?.decisionCheck || {};
-    const isFinal = Boolean(review.archivedAt) || trade.status === 'closed';
-    if (!isFinal || review.outcome === 'noTrade' || !Number.isFinite(review.actualPnl)) continue;
-
-    const pnl = review.actualPnl;
+  for (const { check, review, pnl, tradeR } of settled) {
     settledCount++;
     totalNet += pnl;
 
-    if (review.outcome === 'followed') addToBucket(planned, pnl);
-    else if (review.outcome === 'deviated') addToBucket(deviated, pnl);
-    else if (review.outcome === 'executed') addToBucket(unplanned, pnl);
-
-    const risk = initialRiskAmount(check);
-    const tradeR = risk > 0 && Number.isFinite(pnl / risk) ? pnl / risk : null;
+    if (review.outcome === 'followed') recordOutcome(planned, pnl, tradeR);
+    else if (review.outcome === 'deviated') recordOutcome(deviated, pnl, tradeR);
+    else if (review.outcome === 'executed') recordOutcome(unplanned, pnl, tradeR);
 
     const seenForTrade = new Set();
     const recordHabit = (key, label, source, hint = '') => {
@@ -83,18 +62,9 @@ export function buildReviewReport(decisions, { from = '', to = '' } = {}) {
       seenForTrade.add(label);
       const id = source + ':' + key;
       if (!habitMap.has(id)) {
-        habitMap.set(id, { id, label, source, hint, count: 0, wins: 0, losses: 0, flats: 0, net: 0, rSum: 0, rCount: 0 });
+        habitMap.set(id, createOutcomeBucket({ id, label, source, hint }));
       }
-      const item = habitMap.get(id);
-      item.count++;
-      item.net += pnl;
-      if (pnl > 0) item.wins++;
-      else if (pnl < 0) item.losses++;
-      else item.flats++;
-      if (tradeR !== null) {
-        item.rSum += tradeR;
-        item.rCount++;
-      }
+      recordOutcome(habitMap.get(id), pnl, tradeR);
     };
 
     for (const key of readBiasTags(review.biasTags)) {
@@ -118,11 +88,7 @@ export function buildReviewReport(decisions, { from = '', to = '' } = {}) {
 
   const costlyHabits = [...habitMap.values()]
     .filter(item => item.net < 0)
-    .map(item => ({
-      ...item,
-      winRate: item.count ? Math.round(item.wins / item.count * 100) : 0,
-      meanR: item.rCount ? item.rSum / item.rCount : null,
-    }))
+    .map(item => finalizeOutcomeBucket(item))
     .sort((a, b) => a.net - b.net || b.count - a.count || a.label.localeCompare(b.label, 'zh-CN'));
 
   const worstLoss = costlyHabits.length ? Math.abs(costlyHabits[0].net) : 1;

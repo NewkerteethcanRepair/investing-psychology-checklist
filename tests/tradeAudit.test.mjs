@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {auditPositions,applyMatch} from '../src/composables/positionMatches.mjs';
-import {planDeviation} from '../src/composables/planDeviation.mjs';
+import {planDeviation} from '../src/composables/reconciliationReturns.mjs';
 
 const at = '2026-12-01T10:00:00Z';
 const record = (id,overrides={}) => ({

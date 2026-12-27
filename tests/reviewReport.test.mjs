@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import { buildReviewReport } from '../src/composables/reviewReport.mjs';
+import { buildFactorAttribution } from '../src/composables/factorAttribution.mjs';
+import { analyzeTrades, psychologySamples } from '../src/composables/journalAnalysis.mjs';
+import { buildEntryWarnings } from '../src/composables/entryWarnings.mjs';
+import { tradeRiskBudget } from '../src/composables/reconciliationReturns.mjs';
 
 const makeArchived = (id, date, outcome, actualPnl, { biasTags = [], motives = [], emotions = [], riskAtStop = '50 USDT' } = {}) => ({
   id,
@@ -50,4 +54,85 @@ assert.equal(report.topHabits[1].label, '想回本');
 assert.equal(report.topHabits[1].net, -160);
 assert.ok(!report.topHabits.some(item => item.label === '符合预设策略'));
 
-console.log('Plain-language review report passed.');
+// Cross-report canonical 1R consistency: correctedRiskAtStop (changed or explicitly cleared)
+// and skipped status must produce identical R multiples across all 4 analytics reports.
+const correctedSet = [
+  {
+    id: 'r1',
+    asset: 'BTC',
+    direction: '做多',
+    date: '2026-12-10',
+    status: 'closed',
+    psychology: {
+      stage: 'before',
+      decisionCheck: {
+        action: 'entry',
+        executedAt: '2026-12-10T10:00:00Z',
+        mindset: { motives: ['怕错过'], emotions: [] },
+        plan: { riskAtStop: '50 USD' },
+        factorSnapshot: { compositeScore: 20, weatherState: 'defensive', timing: { verdict: 'avoid' } },
+      },
+      processReview: {
+        outcome: 'deviated',
+        actualPnl: -200,
+        correctedRiskAtStop: 100, // corrected 1R = 100 => -2R (not -4R from initial 50)
+        biasTags: ['fomo'],
+        archivedAt: '2026-12-10T14:00:00Z',
+      },
+    },
+  },
+  {
+    id: 'r2',
+    asset: 'ETH',
+    direction: '做多',
+    date: '2026-12-11',
+    status: 'closed',
+    psychology: {
+      stage: 'before',
+      decisionCheck: {
+        action: 'entry',
+        executedAt: '2026-12-11T10:00:00Z',
+        mindset: { motives: ['怕错过'], emotions: [] },
+        plan: { riskAtStop: '50 USD' },
+        factorSnapshot: { compositeScore: 25, weatherState: 'defensive', timing: { verdict: 'avoid' } },
+      },
+      processReview: {
+        outcome: 'deviated',
+        actualPnl: -100,
+        correctedRiskAtStop: null, // explicitly cleared => excluded from R average
+        biasTags: ['fomo'],
+        archivedAt: '2026-12-11T14:00:00Z',
+      },
+    },
+  },
+  {
+    id: 'r-skipped',
+    asset: 'SOL',
+    direction: '做多',
+    date: '2026-12-12',
+    status: 'skipped',
+    psychology: {
+      stage: 'before',
+      decisionCheck: { action: 'entry', plan: { riskAtStop: '50 USD' } },
+      processReview: { outcome: 'deviated', actualPnl: -999, archivedAt: '2026-12-12T14:00:00Z' },
+    },
+  },
+];
+
+assert.equal(tradeRiskBudget(correctedSet[0]), 100);
+assert.equal(tradeRiskBudget(correctedSet[1]), null);
+
+const rev = buildReviewReport(correctedSet);
+const attr = buildFactorAttribution(correctedSet);
+const psy = analyzeTrades(psychologySamples(correctedSet));
+const warn = buildEntryWarnings(correctedSet, { mindset: { motives: ['怕错过'] }, action: 'entry' });
+
+assert.equal(rev.settledCount, 2);
+assert.equal(attr.settledCount, 2);
+assert.equal(psy.settled, 2);
+assert.equal(rev.topHabits.find(h => h.label === '错失恐惧').meanR, -2);
+assert.equal(attr.byTiming.find(t => t.key === 'avoid').meanR, -2);
+assert.equal(psy.meanR, -2);
+assert.match(warn.find(w => w.id === 'tags').items[0], /平均 -2R/);
+
+console.log('Plain-language review report & cross-report 1R consistency passed.');

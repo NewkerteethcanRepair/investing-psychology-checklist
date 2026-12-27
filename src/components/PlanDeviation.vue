@@ -98,7 +98,7 @@ import {computed,ref,watch} from 'vue';
 import {journalDates} from '../composables/journalDates';
 import {executionChoices} from '../composables/journalDrafts.mjs';
 import {outcomes} from '../composables/decisionFields.mjs';
-import {planDeviation} from '../composables/planDeviation.mjs';
+import {planDeviation} from '../composables/reconciliationReturns.mjs';
 import {journalNav} from '../composables/journalNavigation';
 const props = defineProps({audit:{type:Object,required:true}});
 const stats = computed(()=>planDeviation(props.audit.decisions.filter(t=>

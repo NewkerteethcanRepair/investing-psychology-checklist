@@ -1,29 +1,133 @@
-import {currentExposure} from './addPosition.mjs';
-import {groupPositionReviews, currentExitPlan, canAttachPositionReview, realizedPositionPnl, hasUnreviewedPositionChange} from './positionReviews.mjs';
-import {hasExecuted, readSignedStopPnl} from './reconciliationReturns.mjs';
-import {computeStopPnl} from './entrySizing.mjs';
-import {classifyAsset} from '../modules/alpha-factors/marketExchange.mjs';
+import {
+  canAttachPositionReview,
+  currentExitPlan,
+  groupPositionReviews,
+  hasUnreviewedPositionChange,
+  parentTradeId,
+  positionRecordDetails,
+  realizedPositionPnl,
+} from './positionReviews.mjs';
+import {
+  classifyStopPnl,
+  hasExecuted,
+  readExpectedDollars,
+  readSignedStopPnl,
+} from './reconciliationReturns.mjs';
+import { computeStopPnl } from './entrySizing.mjs';
+import { classifyAsset } from '../modules/alpha-factors/marketExchange.mjs';
+
+const positiveNumber = value => (Number.isFinite(value) && value > 0 ? value : null);
+const nonNegative = value => (Number.isFinite(value) && value >= 0 ? value : null);
+
+function parseSize(size) {
+  const match = String(size ?? '').normalize('NFKC').trim().match(/^(\d+(?:\.\d+)?|\.\d+)\s*(USDT|USD|%)?$/i);
+  if (!match) return {};
+  return match[2] === '%' ? { fraction: positiveNumber(+match[1] / 100) } : { margin: positiveNumber(+match[1]) };
+}
+
+// Combine margin/notional changes across executed adds & reduces.
+// Legacy free text (e.g. "0.5 BTC" or "10 张") returns empty from parseSize and clears exposure.
+export function currentExposure(parent, records) {
+  const entry = parent.psychology.decisionCheck;
+  const entryLeverage = positiveNumber(entry?.leverage) || 1;
+  let invested = positiveNumber(entry?.investment);
+  let total = positiveNumber(entry?.investment * entryLeverage);
+  const events = records.filter(t => parentTradeId(t) === parent.id && positionRecordDetails(t).state === 'executed');
+  const time = t => Date.parse(t.psychology.decisionCheck.executedAt || t.createdAt);
+  for (const record of events.sort((a, b) => time(a) - time(b))) {
+    const check = record.psychology.decisionCheck;
+    const { margin, fraction } = parseSize(positionRecordDetails(record).size);
+    const effectiveLeverage = (total && invested ? total / invested : null) || entryLeverage;
+    if (check.action === 'add') {
+      const addLeverage = positiveNumber(check.leverage) || effectiveLeverage;
+      const hasBeforeOverride = check.beforeNotional !== undefined && check.beforeNotional !== null && check.beforeNotional !== '';
+      const beforeVal = hasBeforeOverride ? nonNegative(+check.beforeNotional) : null;
+      if (beforeVal !== null && beforeVal !== total) {
+        const baseLeverage = (total && invested ? total / invested : null) || positiveNumber(entry?.leverage) || addLeverage;
+        total = beforeVal;
+        invested = beforeVal === 0 ? 0 : positiveNumber(beforeVal / baseLeverage);
+      }
+      const added = fraction ? (total > 0 ? positiveNumber(total * fraction) : null) : check.marginInput && positiveNumber(margin * addLeverage);
+      total = total !== null && added ? positiveNumber(total + added) : null;
+      invested = invested !== null && added && addLeverage >= 1 ? positiveNumber(invested + added / addLeverage) : null;
+    } else if (fraction && fraction < 1) {
+      total = total !== null ? nonNegative(total * (1 - fraction)) : null;
+      invested = invested !== null ? nonNegative(invested * (1 - fraction)) : null;
+    } else if (fraction && Math.abs(fraction - 1) <= 1e-9) {
+      total = 0;
+      invested = 0;
+    } else if (margin) {
+      if (invested !== null && invested > 0 && margin < invested - 1e-9) {
+        const keep = (invested - margin) / invested;
+        invested = positiveNumber(invested - margin);
+        total = total !== null ? positiveNumber(total * keep) : positiveNumber(invested * effectiveLeverage);
+      } else if (invested !== null && invested > 0 && Math.abs(margin - invested) <= 1e-9) {
+        invested = 0;
+        total = 0;
+      } else if (total !== null && total > 0 && margin < total - 1e-9) {
+        const keep = (total - margin) / total;
+        total = positiveNumber(total - margin);
+        invested = invested !== null ? positiveNumber(invested * keep) : positiveNumber(total / effectiveLeverage);
+      } else if (total !== null && total > 0 && Math.abs(margin - total) <= 1e-9) {
+        invested = 0;
+        total = 0;
+      } else {
+        invested = total = null;
+      }
+    } else {
+      invested = total = null;
+    }
+  }
+  return { notional: total, margin: invested };
+}
+
+export function previewAdd({ size, leverage, before, plan, edits }) {
+  const { margin, fraction } = parseSize(size);
+  const rawBefore = String(before ?? '').trim();
+  const base = rawBefore === '' ? null : nonNegative(Number(rawBefore));
+  const added = fraction ? (base > 0 ? base * fraction : null) : positiveNumber(margin * Number(leverage));
+  const ratio = fraction || (base > 0 && added ? added / base : null);
+  const total = base !== null && added ? positiveNumber(base + added) : null;
+  const values = {};
+  const patch = {};
+  const estimates = [];
+  for (const [level, amount] of [['stop', 'riskAtStop'], ['takeProfit', 'profitAtTake']]) {
+    const original = String(plan[level] ?? '').trim();
+    values[level] = edits[level] ?? original;
+    const target = values[level].trim() || original;
+    if (target !== original) patch[level] = target;
+    const current = String(plan[amount] ?? '').trim();
+    const dollars = readExpectedDollars(current);
+    let estimate = '';
+    if (target === original && ratio && dollars !== null && Number.isFinite(dollars * (1 + ratio))) {
+      const prefix = amount === 'riskAtStop' && readSignedStopPnl(current) > 0 ? '+' : '';
+      estimate = prefix + String(Number((dollars * (1 + ratio)).toFixed(8))) + (/USDT$/i.test(current) ? ' USDT' : ' USD');
+    }
+    values[amount] = edits[amount] ?? (estimate || (target === original && !size ? current : ''));
+    if (edits[amount]?.trim()) patch[amount] = edits[amount].trim();
+    else if (edits[amount] === undefined && estimate) {
+      patch[amount] = estimate;
+      estimates.push(amount);
+    }
+  }
+  return { added, total, ratio, values, patch, estimates };
+}
 
 function stopRisk(plan, fallbackStopPnl = null) {
   const stop = String(plan.stop ?? '').trim();
-  const explicit = readSignedStopPnl(plan.riskAtStop);
-  const stopPnl = explicit ?? (stop ? fallbackStopPnl : null);
-  const autoComputed = explicit == null && stopPnl != null;
-  const risk = stopPnl == null ? null : Math.max(0, -stopPnl);
-  const lockedProfit = stopPnl == null ? null : Math.max(0, stopPnl);
-  const stopStatus = stopPnl == null ? 'unprotected' : stopPnl > 0 ? 'locked' : stopPnl === 0 ? 'breakeven' : 'loss';
+  const info = classifyStopPnl(plan.riskAtStop, { fallbackStopPnl, hasStopLevel: Boolean(stop) });
   return {
-    stopPnl,
-    risk,
-    lockedProfit,
-    stopStatus,
-    autoComputed,
-    warning: stopPnl != null ? '' : stop ? '待补止损金额' : '未填止损',
+    stopPnl: info.stopPnl,
+    risk: info.risk,
+    lockedProfit: info.lockedProfit,
+    stopStatus: info.status,
+    autoComputed: info.autoComputed,
+    warning: info.warning,
   };
 }
 
 export function holdingRows(trades) {
-  const {parents, reviewsByParent} = groupPositionReviews(trades);
+  const { parents, reviewsByParent } = groupPositionReviews(trades);
   const rows = [];
   for (const trade of parents.values()) {
     const p = trade.psychology || {};
@@ -95,7 +199,7 @@ function applyAddOverlay(rows, add, preview) {
       ? row.margin
       : (beforeNotional !== null && Number.isFinite(beforeNotional) && beforeNotional >= 0 ? beforeNotional / baseLeverage : null);
     const stopPatch = hasExitEdits
-      ? stopRisk({...preview.values, stop: nextStop}, fallbackStopPnl)
+      ? stopRisk({ ...preview.values, stop: nextStop }, fallbackStopPnl)
       : {};
     return {
       ...row,
@@ -107,21 +211,7 @@ function applyAddOverlay(rows, add, preview) {
   });
 }
 
-export function summarize({rows, equity, floating, limit}, add, preview) {
-  const items = applyAddOverlay(rows, add, preview);
-  const sum = key => items.every(row => Number.isFinite(row[key])) ? items.reduce((n, row) => n + row[key], 0) : null;
-  const risk = sum('risk');
-  const stopNetPnl = sum('stopPnl');
-  const pnl = items.length ? (String(floating ?? '').trim() && Number.isFinite(+floating) ? +floating : null) : 0;
-  const delta = stopNetPnl === null || pnl === null ? null : pnl - stopNetPnl;
-  const inconsistent = delta !== null && delta < -1e-9;
-  const remaining = delta === null || inconsistent ? null : Math.max(0, delta);
-  const pct = remaining !== null && +equity > 0 ? remaining / +equity * 100 : null;
-  return {risk, margin: sum('margin'), notional: sum('notional'), remaining, inconsistent, pct,
-    after: pct === null ? null : +equity - remaining, exceeded: +limit > 0 && pct > +limit};
-}
-
-export function summarizePortfolio({rows, equity, floating, limit, riskMode = 'principal'}, add, preview) {
+export function summarizePortfolio({ rows, equity, floating, limit, riskMode = 'principal' }, add, preview) {
   const items = applyAddOverlay(rows, add, preview);
   const totalCount = items.length;
   const mode = riskMode === 'equity' ? 'equity' : 'principal';
@@ -147,7 +237,6 @@ export function summarizePortfolio({rows, equity, floating, limit, riskMode = 'p
   const unprotected = items.filter(row => !Number.isFinite(row.stopPnl));
   const unprotectedMargin = unprotected.reduce((sum, row) => sum + (Number.isFinite(row.margin) ? row.margin : 0), 0);
 
-  // Directional net exposure & same-side crypto correlation concentration
   let longNotional = 0;
   let shortNotional = 0;
   let longCount = 0;

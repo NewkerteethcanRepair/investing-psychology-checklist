@@ -212,7 +212,13 @@
 import { ref, watch } from 'vue';
 import { adjustmentReasons, adjustmentTargets, targetsForAdjustment } from '../composables/exitAdjustments';
 import { confirmDeletion } from '../composables/journalDialogs';
-import { readSignedStopPnl } from '../composables/reconciliationReturns.mjs';
+import {
+  applyStopEstimateToChange,
+  formatStopAmountForSave,
+  formatStopEstimateHint,
+  isBreakevenStopAmount as isBreakevenAmount,
+  parseStopEditorState,
+} from '../composables/reconciliationReturns.mjs';
 import { computeStopPnl } from '../composables/entrySizing.mjs';
 
 const visible = ref(false);
@@ -230,68 +236,17 @@ watch([items, status], () => {
   draftMessage.value = context.write({status: status.value, items: items.value}) ? '草稿已存到本机' : '未缓存';
 }, {deep: true, flush: 'sync'});
 
-function isBreakevenAmount(raw) {
-  const text = String(raw || '').trim();
-  return Boolean(text) && readSignedStopPnl(text) === 0;
-}
-
-function parseStopEditorState(change = {}) {
-  const raw = String(change.amount || '').trim();
-  if (change.mode === 'breakeven') {
-    return { mode: 'locked', amount: '0 USDT' };
-  }
-  if (['loss', 'locked'].includes(change.mode)) {
-    return { mode: change.mode, amount: raw };
-  }
-  if (!raw) return { mode: 'loss', amount: '' };
-  const signed = readSignedStopPnl(raw);
-  if (signed === 0) return { mode: 'locked', amount: raw };
-  if (signed > 0) {
-    return {
-      mode: 'locked',
-      amount: raw.replace(/^(?:约|≈|~)?\s*(?:锁盈|锁定盈利|保底盈利|止盈|盈利)?\s*\+\s*/, ''),
-    };
-  }
-  return { mode: 'loss', amount: raw };
-}
-
-function formatStopAmountForSave(change = {}) {
-  const mode = change.mode || 'loss';
-  const raw = String(change.amount || '').trim();
-  if (!raw) return '';
-  if (readSignedStopPnl(raw) === 0) return '0 USDT';
-  const cleaned = raw.replace(/^[+-]\s*/, '');
-  if (!cleaned) return '';
-  return mode === 'locked' ? `+${cleaned}` : cleaned;
-}
-
 function stopEstimate(stopTo) {
   if (!position.value || !String(stopTo || '').trim()) return null;
   return computeStopPnl({ ...position.value, stop: stopTo });
 }
 
 function stopEstimateLabel(value) {
-  if (!Number.isFinite(value)) return '';
-  const abs = Math.abs(value).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  if (value > 0) return `按当前仓位估算：移动锁盈 +${abs} USDT（留空将自动按此估算）`;
-  if (value === 0) return '按当前仓位估算：已保本 0.00 USDT';
-  return `按当前仓位估算：预计亏损 ${abs} USDT（留空将自动按此估算）`;
+  return formatStopEstimateHint(value);
 }
 
 function applyStopEstimate(stopChange) {
-  const value = stopEstimate(stopChange.to);
-  if (!Number.isFinite(value)) return;
-  const formatted = Number(Math.abs(value).toFixed(2)) + ' USDT';
-  if (value > 0) {
-    stopChange.mode = 'locked';
-    stopChange.amount = formatted;
-  } else if (value === 0) {
-    stopChange.mode = 'locked';
-    stopChange.amount = '0 USDT';
-  } else {
-    stopChange.mode = 'loss';
-    stopChange.amount = formatted;
-  }
+  applyStopEstimateToChange(stopChange, stopEstimate(stopChange.to));
 }
 
 function draftItem(item = {}) {

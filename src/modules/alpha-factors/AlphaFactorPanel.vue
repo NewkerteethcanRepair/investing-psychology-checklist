@@ -8,7 +8,7 @@
       <div class="alpha-head">
         <div class="alpha-head-title">
           <div class="alpha-title-row">
-            <h2>{{ query.assetClass === 'stock' ? 'AF_1118 · OKX 股票 5 因子日线监控' : 'AF_1118+ · OKX 加密 9 因子日线监控' }}</h2>
+            <h2>{{ query.assetClass === 'stock' ? 'AF_1118 · OKX 股票 5 因子日线监控' : `AF_1118+ · OKX 加密 ${activeFactorMeta.length} 因子日线监控` }}</h2>
             <el-tag
               type="info"
               effect="plain"
@@ -28,7 +28,7 @@
           <p class="alpha-subtitle">
             {{ query.assetClass === 'stock'
               ? '股票合约池严格仅使用 AF_1118 原 5 因子（BRK20 · RM12 · SEQ10 · CMF20 · DTI 20/60），基于 OKX 日线实时计算，绝不混入加密因子。'
-              : '加密货币池默认市值前 15（≥ $30亿且过滤 Meme/空气币），基于 OKX 日线、持仓量 (OI) 与大户多空比实时计算，展示 AF_1118 5 核心 + 残差动量 + OI 价仓确认 + 聪明钱偏离 + 低波蓄势。' }}
+              : '加密货币池默认市值前 15（≥ $30亿且过滤 Meme/空气币），基于 OKX 日线、持仓量 (OI)、大户多空比与主动买卖成交额实时计算，展示 AF_1118 5 核心 + 残差动量 + OI 价仓确认 + 聪明钱偏离 + 低波蓄势 + 45日主动买盘失衡。' }}
           </p>
         </div>
         <div class="alpha-head-actions">
@@ -71,7 +71,7 @@
           @change="onAssetClassChange()"
         >
           <el-radio-button value="crypto">
-            加密货币蓝筹池（9 因子）
+            加密货币蓝筹池（11 因子）
           </el-radio-button>
           <el-radio-button value="stock">
             股票合约池（纯 5 因子）
@@ -323,7 +323,7 @@
         v-if="!rawCoins.length && !loading && !error"
         class="alpha-empty"
       >
-        <p>拉取 OKX 日线与衍生品数据实时计算，或点击「查看演示 Demo」立即预览 9 因子统计检验与单币透视。</p>
+        <p>拉取 OKX 日线与衍生品数据实时计算，或点击「查看演示 Demo」立即预览 {{ activeFactorMeta.length }} 因子统计检验与单币透视。</p>
         <div class="alpha-empty-actions">
           <el-button
             plain
@@ -578,7 +578,7 @@
         >
           <div class="block-head">
             <div>
-              <h3>2. 单标的 {{ query.assetClass === 'stock' ? 'AF_1118 5 因子' : 'AF_1118+ 9 因子' }}透视面板</h3>
+              <h3>2. 单标的 {{ query.assetClass === 'stock' ? 'AF_1118 5 因子' : `AF_1118+ ${activeFactorMeta.length} 因子` }}透视面板</h3>
               <small>展示 OKX 最新日线各因子读数、池内横截面分位，并按当前「{{ tradeSide === 'short' ? '看空' : '看多' }}」视角评估 4H/1H 入场节奏。</small>
             </div>
             <div class="coin-panel-actions">
@@ -771,6 +771,9 @@
                   （全市场人数 {{ selectedCoin.latestAllAcctRatio.toFixed(2) }}）
                 </template>
               </span>
+              <span v-if="query.assetClass === 'crypto' && Number.isFinite(selectedCoin.latestFundingRate)">
+                最新 8h 费率：<b :class="numTone(-selectedCoin.latestFundingRate)">{{ formatPct(selectedCoin.latestFundingRate, 4, true) }}</b>
+              </span>
               <span>{{ evalOpts.scoreMode === 'core' ? 'AF 核心3因子分' : 'AF_1118 5因子分' }}：<b>{{ selectedCoin.af1118Score !== null ? selectedCoin.af1118Score.toFixed(1) : '—' }}</b></span>
               <span v-if="query.assetClass === 'crypto'">{{ activeScoreModeMeta.shortLabel }}综合分：<b>{{ selectedCoin.compositeScore !== null ? selectedCoin.compositeScore.toFixed(1) : '—' }}</b></span>
               <span v-if="evalOpts.scoreMode !== 'equal'">原版等权对照：<b>{{ selectedCoin.equalScore !== null ? selectedCoin.equalScore.toFixed(1) : '—' }}</b></span>
@@ -793,7 +796,7 @@
           <div class="block-head">
             <div>
               <h3>
-                3. {{ query.assetClass === 'stock' ? '股票合约池 · 5 因子' : '加密货币蓝筹池 · 9 因子' }}横截面排名
+                3. {{ query.assetClass === 'stock' ? '股票合约池 · 5 因子' : `加密货币蓝筹池 · ${activeFactorMeta.length} 因子` }}横截面排名
                 <el-tag
                   size="small"
                   :type="tradeSide === 'short' ? 'danger' : 'success'"
@@ -1171,6 +1174,34 @@
             </el-table-column>
 
             <el-table-column
+              v-if="query.assetClass === 'crypto'"
+              label="TAKERIMB45 吃单"
+              width="126"
+              align="right"
+            >
+              <template #default="{ row }">
+                <span :class="numTone(row.takerimb)">{{ formatFactorValue(row.takerimb, 'percent') }}</span>
+                <div class="cell-sub">
+                  #{{ row.ranks.takerimb || '—' }}
+                </div>
+              </template>
+            </el-table-column>
+
+            <el-table-column
+              v-if="query.assetClass === 'crypto'"
+              label="CARRY7D 费率反向"
+              width="128"
+              align="right"
+            >
+              <template #default="{ row }">
+                <span :class="numTone(row.carry)">{{ formatFactorValue(row.carry, 'percent3') }}</span>
+                <div class="cell-sub">
+                  #{{ row.ranks.carry || '—' }}
+                </div>
+              </template>
+            </el-table-column>
+
+            <el-table-column
               label="20日价格位置"
               width="124"
               align="center"
@@ -1209,11 +1240,12 @@ import {
   ElTag,
   ElTooltip,
 } from 'element-plus';
-import { OBSERVATION_FACTOR_KEYS, SCORE_WEIGHT_MODES, evaluateFactorUniverse } from './evaluation.mjs';
-import { loadMarketUniverse } from './okxMarket.mjs';
-import { buildDemoUniverse } from './demoUniverse.mjs';
+import { OBSERVATION_FACTOR_KEYS, SCORE_WEIGHT_MODES } from './evaluation.mjs';
 import {
-  atrStopPrice,
+  buildAtrSummary,
+  buildTimingRowSummary,
+  connectFactorNavigation,
+  defaultFactorWorkspace,
   ensureEntryTiming,
   ensureEntryTimingsBatch,
   factorMetaForClass,
@@ -1221,29 +1253,24 @@ import {
   formatAssetPrice as formatPrice,
   formatFactorCompact,
   formatFactorDetailed as formatFactorValue,
-  isAlphaLiveAllowed,
   rangeLabel as rangeText,
   rangeTagType,
   readPreferredScoreMode,
-  setFactorPool,
+  sortAndFilterCoins,
   writePreferredScoreMode,
 } from './factorStore.mjs';
 import { evaluateEntryTiming, formatTimingPrice, summarizeTimingHint } from './entryTiming.mjs';
 import { journalNav } from '../../composables/journalNavigation';
 
+connectFactorNavigation(journalNav);
+
 const sectionEl = ref(null);
-const loading = ref(false);
-const error = ref('');
-const hasLoadedOnce = ref(false);
-const rawCoins = ref([]);
-const meta = reactive({
-  source: '',
-  activeExchanges: [],
-  mcapSource: '',
-  warning: '',
-  fetchedAt: '',
-  fromLocalCache: false,
-});
+const panel = factorState.panel;
+const loading = computed(() => panel.loading);
+const error = computed(() => panel.error);
+const rawCoins = computed(() => panel.rawCoins);
+const meta = panel.meta;
+const guestDemoOnly = computed(() => panel.guestDemoOnly);
 
 const query = reactive({
   assetClass: 'crypto',
@@ -1279,6 +1306,8 @@ const weatherRuleTooltip = computed(() => {
 watch(() => evalOpts.scoreMode, mode => {
   writePreferredScoreMode(mode);
 });
+
+const report = computed(() => defaultFactorWorkspace.evaluatePanel(query.assetClass, evalOpts));
 
 function isObservationFactor(key) {
   if (evalOpts.scoreMode === 'adaptive') {
@@ -1317,23 +1346,11 @@ const batchTimingProgress = reactive({ done: 0, total: 0 });
 let lastAutoTimingKey = '';
 
 function timingHintForRow(row) {
-  if (!row?.symbol) return null;
-  const timing = factorState.timingBySymbol[row.symbol];
-  if (!timing) return null;
-  return summarizeTimingHint(timing, {
-    direction: activeDirection.value,
-    atr1dPct: row.atr14Pct ?? null,
-    score1d: row.compositeScore ?? null,
-  });
+  return buildTimingRowSummary(row, factorState.timingBySymbol[row?.symbol], activeDirection.value);
 }
 
 function timingTooltipForRow(row) {
-  const hint = timingHintForRow(row);
-  if (!hint) return '';
-  const extra = [];
-  if (hint.pullbackZone) extra.push(`回踩参考区：${hint.pullbackZone}`);
-  if (hint.safeLev) extra.push(`防洗盘杠杆建议 ≤ ${hint.safeLev}×`);
-  return [hint.tooltip, ...extra].filter(Boolean).join('；');
+  return timingHintForRow(row)?.fullTooltip || '';
 }
 
 function refreshCoinTiming(symbol) {
@@ -1405,65 +1422,16 @@ const selectedTimingHint = computed(() => {
 });
 
 function atrTooltip(coin) {
-  const parts = [];
-  if (Number.isFinite(coin.atr14Pct)) {
-    const stop1d = atrStopPrice(coin, coin.atr14Pct);
-    parts.push(`1日 ATR(14) ${formatPct(coin.atr14Pct, 1)}${stop1d !== null ? `（1×ATR 参考损 ${formatPrice(stop1d)}）` : ''}`);
-  }
-  if (Number.isFinite(coin.atr4dPct)) {
-    const stop4d = atrStopPrice(coin, coin.atr4dPct);
-    parts.push(`4日 ATR ${formatPct(coin.atr4dPct, 1)}${stop4d !== null ? `（4日波幅参考损 ${formatPrice(stop4d)}）` : ''}`);
-  }
-  return parts.join('；');
+  return buildAtrSummary(coin).tooltip;
 }
 
 function atrTone(atrPct) {
-  if (!Number.isFinite(atrPct)) return '';
-  if (atrPct >= 0.08) return 'val-neg';
-  if (atrPct >= 0.05) return 'val-warn';
-  return '';
+  return buildAtrSummary({ atr14Pct: atrPct }).tone;
 }
 
 function refreshSelectedTiming() {
-  const sym = selectedCoin.value?.symbol;
-  if (!sym) return;
-  void ensureEntryTiming(sym, {
-    instType: query.instType,
-    refresh: true,
-    allowDemo: meta.source === 'demo',
-  });
+  refreshCoinTiming(selectedCoin.value?.symbol);
 }
-
-function isLiveAllowed() {
-  return isAlphaLiveAllowed();
-}
-
-const guestDemoOnly = ref(!isLiveAllowed());
-
-const report = computed(() => evaluateFactorUniverse(rawCoins.value, {
-  ...evalOpts,
-  assetClass: query.assetClass,
-}));
-
-watch(
-  [report, () => meta.source, () => meta.fetchedAt, () => query.assetClass],
-  ([rep, source, fetchedAt, assetClass]) => {
-    if (!rep?.coins?.length) return;
-    setFactorPool(assetClass, {
-      coins: rep.coins,
-      leaderboard: rep.leaderboard,
-      latestTs: rep.latestTs,
-      source,
-      fetchedAt,
-      horizon: rep.horizon,
-      lookback: rep.lookback,
-      scoreMode: rep.scoreMode,
-      marketWeather: rep.marketWeather,
-      factorWeights: rep.factorWeights,
-    });
-  },
-  { immediate: true },
-);
 
 watch(
   () => factorState.focusRequest,
@@ -1476,10 +1444,10 @@ watch(
       query.symbols = '';
       symbolFilter.value = '';
       query.limit = targetClass === 'stock' ? 20 : 15;
-      if (targetClass === 'stock' && ['resmom', 'oidiv', 'smartls', 'volc', 'af1118'].includes(activeCoinSort.value)) {
+      if (targetClass === 'stock' && ['resmom', 'oidiv', 'smartls', 'volc', 'takerimb', 'carry', 'af1118'].includes(activeCoinSort.value)) {
         activeCoinSort.value = 'composite';
       }
-      if (hasLoadedOnce.value) onQueryChange();
+      if (panel.hasLoadedOnce) onQueryChange();
       return;
     }
     const found = report.value.coins.find(c => c.symbol === req.symbol);
@@ -1491,33 +1459,16 @@ watch(
   { flush: 'sync' },
 );
 
-const sortedCoins = computed(() => {
-  const key = activeCoinSort.value;
-  const isShort = tradeSide.value === 'short';
-  return [...report.value.coins].sort((a, b) => {
-    if (key === 'mcap') {
-      const ra = a.mcapRank ?? 9999;
-      const rb = b.mcapRank ?? 9999;
-      return ra - rb;
-    }
-    const va = key === 'composite' ? a.compositeScore : key === 'af1118' ? a.af1118Score : a[key];
-    const vb = key === 'composite' ? b.compositeScore : key === 'af1118' ? b.af1118Score : b[key];
-    if (isShort) {
-      const na = Number.isFinite(va) ? va : Infinity;
-      const nb = Number.isFinite(vb) ? vb : Infinity;
-      return na - nb;
-    }
-    const na = Number.isFinite(va) ? va : -Infinity;
-    const nb = Number.isFinite(vb) ? vb : -Infinity;
-    return nb - na;
-  });
-});
+const sortedCoins = computed(() => sortAndFilterCoins(report.value.coins, {
+  sortBy: activeCoinSort.value,
+  tradeSide: tradeSide.value,
+}));
 
-const filteredCoins = computed(() => {
-  const kw = symbolFilter.value.trim().toUpperCase();
-  if (!kw) return sortedCoins.value;
-  return sortedCoins.value.filter(c => c.symbol.includes(kw) || c.instId.includes(kw));
-});
+const filteredCoins = computed(() => sortAndFilterCoins(report.value.coins, {
+  sortBy: activeCoinSort.value,
+  tradeSide: tradeSide.value,
+  keyword: symbolFilter.value,
+}));
 
 const selectedCoin = computed(() => {
   if (!sortedCoins.value.length) return null;
@@ -1573,55 +1524,18 @@ const sourceLabel = computed(() => {
 });
 
 function loadDemo() {
-  error.value = '';
-  const result = buildDemoUniverse({
-    assetClass: query.assetClass,
-    exchangeMode: query.exchangeMode,
-    instType: query.instType,
-    limit: query.limit,
-    bars: query.bars,
-  });
-  rawCoins.value = result.coins;
-  meta.source = 'demo';
-  meta.activeExchanges = result.activeExchanges;
-  meta.mcapSource = result.mcapSource;
-  meta.warning = '';
-  meta.fetchedAt = result.fetchedAt;
-  meta.fromLocalCache = false;
-  hasLoadedOnce.value = true;
+  defaultFactorWorkspace.loadPanelDemo(query, evalOpts);
 }
 
 async function fetchData(forceRefresh = false) {
-  if (loading.value) return;
-  guestDemoOnly.value = !isLiveAllowed();
-  if (guestDemoOnly.value) {
-    loadDemo();
-    return;
-  }
-  loading.value = true;
-  error.value = '';
-  try {
-    const result = await loadMarketUniverse({ ...query, refresh: forceRefresh });
-    rawCoins.value = result.coins;
-    meta.source = (result.sources || []).join(',');
-    meta.activeExchanges = result.activeExchanges || [];
-    meta.mcapSource = result.mcapSource || '';
-    meta.warning = result.warning || '';
-    meta.fetchedAt = result.fetchedAt || new Date().toISOString();
-    meta.fromLocalCache = Boolean(result.fromLocalCache);
-    hasLoadedOnce.value = true;
-  } catch (err) {
-    error.value = err?.message || 'OKX 日线数据拉取失败。';
-  } finally {
-    loading.value = false;
-  }
+  await defaultFactorWorkspace.loadPanelUniverse(query, evalOpts, { forceRefresh });
 }
 
 function onAssetClassChange() {
   query.symbols = '';
   symbolFilter.value = '';
   query.limit = query.assetClass === 'stock' ? 20 : 15;
-  if (query.assetClass === 'stock' && ['resmom', 'oidiv', 'smartls', 'volc', 'af1118'].includes(activeCoinSort.value)) {
+  if (query.assetClass === 'stock' && ['resmom', 'oidiv', 'smartls', 'volc', 'takerimb', 'carry', 'af1118'].includes(activeCoinSort.value)) {
     activeCoinSort.value = 'composite';
   }
   onQueryChange();
@@ -1636,8 +1550,8 @@ function onQueryChange() {
 }
 
 function onRefreshLive() {
-  guestDemoOnly.value = !isLiveAllowed();
-  if (guestDemoOnly.value) {
+  const { guestDemoOnly: isGuest } = defaultFactorWorkspace.refreshLiveGate();
+  if (isGuest) {
     journalNav.requestLogin();
     return;
   }
@@ -1724,10 +1638,9 @@ function formatMcap(value) {
 watch(
   [() => journalNav.activeTab, () => journalNav.cloudSignedIn],
   ([tab]) => {
-    guestDemoOnly.value = !isLiveAllowed();
-    if (tab === 'factors-view' && !hasLoadedOnce.value && !loading.value) {
-      const isPreviewDemo = journalNav.previewDemo || new URLSearchParams(window.location.search).get('demo') === '1';
-      if (isPreviewDemo || guestDemoOnly.value) loadDemo();
+    const { guestDemoOnly: isGuest, previewDemo } = defaultFactorWorkspace.refreshLiveGate();
+    if (tab === 'factors-view' && !panel.hasLoadedOnce && !panel.loading) {
+      if (previewDemo || isGuest) loadDemo();
       else fetchData(false);
     }
   },

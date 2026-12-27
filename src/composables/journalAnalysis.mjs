@@ -1,5 +1,5 @@
 import {readMindset, mindsetPairs, scores} from './mindset.mjs';
-import { hasExecuted, initialRiskAmount } from "./reconciliationReturns.mjs";
+import { computeTradeR, createOutcomeBucket, hasExecuted, recordOutcome } from "./reconciliationReturns.mjs";
 import { reviewBiases, readBiasTags } from "./reviewBiases.mjs";
 
 export const entryMoods = {normal: "正常信号", fomo: "怕错过", bottom: "想抄底", revenge: "想回本", unsure: "拿不准", impulse: "临时起意"};
@@ -123,25 +123,19 @@ function groupKeys(trade, dimension) {
 function summarize(trades) {
   const settled = trades.filter(t => t.status === "closed" && tradeResult(t).known);
   const currencies = {};
-  let wins = 0, losses = 0, flats = 0, rSum = 0, rCount = 0;
+  const bucket = createOutcomeBucket();
   for (const t of settled) {
     const { pnl, currency } = tradeResult(t);
-    const check = t.psychology?.decisionCheck;
-    const risk = check && initialRiskAmount(check);
-    if (risk > 0 && Number.isFinite(pnl / risk)) {
-      rSum += pnl / risk;
-      rCount++;
-    }
+    recordOutcome(bucket, pnl, computeTradeR(t, pnl));
     const entry = currencies[currency] ||= { net: 0, loss: 0, count: 0 };
     entry.net += pnl;
     entry.loss += Math.max(0, -pnl);
     entry.count++;
-    if (pnl > 0) wins++;
-    else if (pnl < 0) losses++;
-    else flats++;
   }
   return { count: trades.length, settled: settled.length, pending: trades.length - settled.length,
-    wins, losses, flats, rCount, meanR: rCount ? rSum / rCount : null, winRate: settled.length ? wins / settled.length : null, currencies };
+    wins: bucket.wins, losses: bucket.losses, flats: bucket.flats, rCount: bucket.rCount,
+    meanR: bucket.rCount ? bucket.rSum / bucket.rCount : null,
+    winRate: settled.length ? bucket.wins / settled.length : null, currencies };
 }
 
 export function analyzeTrades(trades, filters = {}) {

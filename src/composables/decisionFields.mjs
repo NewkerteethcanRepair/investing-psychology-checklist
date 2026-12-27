@@ -1,5 +1,5 @@
 import { positionChangeActions } from './positionReviews.mjs';
-import { exitMethods, readSignedStopPnl } from './reconciliationReturns.mjs';
+import { classifyStopPnl, exitMethods } from './reconciliationReturns.mjs';
 
 export const moods = {
   unsure: '拿不准', excited: '很兴奋，想马上开', fomo: '怕错过反弹',
@@ -51,8 +51,8 @@ export function planFields(action) {
 
 export function estimateFieldClass(name, value = '') {
   if (name === 'riskAtStop') {
-    const signed = readSignedStopPnl(value);
-    if (signed !== null && signed >= 0) return 'expected-pnl-field pnl-gain';
+    const info = classifyStopPnl(value);
+    if (info.isLocked || info.isBreakeven) return 'expected-pnl-field pnl-gain';
     return 'expected-pnl-field pnl-loss';
   }
   if (name === 'totalRisk') return 'expected-pnl-field pnl-loss';
@@ -84,12 +84,7 @@ export function readPositionExit(form) {
 export function exitSummary(values, esc) {
   return Object.entries(exitPlanFields).filter(([key]) => values?.[key])
     .map(([key, [label]]) => {
-      let displayLabel = label;
-      if (key === 'riskAtStop') {
-        const signed = readSignedStopPnl(values[key]);
-        if (signed !== null && signed > 0) displayLabel = 'SL 保底锁盈';
-        else if (signed === 0) displayLabel = 'SL 已保本';
-      }
+      const displayLabel = key === 'riskAtStop' ? classifyStopPnl(values[key]).label : label;
       return displayLabel + ' ' + esc(values[key]);
     }).join(' · ');
 }

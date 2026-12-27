@@ -112,7 +112,7 @@
   </section>
 </template>
 <script>
-import { ORDER_HISTORY_EVENT } from '../composables/orderHistory.mjs';
+import { ORDER_HISTORY_EVENT } from '../composables/journalIngestion.mjs';
 import { filterOrderHistory, sideName } from '../composables/orderHistoryAnalysis.mjs';
 import OrderSummary from './OrderSummary.vue';
 import TradeDateFilter from './TradeDateFilter.vue';

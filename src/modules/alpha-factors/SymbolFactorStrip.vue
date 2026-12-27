@@ -26,7 +26,7 @@
             type="info"
             effect="plain"
           >
-            {{ item.assetClass === 'stock' ? '股票 5 因子' : '加密 10 因子' }}
+            {{ item.assetClass === 'stock' ? '股票 5 因子' : `加密 ${item.allFactors?.length || 11} 因子` }}
           </el-tag>
 
           <el-tag
@@ -262,24 +262,22 @@
 import { computed, onBeforeUnmount, reactive, watch } from 'vue';
 import { ElButton, ElTag } from 'element-plus';
 import {
-  classifyFactorAsset,
+  connectFactorNavigation,
+  defaultFactorWorkspace,
   ensureEntryTiming,
   ensureFactorPoolsForSymbols,
-  factorDirectionHint,
-  factorMetaForClass,
-  factorState,
   formatFactorCompact,
   formatFactorDetailed,
   isAlphaPreviewDemo,
-  lookupFactorInPools,
   normalizeFactorSymbol,
   openInFactorPanel,
-  rangeLabel,
   rangeTagType,
-  scoreModeMeta,
   scoreTagType,
 } from './factorStore.mjs';
-import { evaluateEntryTiming, formatTimingPrice } from './entryTiming.mjs';
+import { formatTimingPrice } from './entryTiming.mjs';
+import { journalNav } from '../../composables/journalNavigation';
+
+connectFactorNavigation(journalNav);
 
 const props = defineProps({
   mode: {
@@ -331,20 +329,6 @@ function isExpanded(key) {
   return Boolean(expanded[key]);
 }
 
-function formatUtcDate(ts) {
-  if (!ts) return '';
-  const d = new Date(ts);
-  if (!Number.isFinite(d.getTime())) return '';
-  return d.toISOString().slice(0, 10);
-}
-
-function formatLocalDate(iso) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (!Number.isFinite(d.getTime())) return '';
-  return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
-}
-
 function numTone(value) {
   if (!Number.isFinite(value) || value === 0) return '';
   return value > 0 ? 'f-pos' : 'f-neg';
@@ -370,224 +354,6 @@ function regimeTagType(status) {
   if (status === 'tailwind') return 'success';
   if (status === 'headwind') return 'warning';
   return 'info';
-}
-
-const QUICK_KEYS_CRYPTO_CORE = ['smartls', 'brk', 'resmom', 'oidiv', 'seq'];
-const QUICK_KEYS_CRYPTO_DEFENSIVE = ['smartls', 'dti', 'oidiv', 'seq', 'volc'];
-const QUICK_KEYS_CRYPTO_ALL = ['smartls', 'brk', 'oidiv', 'dti', 'volc'];
-const QUICK_KEYS_STOCK_CORE = ['brk', 'rm12', 'seq'];
-const QUICK_KEYS_STOCK_ALL = ['brk', 'rm12', 'seq', 'cmf', 'dti'];
-
-function quickKeysFor(assetClass, scoreMode, weatherState = '', factorStats = null) {
-  if (scoreMode === 'adaptive' && factorStats && typeof factorStats === 'object') {
-    const weighted = Object.entries(factorStats)
-      .filter(([, s]) => Number.isFinite(s?.weight) && s.weight > 0)
-      .sort((a, b) => b[1].weight - a[1].weight)
-      .slice(0, 5)
-      .map(([k]) => k);
-    if (weighted.length) return weighted;
-  }
-  if (assetClass === 'stock') return scoreMode === 'core' ? QUICK_KEYS_STOCK_CORE : QUICK_KEYS_STOCK_ALL;
-  if (scoreMode === 'regime' && weatherState === 'defensive') return QUICK_KEYS_CRYPTO_DEFENSIVE;
-  if (scoreMode === 'regime' || scoreMode === 'core' || scoreMode === 'adaptive') return QUICK_KEYS_CRYPTO_CORE;
-  return QUICK_KEYS_CRYPTO_ALL;
-}
-
-function buildItemFromMatch(match, direction, entrySnapshot = null) {
-  const {
-    coin,
-    assetClass,
-    factorMeta,
-    factorStats = {},
-    poolRegime = null,
-    marketWeather = null,
-    isDemo,
-    latestTs,
-    poolSize,
-    horizon = 5,
-    lookback = 180,
-    scoreMode = 'adaptive',
-  } = match;
-  const quickKeys = quickKeysFor(assetClass, scoreMode, marketWeather?.state, factorStats);
-  const allFactors = factorMeta.map(m => {
-    const okxVal = coin.byExchange?.okx && m.key !== 'resmom' && Number.isFinite(coin.byExchange.okx[m.key])
-      ? coin.byExchange.okx[m.key]
-      : null;
-    const bnVal = coin.byExchange?.binance && m.key !== 'resmom' && Number.isFinite(coin.byExchange.binance[m.key])
-      ? coin.byExchange.binance[m.key]
-      : null;
-    const stats = factorStats[m.key] || {};
-    return {
-      key: m.key,
-      code: m.code,
-      category: m.category,
-      format: m.format,
-      value: coin[m.key],
-      rank: coin.ranks?.[m.key] || null,
-      total: coin.totals?.[m.key] || poolSize || null,
-      percentile: coin.percentiles?.[m.key],
-      okxVal,
-      bnVal,
-      meanIC: Number.isFinite(stats.meanIC) ? stats.meanIC : null,
-      recent30IC: Number.isFinite(stats.recent30IC) ? stats.recent30IC : null,
-      recent30Status: stats.recent30Status || 'insufficient',
-      recent30Label: stats.recent30Label || '',
-      observationOnly: Boolean(stats.observationOnly),
-    };
-  });
-
-  const quickFactors = quickKeys
-    .map(k => allFactors.find(f => f.key === k))
-    .filter(f => f && Number.isFinite(f.value));
-
-  const score = Number.isFinite(coin.compositeScore) ? coin.compositeScore : null;
-  const entryScore = Number.isFinite(entrySnapshot?.compositeScore) ? entrySnapshot.compositeScore : null;
-  const delta = score !== null && entryScore !== null ? score - entryScore : null;
-
-  const timing = props.mode === 'entry' ? (factorState.timingBySymbol[coin.symbol] || null) : null;
-  const timingEval = timing
-    ? evaluateEntryTiming(timing, {
-      direction,
-      leverage: props.leverage,
-      entryPrice: props.entryPrice,
-      stopPrice: props.stopPrice,
-      atr1dPct: coin.atr14Pct ?? null,
-      score1d: score,
-    })
-    : null;
-
-  return {
-    key: `${assetClass}:${coin.symbol}`,
-    symbol: coin.symbol,
-    assetClass,
-    live: true,
-    isDemo,
-    score,
-    af1118Score: Number.isFinite(coin.af1118Score) ? coin.af1118Score : null,
-    atr1dPct: Number.isFinite(coin.atr14Pct) ? coin.atr14Pct : null,
-    entryScore,
-    delta,
-    rangePosition: coin.rangePosition || null,
-    rangeText: rangeLabel(coin.rangePosition),
-    hint: factorDirectionHint(match, direction),
-    timing,
-    timingEval,
-    timingLoading: Boolean(factorState.timingLoading[coin.symbol]),
-    entryTimingLabel: entrySnapshot?.timing?.verdictLabel || '',
-    poolRegime,
-    marketWeather,
-    quickFactors,
-    allFactors,
-    horizon,
-    lookback,
-    scoreMode,
-    scoreModeLabel: scoreModeMeta(scoreMode).label,
-    barDate: formatUtcDate(latestTs),
-    capturedDate: '',
-  };
-}
-
-function buildTimingOnlyItem(symbol, assetClass, direction) {
-  const timing = factorState.timingBySymbol[symbol] || null;
-  const timingLoading = Boolean(factorState.timingLoading[symbol]);
-  if (!timing && !timingLoading) return null;
-  const timingEval = timing
-    ? evaluateEntryTiming(timing, {
-      direction,
-      leverage: props.leverage,
-      entryPrice: props.entryPrice,
-      stopPrice: props.stopPrice,
-    })
-    : null;
-  return {
-    key: `timing:${symbol}`,
-    symbol,
-    assetClass: assetClass || 'crypto',
-    live: false,
-    isDemo: isAlphaPreviewDemo(),
-    score: null,
-    af1118Score: null,
-    atr1dPct: null,
-    entryScore: null,
-    delta: null,
-    rangePosition: null,
-    rangeText: '未在1D池内 · 4H/1H择时',
-    hint: null,
-    timing,
-    timingEval,
-    timingLoading,
-    entryTimingLabel: '',
-    poolRegime: null,
-    marketWeather: null,
-    quickFactors: [],
-    allFactors: [],
-    horizon: 5,
-    lookback: 180,
-    scoreMode: 'adaptive',
-    scoreModeLabel: scoreModeMeta('adaptive').label,
-    barDate: '',
-    capturedDate: '',
-  };
-}
-
-function buildItemFromSnapshotOnly(snapshot) {
-  if (!snapshot || !snapshot.symbol) return null;
-  const assetClass = snapshot.assetClass === 'stock' ? 'stock' : 'crypto';
-  const scoreMode = snapshot.scoreMode || 'equal';
-  const factorMeta = factorMetaForClass(assetClass);
-  const quickKeys = quickKeysFor(assetClass, scoreMode);
-
-  const allFactors = factorMeta.map(m => ({
-    key: m.key,
-    code: m.code,
-    category: m.category,
-    format: m.format,
-    value: snapshot.values?.[m.key],
-    rank: snapshot.ranks?.[m.key] || null,
-    total: snapshot.poolSize || null,
-    percentile: snapshot.percentiles?.[m.key],
-    okxVal: null,
-    bnVal: null,
-    meanIC: null,
-    recent30IC: null,
-    recent30Status: 'insufficient',
-    recent30Label: '',
-    observationOnly: scoreMode === 'core' && ['cmf', 'dti'].includes(m.key),
-  }));
-
-  const quickFactors = quickKeys
-    .map(k => allFactors.find(f => f.key === k))
-    .filter(f => f && Number.isFinite(f.value));
-
-  return {
-    key: `snap:${assetClass}:${snapshot.symbol}`,
-    symbol: snapshot.symbol,
-    assetClass,
-    live: false,
-    isDemo: false,
-    score: Number.isFinite(snapshot.compositeScore) ? snapshot.compositeScore : null,
-    af1118Score: Number.isFinite(snapshot.af1118Score) ? snapshot.af1118Score : null,
-    atr1dPct: Number.isFinite(snapshot.atr1dPct) ? snapshot.atr1dPct : null,
-    entryScore: null,
-    delta: null,
-    rangePosition: snapshot.rangePosition || null,
-    rangeText: rangeLabel(snapshot.rangePosition),
-    hint: null,
-    timing: null,
-    timingEval: null,
-    timingLoading: false,
-    entryTimingLabel: snapshot.timing?.verdictLabel || '',
-    poolRegime: null,
-    marketWeather: null,
-    quickFactors,
-    allFactors,
-    horizon: 5,
-    lookback: 180,
-    scoreMode,
-    scoreModeLabel: scoreModeMeta(scoreMode).label,
-    barDate: formatUtcDate(snapshot.latestTs),
-    capturedDate: formatLocalDate(snapshot.capturedAt),
-  };
 }
 
 const targetSymbols = computed(() => {
@@ -622,33 +388,17 @@ onBeforeUnmount(() => {
   if (preloadTimer) clearTimeout(preloadTimer);
 });
 
-const items = computed(() => {
-  const allowDemo = isAlphaPreviewDemo();
-  if (props.mode === 'holding') {
-    const match = lookupFactorInPools(factorState, props.asset, { allowDemo });
-    if (match) {
-      return [buildItemFromMatch(match, props.direction, props.entrySnapshot)];
-    }
-    const snapItem = buildItemFromSnapshotOnly(props.entrySnapshot);
-    return snapItem ? [snapItem] : [];
-  }
-
-  const seen = new Set();
-  const matched = [];
-  for (const raw of targetSymbols.value) {
-    const norm = normalizeFactorSymbol(raw);
-    if (!norm || seen.has(norm)) continue;
-    seen.add(norm);
-    const match = lookupFactorInPools(factorState, norm, { allowDemo });
-    if (match) {
-      matched.push(buildItemFromMatch(match, props.direction, null));
-    } else {
-      const timingOnly = buildTimingOnlyItem(norm, classifyFactorAsset(norm), props.direction);
-      if (timingOnly) matched.push(timingOnly);
-    }
-  }
-  return matched;
-});
+const items = computed(() => defaultFactorWorkspace.assessSymbols({
+  mode: props.mode,
+  symbols: targetSymbols.value,
+  asset: props.asset,
+  direction: props.direction,
+  leverage: props.leverage,
+  entryPrice: props.entryPrice,
+  stopPrice: props.stopPrice,
+  entrySnapshot: props.entrySnapshot,
+  allowDemo: isAlphaPreviewDemo(),
+}));
 </script>
 
 <style scoped>

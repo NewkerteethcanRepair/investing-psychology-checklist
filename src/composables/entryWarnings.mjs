@@ -1,6 +1,6 @@
 import { BASES, basisOf, entryMoods, psychologySamples, tradeResult } from './journalAnalysis.mjs';
 import { readMindset } from './mindset.mjs';
-import { initialRiskAmount } from './reconciliationReturns.mjs';
+import { computeTradeR, createOutcomeBucket, finalizeOutcomeBucket, recordOutcome } from './reconciliationReturns.mjs';
 import { signedFormat } from './decisionFields.mjs';
 
 function tradeTimestamp(trade) {
@@ -15,30 +15,23 @@ function tradeTimestamp(trade) {
 }
 
 function summarizeGroup(trades) {
-  let wins = 0, losses = 0, flats = 0, totalNet = 0, rSum = 0, rCount = 0;
+  const bucket = createOutcomeBucket();
   const currencies = {};
   for (const trade of trades) {
     const { pnl, currency } = tradeResult(trade);
-    totalNet += pnl;
     currencies[currency] = (currencies[currency] || 0) + pnl;
-    if (pnl > 0) wins++;
-    else if (pnl < 0) losses++;
-    else flats++;
-    const risk = trade.psychology?.decisionCheck && initialRiskAmount(trade.psychology.decisionCheck);
-    if (risk > 0 && Number.isFinite(pnl / risk)) {
-      rSum += pnl / risk;
-      rCount++;
-    }
+    recordOutcome(bucket, pnl, computeTradeR(trade, pnl));
   }
+  const finalized = finalizeOutcomeBucket(bucket, { winRatePct: false });
   return {
-    count: trades.length,
-    wins,
-    losses,
-    flats,
-    totalNet,
-    winRate: trades.length ? wins / trades.length : 0,
-    meanR: rCount ? rSum / rCount : null,
-    rCount,
+    count: finalized.count,
+    wins: finalized.wins,
+    losses: finalized.losses,
+    flats: finalized.flats,
+    totalNet: finalized.net,
+    winRate: finalized.winRate,
+    meanR: finalized.meanR,
+    rCount: finalized.rCount,
     currencies,
   };
 }

@@ -218,8 +218,10 @@ export function compactBinanceCandles(rows, scale = 1, nowMs = Date.now()) {
   return (Array.isArray(rows) ? rows : []).map(r => {
     const closeTime = Number(r[6]);
     const confirmed = Number.isFinite(closeTime) && closeTime <= nowMs ? '1' : '0';
+    const hasTakerQuote = r.length >= 11 && Number(r[7]) > 0 && Number.isFinite(Number(r[10])) && Number(r[10]) >= 0;
+    const takerTail = hasTakerQuote ? [String(r[7]), String(r[10])] : [];
     if (scale === 1) {
-      return [String(r[0]), String(r[1]), String(r[2]), String(r[3]), String(r[4]), String(r[5]), confirmed];
+      return [String(r[0]), String(r[1]), String(r[2]), String(r[3]), String(r[4]), String(r[5]), confirmed, ...takerTail];
     }
     return [
       String(r[0]),
@@ -229,6 +231,7 @@ export function compactBinanceCandles(rows, scale = 1, nowMs = Date.now()) {
       String(Number(r[4]) / scale),
       String(Number(r[5]) * scale),
       confirmed,
+      ...takerTail,
     ];
   });
 }
@@ -365,21 +368,37 @@ export function createMarketExchange({
     };
   }
 
-  async function fetchOkxFunding(instIds = [], { preferredHostIndex = 0, batchSize = 4, batchDelayMs = 150 } = {}) {
+  async function fetchOkxFunding(instIds = [], { preferredHostIndex = 0, pages = 3, batchSize = 4, batchDelayMs = 150 } = {}) {
     const unique = [...new Set(instIds.filter(id => typeof id === 'string' && id.endsWith('-USDT-SWAP')))];
     const funding = {};
     let hostIndex = preferredHostIndex;
     for (let i = 0; i < unique.length; i += batchSize) {
       const slice = unique.slice(i, i + batchSize);
       const settled = await Promise.all(slice.map(async instId => {
-        try {
-          const path = `/api/v5/public/funding-rate-history?instId=${encodeURIComponent(instId)}&limit=100`;
-          const { data, hostIndex: usedHost } = await fetchOkxJson(path, hostIndex);
-          hostIndex = usedHost;
-          return [instId, data.map(r => [r.fundingTime, r.realizedRate ?? r.fundingRate])];
-        } catch {
-          return [instId, []];
+        const byTs = new Map();
+        let afterParam = '';
+        for (let page = 0; page < pages; page++) {
+          try {
+            const path = `/api/v5/public/funding-rate-history?instId=${encodeURIComponent(instId)}&limit=100${afterParam ? `&after=${afterParam}` : ''}`;
+            const { data, hostIndex: usedHost } = await fetchOkxJson(path, hostIndex);
+            hostIndex = usedHost;
+            if (!Array.isArray(data) || !data.length) break;
+            let oldestTs = Infinity;
+            for (const r of data) {
+              const ts = String(r.fundingTime || '');
+              const tsNum = Number(ts);
+              const rate = r.realizedRate ?? r.fundingRate;
+              if (!ts || !Number.isFinite(tsNum) || rate == null) continue;
+              if (tsNum < oldestTs) oldestTs = tsNum;
+              if (!byTs.has(ts)) byTs.set(ts, [ts, String(rate)]);
+            }
+            if (data.length < 90 || !Number.isFinite(oldestTs)) break;
+            afterParam = String(oldestTs);
+          } catch {
+            break;
+          }
         }
+        return [instId, [...byTs.values()].sort((a, b) => Number(a[0]) - Number(b[0]))];
       }));
       for (const [instId, rows] of settled) {
         if (rows.length) funding[instId] = rows;
@@ -427,20 +446,29 @@ export function createMarketExchange({
       return r[0] && Number(val) > 0 ? [String(r[0]), String(val)] : null;
     };
     const mapRatio = r => (Array.isArray(r) && r.length >= 2 && r[0] && Number(r[1]) > 0 ? [String(r[0]), String(r[1])] : null);
+    const mapTakerVol = r => {
+      if (!Array.isArray(r) || r.length < 3 || !r[0]) return null;
+      const sell = Number(r[1]);
+      const buy = Number(r[2]);
+      return Number.isFinite(sell) && Number.isFinite(buy) && sell >= 0 && buy >= 0 && sell + buy > 0
+        ? [String(r[0]), String(r[1]), String(r[2])]
+        : null;
+    };
 
     for (let i = 0; i < unique.length; i += batchSize) {
       const slice = unique.slice(i, i + batchSize);
       const settled = await Promise.all(slice.map(async instId => {
-        const [oiRes, topPosRes, allAcctRes] = await Promise.all([
+        const [oiRes, topPosRes, allAcctRes, takerVolRes] = await Promise.all([
           fetchOkxRubikSeries('/api/v5/rubik/stat/contracts/open-interest-history', instId, mapOi, { pages, preferredHostIndex: hostIndex }),
           fetchOkxRubikSeries('/api/v5/rubik/stat/contracts/long-short-position-ratio-contract-top-trader', instId, mapRatio, { pages, preferredHostIndex: hostIndex }),
           fetchOkxRubikSeries('/api/v5/rubik/stat/contracts/long-short-account-ratio-contract', instId, mapRatio, { pages, preferredHostIndex: hostIndex }),
+          fetchOkxRubikSeries('/api/v5/rubik/stat/taker-volume-contract', instId, mapTakerVol, { pages, preferredHostIndex: hostIndex }),
         ]);
         hostIndex = oiRes.hostIndex;
-        return [instId, { oi: oiRes.rows, topPos: topPosRes.rows, allAcct: allAcctRes.rows }];
+        return [instId, { oi: oiRes.rows, topPos: topPosRes.rows, allAcct: allAcctRes.rows, takerVol: takerVolRes.rows }];
       }));
       for (const [instId, item] of settled) {
-        if (item.oi.length || item.topPos.length || item.allAcct.length) {
+        if (item.oi.length || item.topPos.length || item.allAcct.length || item.takerVol.length) {
           derivatives[instId] = item;
         }
       }
@@ -586,7 +614,7 @@ export function createMarketExchange({
         try {
           const { data } = await fetchBinanceJson(
             BINANCE_FUTURES_HOSTS,
-            `/fapi/v1/fundingRate?symbol=${encodeURIComponent(pair)}&limit=100`
+            `/fapi/v1/fundingRate?symbol=${encodeURIComponent(pair)}&limit=500`
           );
           return [pair, data.map(r => [String(r.fundingTime), String(r.fundingRate)])];
         } catch {

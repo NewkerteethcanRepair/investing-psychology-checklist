@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import {holdingRows, summarize, summarizePortfolio} from '../src/composables/portfolio.mjs';
-import {previewAdd} from '../src/composables/addPosition.mjs';
+import {holdingRows, previewAdd, summarizePortfolio} from '../src/composables/portfolio.mjs';
 import {positionMatches, applyMatch} from '../src/composables/positionMatches.mjs';
 
 const entry = (id,investment,leverage,riskAtStop) => ({
@@ -14,20 +13,30 @@ const rows = holdingRows([...trades,...['planned','closed','skipped','cancelled'
   {...btc,id:'archive',psychology:{processReview:{archivedAt:'yesterday'}}},
   {...btc,id:'none',psychology:{processReview:{outcome:'noTrade'}}}]);
 assert.equal(rows.length,3);
-const account = {rows, equity:'3500',floating:'0',limit:'6'};
-assert.deepEqual(summarize(account),{risk:185,margin:1050,notional:4650,remaining:185,inconsistent:false,pct:185/3500*100,after:3315,exceeded:false});
-assert.equal(summarize({...account,floating:'-90'}).after,3405);
-assert.equal(summarize({...account,floating:'10'}).remaining,195);
-assert.equal(summarize({...account,floating:''}).pct,null);
-assert.equal(summarize({...account,floating:'-200'}).after,null);
+const account = {rows, equity:'3500',floating:'0',limit:'6',riskMode:'equity'};
+const baseSummary = summarizePortfolio(account);
+assert.equal(baseSummary.risk, 185);
+assert.equal(baseSummary.margin, 1050);
+assert.equal(baseSummary.notional, 4650);
+assert.equal(baseSummary.remaining, 185);
+assert.equal(baseSummary.inconsistent, false);
+assert.equal(baseSummary.pct, 185 / 3500 * 100);
+assert.equal(baseSummary.after, 3315);
+assert.equal(baseSummary.exceeded, false);
+assert.equal(summarizePortfolio({...account,floating:'-90'}).after,3405);
+assert.equal(summarizePortfolio({...account,floating:'10'}).remaining,195);
+assert.equal(summarizePortfolio({...account,floating:''}).assumedZeroFloating,true);
+assert.equal(summarizePortfolio({...account,floating:'-200'}).after,null);
 const add = {parent:'BTC',size:'200',before:2000,leverage:5,plan:btc.psychology.decisionCheck.plan,edits:{riskAtStop:'150'}};
-const after = summarize(account,add,previewAdd(add));
+const after = summarizePortfolio(account,add,previewAdd(add));
 assert.equal(after.margin,1250);
 assert.equal(after.notional,5650);
 assert.equal(after.after,3245);
 assert.equal(after.exceeded,true);
 add.edits = {stop:'57000'};
-assert.equal(summarize(account,add,previewAdd(add)).risk,null);
+const missingStopAfter = summarizePortfolio(account,add,previewAdd(add));
+assert.equal(missingStopAfter.riskComplete, false);
+assert.equal(missingStopAfter.unprotectedCount, 1);
 assert.equal(holdingRows([{...btc,psychology:{}}])[0].warning,'未填止损');
 const child = {id:'add',psychology:{decisionCheck:{action:'add',parentTradeId:'BTC',marginInput:true,actualSize:'25%',leverage:2}}};
 assert.equal(holdingRows([btc,child])[0].margin,400);
@@ -153,7 +162,7 @@ assert.equal(afterReduceNotional.margin, 150);
 
 // Add preview with manually adjusted `before` still estimates margin instead of clearing it.
 const customBeforeAdd = { parent: 'BTC', size: '200', before: 1500, leverage: 5, plan: btc.psychology.decisionCheck.plan, edits: {} };
-const customPreview = summarize(account, customBeforeAdd, previewAdd(customBeforeAdd));
+const customPreview = summarizePortfolio(account, customBeforeAdd, previewAdd(customBeforeAdd));
 assert.equal(customPreview.margin, (1500 / 5 + 200) + 300 + 350);
 
 // Full reduce to 0 (600 - 600 + 600 = 600) works for notional USDT, margin USDT, and 100%.

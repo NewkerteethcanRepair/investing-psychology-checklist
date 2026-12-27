@@ -1,4 +1,4 @@
-import { currentExposure } from './addPosition.mjs';
+import { currentExposure } from './portfolio.mjs';
 import { changesPosition, positionRecordDetails, currentExitPlan, realizedPositionPnl } from './positionReviews.mjs';
 import { stamp, $ } from './journalFormat';
 import { canRecordExit } from './reconciliationReturns.mjs';

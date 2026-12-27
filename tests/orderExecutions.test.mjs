@@ -24,7 +24,7 @@ assert.equal(excess[0].psychology.orderExecution.complete,false);
 console.log('Automatic trading groups: partial exits, multiple directions, boundaries, stable reimport, optional review preservation and accounting passed.');
 
 import {overlappingExecutions, reconcileExecutions} from '../src/composables/orderExecutions.mjs';
-import {mergeOrderCsv} from '../src/composables/okxOrderCsv.mjs';
+import {mergeOrderCsv} from '../src/composables/journalIngestion.mjs';
 import {profitSeries} from '../src/composables/profitSeries.mjs';
 const rows = [row('1','Open long',1),row('2','Open long',1),row('3','Close long',1,'10'),row('4','Close long',1,'20')];
 const firstImport = mergeOrderCsv(null, {records:rows.slice(1,3)}).data;

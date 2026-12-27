@@ -1,8 +1,4 @@
-import {canRecordExit} from './reconciliationReturns.mjs';
-
-function symbol(asset) {
-  return String(asset || '').trim().toUpperCase().replace(/[-_/ ]/g, '').replace(/USDT(?:SWAP)?$/, '');
-}
+import {canRecordExit, normalizeAssetKey as symbol} from './reconciliationReturns.mjs';
 
 function distance(trade, record) {
   const p = trade.psychology;

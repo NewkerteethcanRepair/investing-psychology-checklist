@@ -89,6 +89,28 @@ export const FACTOR_META = [
     format: 'raw',
     extension: true,
   },
+  {
+    key: 'takerimb',
+    code: 'TAKERIMB45',
+    category: '主动吃单',
+    name: 'TAKERIMB45 主动买盘失衡',
+    enName: 'TAKERIMB45 45D Taker buy imbalance',
+    description: '45 日均值 (2 × 主动买成交额 / 总成交额 − 1)：衡量持续市价吃单吸筹与派发净占比，换手极低，仅永续合约。',
+    format: 'percent',
+    extension: true,
+    swapOnly: true,
+  },
+  {
+    key: 'carry',
+    code: 'CARRY7D',
+    category: '资金费率',
+    name: 'CARRY7D 7日费率反向',
+    enName: 'CARRY7D 7D contrarian funding carry',
+    description: '近 7 日累计已结算资金费率取反（正值=空头付费/低拥挤，负值=多头拥挤，方向 +1），仅永续合约。',
+    format: 'percent3',
+    extension: true,
+    swapOnly: true,
+  },
 ];
 
 function strictSum(series, index, length) {
@@ -309,6 +331,8 @@ export function computeFactorSeries(rawCandles, options = {}) {
       low,
       close,
       volume,
+      quoteVol: Number.isFinite(candles[i].quoteVol) ? candles[i].quoteVol : null,
+      takerBuyQuoteVol: Number.isFinite(candles[i].takerBuyQuoteVol) ? candles[i].takerBuyQuoteVol : null,
       confirmed: candles[i].confirmed !== false,
       logRet: logReturns[i],
       atr14: atrSimple,
@@ -327,6 +351,7 @@ export function computeFactorSeries(rawCandles, options = {}) {
       oidiv: null,
       smartls: null,
       volc,
+      takerimb: null,
     };
   }
 
@@ -414,7 +439,13 @@ export function parseFundingHistory(rows) {
  * Compute strictly causal 72h contrarian funding carry (-sum of realized funding rates
  * within (closeTs - 72h, closeTs]) for a single exchange series.
  */
-export function computeFundingCarryAtTs(timestamps, fundingHistory, barStepMs = 86400000, windowMs = 72 * 3600000) {
+export function computeFundingCarryAtTs(
+  timestamps,
+  fundingHistory,
+  barStepMs = 86400000,
+  windowMs = 72 * 3600000,
+  minCount = 3,
+) {
   const result = new Map();
   if (!Array.isArray(timestamps) || !Array.isArray(fundingHistory) || !fundingHistory.length) return result;
   let right = 0;
@@ -434,7 +465,7 @@ export function computeFundingCarryAtTs(timestamps, fundingHistory, barStepMs = 
       left++;
     }
     const count = right - left;
-    result.set(timestamps[i], count >= 3 ? -sum : null);
+    result.set(timestamps[i], count >= minCount ? -sum : null);
   }
   return result;
 }
@@ -564,6 +595,75 @@ export function computeSmartMoneyAtTs(timestamps, topPosHistory, allAcctHistory 
 }
 
 /**
+ * Parse OKX /api/v5/rubik/stat/taker-volume-contract rows ([ts, sellVol, buyVol])
+ * or { ts, sell, buy } / { ts, imb } objects into ascending deduplicated daily taker imbalance points.
+ * Imbalance = (2 * buyVol / (buyVol + sellVol)) - 1 in [-1, 1].
+ */
+export function parseTakerVolumeSeries(rows) {
+  if (!Array.isArray(rows)) return [];
+  const byTs = new Map();
+  for (const row of rows) {
+    let ts;
+    let sell;
+    let buy;
+    let imb = null;
+    if (Array.isArray(row) && row.length >= 3) {
+      ts = Number(row[0]);
+      sell = Number(row[1]);
+      buy = Number(row[2]);
+    } else if (row && typeof row === 'object') {
+      ts = Number(row.ts);
+      const precomputed = row.imb ?? row.value;
+      if (precomputed !== undefined && precomputed !== null && precomputed !== '' && Number.isFinite(Number(precomputed))) {
+        imb = Math.max(-1, Math.min(1, Number(precomputed)));
+      } else {
+        sell = Number(row.sell ?? row.sellVol);
+        buy = Number(row.buy ?? row.buyVol);
+      }
+    }
+    if (!Number.isFinite(ts)) continue;
+    if (imb === null) {
+      if (!Number.isFinite(sell) || !Number.isFinite(buy) || sell < 0 || buy < 0 || sell + buy <= 0) continue;
+      imb = (2 * buy) / (buy + sell) - 1;
+    }
+    if (Number.isFinite(imb)) {
+      byTs.set(ts, { ts, value: Math.max(-1, Math.min(1, imb)) });
+    }
+  }
+  return [...byTs.values()].sort((a, b) => a.ts - b.ts);
+}
+
+/**
+ * Strictly causal 45-day moving average of daily taker buy imbalance (TAKERIMB45):
+ * MA_45(2 * TakerBuyQuoteVolume / QuoteVolume - 1).
+ * Uses native kline takerBuyQuoteVol / quoteVol when present (Binance), or falls back
+ * to strictly-causal aligned exchange taker-volume history (OKX rubik taker-volume-contract).
+ */
+export function computeTakerImbalanceAtTs(series, takerHistory = [], barStepMs = 86400000, window = 45) {
+  const result = new Map();
+  if (!Array.isArray(series) || !series.length) return result;
+  const timestamps = series.map(p => p.ts);
+  const alignedExternal = Array.isArray(takerHistory) && takerHistory.length
+    ? alignLatestCausalSeries(timestamps, takerHistory, barStepMs)
+    : new Array(series.length).fill(null);
+
+  const dailyImb = series.map((p, i) => {
+    if (Number.isFinite(p.quoteVol) && p.quoteVol > 0 && Number.isFinite(p.takerBuyQuoteVol) && p.takerBuyQuoteVol >= 0) {
+      const ratio = Math.max(0, Math.min(1, p.takerBuyQuoteVol / p.quoteVol));
+      return 2 * ratio - 1;
+    }
+    const ext = alignedExternal[i];
+    return Number.isFinite(ext) ? Math.max(-1, Math.min(1, ext)) : null;
+  });
+
+  for (let i = 0; i < series.length; i++) {
+    const sum = strictSum(dailyImb, i, window);
+    result.set(series[i].ts, sum !== null ? sum / window : null);
+  }
+  return result;
+}
+
+/**
  * Parse OKX /api/v5/market/candles data rows (9 columns) or compact 7-column Worker tuples.
  */
 export function parseOkxCandles(rows) {
@@ -611,12 +711,30 @@ export function parseBinanceCandles(rows, now = Date.now()) {
     const close = Number(row[4]);
     const volume = Number(row[5]);
     let confirmed = true;
-    if (row.length === 7 && (row[6] === '0' || row[6] === '1' || typeof row[6] === 'boolean')) {
+    let quoteVol = null;
+    let takerBuyQuoteVol = null;
+    if ((row.length === 7 || row.length === 9) && (row[6] === '0' || row[6] === '1' || typeof row[6] === 'boolean')) {
       confirmed = String(row[6]) !== '0' && row[6] !== false;
+      if (row.length === 9) {
+        const qv = Number(row[7]);
+        const tbqv = Number(row[8]);
+        if (Number.isFinite(qv) && qv > 0 && Number.isFinite(tbqv) && tbqv >= 0) {
+          quoteVol = qv;
+          takerBuyQuoteVol = tbqv;
+        }
+      }
     } else if (row.length >= 7) {
       const closeTime = Number(row[6]);
       if (Number.isFinite(closeTime) && closeTime > 1e11) {
         confirmed = closeTime <= now;
+      }
+      if (row.length >= 11) {
+        const qv = Number(row[7]);
+        const tbqv = Number(row[10]);
+        if (Number.isFinite(qv) && qv > 0 && Number.isFinite(tbqv) && tbqv >= 0) {
+          quoteVol = qv;
+          takerBuyQuoteVol = tbqv;
+        }
       }
     }
     if (!Number.isFinite(ts) || !Number.isFinite(open) || !Number.isFinite(high) || !Number.isFinite(low) || !Number.isFinite(close)) {
@@ -629,6 +747,7 @@ export function parseBinanceCandles(rows, now = Date.now()) {
       low,
       close,
       volume: Number.isFinite(volume) ? volume : 0,
+      ...(quoteVol !== null ? { quoteVol, takerBuyQuoteVol } : {}),
       confirmed,
     });
   }

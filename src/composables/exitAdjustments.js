@@ -1,4 +1,4 @@
-import { readSignedStopPnl } from './reconciliationReturns.mjs';
+import { classifyStopPnl } from './reconciliationReturns.mjs';
 import { hasUnreviewedPositionChange } from './positionReviews.mjs';
 
 export const adjustmentTargets = { stop: '止损', takeProfit: '止盈' };
@@ -49,12 +49,7 @@ export function exitAdjustmentHistory(record, esc) {
       let amountNote = '';
       if (amount) {
         if (target === 'stop') {
-          const signed = readSignedStopPnl(amount);
-          amountNote = signed > 0
-            ? `（保底锁盈 ${amount}）`
-            : signed === 0
-              ? `（已保本 ${amount}）`
-              : `（预计亏损 ${amount}）`;
+          amountNote = `（${classifyStopPnl(amount).shortLabel} ${amount}）`;
         } else {
           amountNote = `（预计盈利 ${amount}）`;
         }

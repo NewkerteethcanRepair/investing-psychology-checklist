@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { parsePositionCsv, mergePositionCsv } from '../src/composables/okxPositions.mjs';
+import { parsePositionCsv, mergePositionCsv } from '../src/composables/journalIngestion.mjs';
 
 const meta = 'UID:123,Account Type:Main,Time Zone:{"userDownloadTimeZone":"8","userTimeZone":"8"}';
 const header = 'Position Create Time,Position Update Time,Business Line,Instrument Name,Margin Mode,Direction,Margin Currency,Type,Pnl,Fee,Funding Fee,Liquidation Clearance Fee';

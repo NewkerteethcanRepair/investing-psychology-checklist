@@ -1,4 +1,4 @@
-// Cross-sectional 9-factor (AF_1118 5 core + RESMOM20 + OIDIV5 + SMARTLS + VOLC) dual-exchange
+// Cross-sectional 11-factor (AF_1118 5 core + RESMOM20 + OIDIV5 + SMARTLS + VOLC + TAKERIMB45 + CARRY7D) dual-exchange
 // ranking and Newey-West overlap-adjusted statistical & regime monitoring engine.
 // Strictly isolates asset classes (crypto vs stock) and never sum-accumulates volumes across exchanges.
 
@@ -6,8 +6,12 @@ import {
   FACTOR_META,
   attachResidualMomentum,
   computeFactorSeries,
+  computeFundingCarryAtTs,
   computeOiDivergenceAtTs,
   computeSmartMoneyAtTs,
+  computeTakerImbalanceAtTs,
+  parseFundingHistory,
+  parseTakerVolumeSeries,
   parseTimeValueSeries,
 } from './factors.mjs';
 
@@ -62,6 +66,8 @@ export const REGIME_RAW_WEIGHTS = Object.freeze({
     oidiv: 1.1,
     smartls: 1.0,
     volc: 0.5,
+    takerimb: 1.2,
+    carry: 0.9,
   }),
   balanced: Object.freeze({
     brk: 1.0,
@@ -73,6 +79,8 @@ export const REGIME_RAW_WEIGHTS = Object.freeze({
     oidiv: 1.2,
     smartls: 1.2,
     volc: 1.0,
+    takerimb: 1.25,
+    carry: 1.1,
   }),
   defensive: Object.freeze({
     brk: 0.5,
@@ -84,6 +92,8 @@ export const REGIME_RAW_WEIGHTS = Object.freeze({
     oidiv: 1.3,
     smartls: 1.4,
     volc: 1.3,
+    takerimb: 1.3,
+    carry: 1.4,
   }),
 });
 
@@ -626,9 +636,17 @@ function buildFusedCoinSeries(coin, factorOptions, assetClass = 'crypto') {
     const oiHist = rawDeriv ? parseTimeValueSeries(rawDeriv.oi, 1) : [];
     const topPosHist = rawDeriv ? parseTimeValueSeries(rawDeriv.topPos, 1) : [];
     const allAcctHist = rawDeriv ? parseTimeValueSeries(rawDeriv.allAcct, 1) : [];
+    const takerVolHist = rawDeriv ? parseTakerVolumeSeries(rawDeriv.takerVol) : [];
+    const fundingHist = isCrypto
+      ? parseFundingHistory(coin.fundingByExchange?.[exName] || coin.fundingHistory)
+      : [];
     const oidivByTs = oiHist.length ? computeOiDivergenceAtTs(series, oiHist, 86400000, 5) : new Map();
     const smartlsByTs = topPosHist.length
       ? computeSmartMoneyAtTs(timestamps, topPosHist, allAcctHist, 86400000, 20)
+      : new Map();
+    const takerimbByTs = isCrypto ? computeTakerImbalanceAtTs(series, takerVolHist, 86400000, 45) : new Map();
+    const carryByTs = fundingHist.length
+      ? computeFundingCarryAtTs(timestamps, fundingHist, 86400000, 7 * 86400000, 15)
       : new Map();
 
     return {
@@ -637,8 +655,11 @@ function buildFusedCoinSeries(coin, factorOptions, assetClass = 'crypto') {
       byTs,
       oidivByTs,
       smartlsByTs,
+      takerimbByTs,
+      carryByTs,
       topPosHistory: topPosHist,
       allAcctHistory: allAcctHist,
+      fundingHistory: fundingHist,
     };
   };
 
@@ -660,6 +681,7 @@ function buildFusedCoinSeries(coin, factorOptions, assetClass = 'crypto') {
       exchangeNames: [],
       latestTopPosRatio: null,
       latestAllAcctRatio: null,
+      latestFundingRate: null,
     };
   }
 
@@ -672,6 +694,11 @@ function buildFusedCoinSeries(coin, factorOptions, assetClass = 'crypto') {
     .map(ex => (ex.allAcctHistory.length ? ex.allAcctHistory[ex.allAcctHistory.length - 1].value : null))
     .filter(Number.isFinite);
   const latestAllAcctRatio = latestAllAcct.length ? mean(latestAllAcct) : null;
+
+  const latestFunding = exchangeEntries
+    .map(ex => (ex.fundingHistory.length ? ex.fundingHistory[ex.fundingHistory.length - 1].rate : null))
+    .filter(Number.isFinite);
+  const latestFundingRate = latestFunding.length ? mean(latestFunding) : null;
 
   const allTs = new Set();
   for (const ex of exchangeEntries) {
@@ -686,6 +713,8 @@ function buildFusedCoinSeries(coin, factorOptions, assetClass = 'crypto') {
     const oidivVals = [];
     const smartlsVals = [];
     const volcVals = [];
+    const takerimbVals = [];
+    const carryVals = [];
     const byExchange = {};
     for (const ex of exchangeEntries) {
       const p = ex.byTs.get(ts);
@@ -693,9 +722,13 @@ function buildFusedCoinSeries(coin, factorOptions, assetClass = 'crypto') {
       const exOidiv = ex.oidivByTs.has(ts) ? ex.oidivByTs.get(ts) : null;
       const exSmartls = ex.smartlsByTs.has(ts) ? ex.smartlsByTs.get(ts) : null;
       const exVolc = isCrypto && Number.isFinite(p.volc) ? p.volc : null;
+      const exTakerimb = ex.takerimbByTs.has(ts) ? ex.takerimbByTs.get(ts) : null;
+      const exCarry = ex.carryByTs.has(ts) ? ex.carryByTs.get(ts) : null;
       if (Number.isFinite(exOidiv)) oidivVals.push(exOidiv);
       if (Number.isFinite(exSmartls)) smartlsVals.push(exSmartls);
       if (Number.isFinite(exVolc)) volcVals.push(exVolc);
+      if (Number.isFinite(exTakerimb)) takerimbVals.push(exTakerimb);
+      if (Number.isFinite(exCarry)) carryVals.push(exCarry);
       points.push(p);
       byExchange[ex.name] = {
         close: p.close,
@@ -707,6 +740,8 @@ function buildFusedCoinSeries(coin, factorOptions, assetClass = 'crypto') {
         oidiv: exOidiv,
         smartls: exSmartls,
         volc: exVolc,
+        takerimb: exTakerimb,
+        carry: exCarry,
       };
     }
     if (!points.length) continue;
@@ -752,6 +787,8 @@ function buildFusedCoinSeries(coin, factorOptions, assetClass = 'crypto') {
       oidiv: oidivVals.length ? mean(oidivVals) : null,
       smartls: smartlsVals.length ? mean(smartlsVals) : null,
       volc: volcVals.length ? mean(volcVals) : null,
+      takerimb: takerimbVals.length ? mean(takerimbVals) : null,
+      carry: carryVals.length ? mean(carryVals) : null,
     };
 
     for (const key of CORE_KEYS) {
@@ -767,6 +804,7 @@ function buildFusedCoinSeries(coin, factorOptions, assetClass = 'crypto') {
     exchangeNames: exchangeEntries.map(ex => ex.name),
     latestTopPosRatio,
     latestAllAcctRatio,
+    latestFundingRate,
   };
 }
 
@@ -792,7 +830,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
   const confirmedTsCounts = new Map();
 
   for (const coin of Array.isArray(rawCoins) ? rawCoins : []) {
-    const { series, exchangeNames, latestTopPosRatio, latestAllAcctRatio } = buildFusedCoinSeries(coin, factorOptions, assetClass);
+    const { series, exchangeNames, latestTopPosRatio, latestAllAcctRatio, latestFundingRate } = buildFusedCoinSeries(coin, factorOptions, assetClass);
     if (!series.length) continue;
     const byTs = new Map();
     for (const point of series) {
@@ -814,6 +852,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
       exchanges: exchangeNames,
       latestTopPosRatio,
       latestAllAcctRatio,
+      latestFundingRate,
       series,
       byTs,
     });
@@ -907,6 +946,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
       change24h: coin.change24h ?? barChange,
       latestTopPosRatio: coin.latestTopPosRatio,
       latestAllAcctRatio: coin.latestAllAcctRatio,
+      latestFundingRate: coin.latestFundingRate,
       barCount: coin.series.length,
       prevHigh: latest.prevHigh,
       prevLow: latest.prevLow,
@@ -920,6 +960,8 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
       oidiv: latest.oidiv,
       smartls: latest.smartls,
       volc: latest.volc,
+      takerimb: latest.takerimb,
+      carry: latest.carry,
       ranks: {},
       percentiles: {},
       totals: {},
@@ -1092,6 +1134,8 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
     const contrarianStrong = assetClass === 'crypto'
       ? ((Number.isFinite(row.percentiles.smartls) && row.percentiles.smartls >= 70)
         || (Number.isFinite(row.percentiles.oidiv) && row.percentiles.oidiv >= 70)
+        || (Number.isFinite(row.percentiles.takerimb) && row.percentiles.takerimb >= 70)
+        || (Number.isFinite(row.percentiles.carry) && row.percentiles.carry >= 70)
         || (Number.isFinite(row.percentiles.dti) && row.percentiles.dti >= 70))
       : ((Number.isFinite(row.percentiles.dti) && row.percentiles.dti >= 70)
         || (Number.isFinite(row.percentiles.cmf) && row.percentiles.cmf >= 70));

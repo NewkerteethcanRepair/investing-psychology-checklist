@@ -4,7 +4,7 @@
 
 import { changesPosition, listParentTrades, positionRecordDetails } from './positionReviews.mjs';
 import { actions, exitPlanFields, localMinute, planFields } from './decisionFields.mjs';
-import { currentNotional } from './addPosition.mjs';
+import { currentExposure } from './portfolio.mjs';
 import { buildEntryDecision, normalizeAssetInput } from './entryDecision.mjs';
 import { readMindset, mindsetSummary } from './mindset.mjs';
 import { entryMoods } from './journalAnalysis.mjs';
@@ -278,7 +278,7 @@ export function buildDecisionSubmission({
       }
       check.leverage = lev;
       check.marginInput = true;
-      const expectedBefore = currentNotional(parent, trades.filter(t => t.id !== previous?.id));
+      const expectedBefore = currentExposure(parent, trades.filter(t => t.id !== previous?.id)).notional;
       const rawBefore = String(addState?.before ?? '').trim();
       const beforeNum = rawBefore === '' ? null : Number(rawBefore);
       if (beforeNum !== null && Number.isFinite(beforeNum) && beforeNum >= 0 && beforeNum !== expectedBefore) {

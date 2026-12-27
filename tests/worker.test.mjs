@@ -57,7 +57,7 @@ async function api(auth, data, status = 200, source = origin, bindings = env) {
   assert.equal(res.status, status, result.error || 'Unexpected status');
   return result;
 }
-import { prepareCloudBaseImport, backupSchema } from '../src/composables/cloudBaseBackup.mjs';
+import { prepareCloudBaseImport, backupSchema, journalBackup, prepareJournalRestore } from '../src/composables/journalIngestion.mjs';
 import { credentials } from '../src/composables/account.mjs';
 import { identity } from '../worker/access.mjs';
 import { commit, load } from '../worker/journal.mjs';
@@ -195,7 +195,6 @@ assert.deepEqual(restored.templates, backup.templates);
 assert.deepEqual(restored.orders, backup.orders);
 assert.deepEqual(restored.trades[0].actions, trade.actions);
 assert.throws(() => prepareCloudBaseImport(backup, restored), /未导入/);
-import {journalBackup, prepareJournalRestore} from '../src/composables/journalBackup.mjs';
 const draft = {key:'entry',draft:{values:{asset:'BTC'}}};
 const snapshot = JSON.parse(JSON.stringify(journalBackup({...restored,drafts:[draft]})));
 assert.equal(snapshot.user,undefined);

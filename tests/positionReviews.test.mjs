@@ -59,10 +59,10 @@ assert.equal(currentExitPlan(first, [add]).riskAtStop, '12');
 assert.deepEqual(first.psychology.decisionCheck.plan, initial);
 assert.deepEqual(currentExitPlan(second, records), {});
 
-import { currentNotional, previewAdd } from '../src/composables/addPosition.mjs';
+import { currentExposure, previewAdd } from '../src/composables/portfolio.mjs';
 const opening = trade('opening');
 Object.assign(opening.psychology.decisionCheck, {investment:200, leverage:5});
-const base = {size:'100 USDT', leverage:3, before:currentNotional(opening, []), plan:initial, edits:{}};
+const base = {size:'100 USDT', leverage:3, before:currentExposure(opening, []).notional, plan:initial, edits:{}};
 const projected = previewAdd(base);
 assert.equal(projected.total, 1300);
 assert.deepEqual(projected.patch, {riskAtStop:'13 USD', profitAtTake:'26 USD'});
@@ -73,9 +73,9 @@ assert.deepEqual(previewAdd({...base, leverage:5, edits:{stop:'95', riskAtStop:'
   {stop:'95',riskAtStop:'7',takeProfit:'133'});
 const extra = trade('extra', 'add', opening.id);
 Object.assign(extra.psychology.decisionCheck, {marginInput:true, leverage:3, actualSize:'100'});
-assert.equal(currentNotional(opening, [extra]), 1000);
+assert.equal(currentExposure(opening, [extra]).notional, 1000);
 extra.psychology.decisionCheck.executedAt = '2026-12-11T17:15:00Z';
-assert.equal(currentNotional(opening, [extra]), 1300);
+assert.equal(currentExposure(opening, [extra]).notional, 1300);
 assert.equal(opening.psychology.decisionCheck.leverage, 5);
 
 const resized = trade('resize','add',first.id);

@@ -56,7 +56,7 @@
 import PortfolioRisk from './PortfolioRisk.vue';
 import { computed } from 'vue';
 import { ElInput, ElAlert } from 'element-plus';
-import { previewAdd } from '../composables/addPosition.mjs';
+import { previewAdd } from '../composables/portfolio.mjs';
 
 const props = defineProps({portfolio: {type: Object, required: true}, editing: Boolean, state: {type: Object, required: true}});
 const emit = defineEmits(['update']);

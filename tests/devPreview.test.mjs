@@ -5,7 +5,7 @@ import config from '../vue.config.js';
 import {previewJournal, previewStorage} from '../src/composables/previewJournal.mjs';
 import {journalDrafts} from '../src/composables/journalDrafts.mjs';
 import {profitSeries} from '../src/composables/profitSeries.mjs';
-import {currentNotional} from '../src/composables/addPosition.mjs';
+import {currentExposure} from '../src/composables/portfolio.mjs';
 
 const [proxy] = prepareProxy(config.devServer.proxy, resolve('public'));
 const request = {url:'/api/auth/register',method:'POST',headers:{host:'localhost:8080',origin:'http://localhost:8080'}};
@@ -22,7 +22,7 @@ globalThis.fetch = () => assert.fail('preview must not call backend');
 const session = await previewJournal();
 const {trades} = await session.load();
 assert.equal(profitSeries(trades).get('USDT').length,12);
-assert.equal(currentNotional(trades.find(t => t.status === 'open'), trades),1000);
+assert.equal(currentExposure(trades.find(t => t.status === 'open'), trades).notional,1000);
 await session.save({clear:true});
 assert.equal((await session.load()).trades.length,0);
 assert.equal((await (await previewJournal()).load()).trades.length,13);

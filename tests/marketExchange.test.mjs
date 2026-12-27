@@ -116,6 +116,15 @@ const mockOkxFetch = async url => {
       },
     };
   }
+  if (url.includes('/api/v5/rubik/stat/taker-volume-contract')) {
+    return {
+      ok: true,
+      status: 200,
+      async json() {
+        return { code: '0', data: [['1700000000000', '400', '600']] };
+      },
+    };
+  }
   return { ok: false, status: 404, async json() { return {}; } };
 };
 
@@ -132,6 +141,7 @@ const okxDerivs = await okxEx.fetchOkxDerivatives(['BTC-USDT-SWAP'], { pages: 1,
 assert.deepEqual(okxDerivs['BTC-USDT-SWAP'].oi, [['1700000000000', '21254.19']]);
 assert.deepEqual(okxDerivs['BTC-USDT-SWAP'].topPos, [['1700000000000', '1.42']]);
 assert.deepEqual(okxDerivs['BTC-USDT-SWAP'].allAcct, [['1700000000000', '1.15']]);
+assert.deepEqual(okxDerivs['BTC-USDT-SWAP'].takerVol, [['1700000000000', '400', '600']]);
 
 const timing = await okxEx.fetchOkxTiming('eth', { instType: 'SWAP' });
 assert.equal(timing.symbol, 'ETH');
@@ -183,7 +193,7 @@ const mockBinanceFetch = async url => {
       ok: true,
       status: 200,
       async json() {
-        return [[1700000000000, '0.20', '0.40', '0.10', '0.30', '100', 1700000400000]];
+        return [[1700000000000, '0.20', '0.40', '0.10', '0.30', '100', 1700000400000, '30000', 120, '60', '18000', '0']];
       },
     };
   }
@@ -206,6 +216,8 @@ assert.equal(bnUniverse.coins[0].symbol, 'SATS');
 assert.equal(Number(bnUniverse.coins[0].candles[0][4]), 0.0003);
 assert.equal(Number(bnUniverse.coins[0].candles[0][5]), 100000);
 assert.equal(bnUniverse.coins[0].candles[0][6], '1');
+assert.equal(bnUniverse.coins[0].candles[0][7], '30000');
+assert.equal(bnUniverse.coins[0].candles[0][8], '18000');
 
 // 5. 4H/1H entry timing: OKX missing (e.g. AVGO-USDT-SWAP) automatically falls back to Binance futures klines.
 const mockTimingFallbackFetch = async url => {

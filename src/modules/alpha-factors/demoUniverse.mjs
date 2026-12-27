@@ -122,13 +122,26 @@ export function buildDemoUniverse({
       const bBot = Math.min(bOpen, bClose);
       const bHigh = Math.max(bTop, high * (1 + (binRand() - 0.5) * 0.0025));
       const bLow = Math.min(bBot, Math.max(bBot * 0.5, low * (1 + (binRand() - 0.5) * 0.0025)));
+      const bVol = baseVol * volBoost * (1.8 + binRand() * 0.6);
+      const bQuoteVol = bVol * bClose;
+      const buyBias = spec.regime === 'flow' || spec.regime === 'breakout'
+        ? 0.535
+        : spec.regime === 'calm_trend' || spec.regime === 'tail_improve'
+          ? 0.518
+          : spec.regime === 'downtrend' || spec.regime === 'weak'
+            ? 0.468
+            : 0.5;
+      const takerBuyFrac = Math.max(0.32, Math.min(0.68, buyBias + (binRand() - 0.5) * 0.08));
       binanceCandles.push({
         ts,
         open: bOpen,
         high: bHigh,
         low: bLow,
         close: bClose,
-        volume: baseVol * volBoost * (1.8 + binRand() * 0.6),
+        volume: bVol,
+        ...(cls === 'crypto' && instType === 'SWAP'
+          ? { quoteVol: bQuoteVol, takerBuyQuoteVol: bQuoteVol * takerBuyFrac }
+          : {}),
         confirmed: true,
       });
 
@@ -139,7 +152,7 @@ export function buildDemoUniverse({
     const derivativesByExchange = {};
     if (cls === 'crypto' && instType === 'SWAP') {
       const fundingStep = 8 * 3600000;
-      const fundingCount = 100;
+      const fundingCount = 600;
       const lastFundingTs = Math.floor((endTs + DAY_MS) / fundingStep) * fundingStep;
       const baseRate = spec.regime === 'choppy' || spec.regime === 'downtrend'
         ? 0.00024
@@ -163,9 +176,17 @@ export function buildDemoUniverse({
       const oiSeries = [];
       const topPosSeries = [];
       const allAcctSeries = [];
+      const takerVolSeries = [];
       let oiLevel = Math.max(1000, (spec.vol24h / Math.max(spec.basePrice, 1e-6)) * 0.35);
       let topPos = 1.15 + (rand() - 0.5) * 0.25;
       let allAcct = 1.2 + (rand() - 0.5) * 0.35;
+      const okxBuyBias = spec.regime === 'flow' || spec.regime === 'breakout'
+        ? 0.535
+        : spec.regime === 'calm_trend' || spec.regime === 'tail_improve'
+          ? 0.518
+          : spec.regime === 'downtrend' || spec.regime === 'weak'
+            ? 0.468
+            : 0.5;
       for (let i = 0; i < okxCandles.length; i++) {
         const bar = okxCandles[i];
         const prev = i > 0 ? okxCandles[i - 1] : bar;
@@ -183,12 +204,17 @@ export function buildDemoUniverse({
             : 0;
         topPos = Math.max(0.45, Math.min(3.5, topPos * Math.exp(smartTilt + (rand() - 0.5) * 0.06) * 0.96 + 1.15 * 0.04));
         allAcct = Math.max(0.45, Math.min(3.8, allAcct * Math.exp(-smartTilt * 0.7 + (rand() - 0.5) * 0.07) * 0.96 + 1.25 * 0.04));
+        const buyFrac = Math.max(0.32, Math.min(0.68, okxBuyBias + (rand() - 0.5) * 0.08));
+        const totalVol = Math.max(10, bar.volume);
+        const buyVol = totalVol * buyFrac;
+        const sellVol = totalVol * (1 - buyFrac);
         oiSeries.push({ ts: bar.ts, value: Number(oiLevel.toFixed(2)) });
         topPosSeries.push({ ts: bar.ts, value: Number(topPos.toFixed(4)) });
         allAcctSeries.push({ ts: bar.ts, value: Number(allAcct.toFixed(4)) });
+        takerVolSeries.push([String(bar.ts), sellVol.toFixed(2), buyVol.toFixed(2)]);
       }
       if (exchangeMode !== 'binance') {
-        derivativesByExchange.okx = { oi: oiSeries, topPos: topPosSeries, allAcct: allAcctSeries };
+        derivativesByExchange.okx = { oi: oiSeries, topPos: topPosSeries, allAcct: allAcctSeries, takerVol: takerVolSeries };
       }
     }
 

@@ -578,7 +578,7 @@ import { entryMoods } from '../composables/journalAnalysis.mjs';
 import { changesPosition, currentExitPlan, listParentTrades } from '../composables/positionReviews.mjs';
 import { actions, displayTime, exitPlanFields, investmentText, localMinute, planFields } from '../composables/decisionFields.mjs';
 import { tradeDirections } from '../composables/reconciliationReturns.mjs';
-import { currentNotional } from '../composables/addPosition.mjs';
+import { currentExposure } from '../composables/portfolio.mjs';
 import { computeEntryPreview } from '../composables/entrySizing.mjs';
 import { normalizeAssetInput } from '../composables/entryDecision.mjs';
 import {
@@ -826,7 +826,7 @@ function syncAddFromParent(resetEdits = false) {
     addState.parent = form.parentTradeId;
     addState.edits = {};
     addState.leverage = String(parent?.psychology?.decisionCheck?.leverage ?? 1);
-    addState.before = parent ? String(currentNotional(parent, others) ?? '') : '';
+    addState.before = parent ? String(currentExposure(parent, others).notional ?? '') : '';
   }
   addState.plan = parent ? currentExitPlan(parent, others) : {};
   addState.size = String(form.changeSize || '').trim();

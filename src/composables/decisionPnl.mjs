@@ -1,4 +1,4 @@
-import { readExpectedPnl, readExpectedDollars, readSignedStopPnl, lossBudget, initialRiskAmount, compareExitToPlan } from './reconciliationReturns.mjs';
+import { classifyStopPnl, readExpectedPnl, readExpectedDollars, tradeRiskBudget, compareExitToPlan } from './reconciliationReturns.mjs';
 import { signedFormat, pnlDirections, usdtFormat, exitPlanFields, exitSummary } from './decisionFields.mjs';
 import { currentExitPlan, realizedPositionPnl } from './positionReviews.mjs';
 
@@ -57,14 +57,13 @@ function pnlComparison(trade, esc, records) {
   const label = skipped ? '未执行' : '最终净盈亏';
   const result = !skipped && final ? actualResultMarkup(review) : '—';
 
-  const slSigned = corrected
-    ? (readExpectedDollars(slAmount) > 0 ? -readExpectedDollars(slAmount) : 0)
-    : readSignedStopPnl(slAmount);
-  const slLocked = !corrected && slSigned !== null && slSigned > 0;
-  const slBreakeven = !corrected && slSigned === 0;
-  const risk = slSigned !== null && slSigned < 0 ? Math.abs(slSigned) : null;
+  const slInfo = classifyStopPnl(slAmount, { corrected });
+  const slSigned = slInfo.stopPnl;
+  const slLocked = !corrected && slInfo.isLocked;
+  const slBreakeven = !corrected && slInfo.isBreakeven;
+  const risk = slInfo.isLoss ? slInfo.risk : null;
   const reward = readExpectedDollars(plan.profitAtTake);
-  const initialRisk = review.archivedAt ? lossBudget(trade.psychology) : initialRiskAmount(check);
+  const initialRisk = tradeRiskBudget(trade);
   const ratios = [];
   const realized = realizedPositionPnl(trade, records);
   if (realized.total !== null) {
@@ -82,14 +81,8 @@ function pnlComparison(trade, esc, records) {
   }
   const baseline = adjusted ? `<details class="decision-plan"><summary>调整后整仓预估 · 查看开仓计划</summary><p>${exitSummary(original, esc) || '开仓时未填写'}</p><small>复盘对比和 R 仍按初始预算计算。</small></details>` : '';
   const layoutClass = !planned ? ' result-only' : !showCurrent ? ' plan-only' : '';
-  const slLabel = corrected
-    ? 'SL 预计亏损 · 已更正'
-    : slLocked
-      ? 'SL 保底盈利'
-      : slBreakeven
-        ? 'SL 已保本'
-        : 'SL 预计亏损';
-  const slLevelLabel = slLocked ? '保护止损位' : slBreakeven ? '保本止损位' : '止损位';
+  const slLabel = slInfo.label === 'SL 保底锁盈' ? 'SL 保底盈利' : slInfo.label;
+  const slLevelLabel = slInfo.levelLabel;
   return `${baseline}<div class="estimate-comparison${layoutClass}">
     ${planned ? estimateSide(slLabel, slAmount, plan.stop, !(slLocked || slBreakeven), esc, !corrected && estimates.has('riskAtStop'), slLevelLabel) : ''}
     ${showCurrent ? `<div class="estimate-current"><span>${label}</span><strong>${result}</strong></div>` : ''}

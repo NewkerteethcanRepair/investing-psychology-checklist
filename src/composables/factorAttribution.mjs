@@ -1,5 +1,9 @@
-import { changesPosition } from './positionReviews.mjs';
-import { initialRiskAmount } from './reconciliationReturns.mjs';
+import {
+  createOutcomeBucket,
+  finalizeOutcomeBucket,
+  recordOutcome,
+  settledCloseArchives,
+} from './reconciliationReturns.mjs';
 import { signedFormat } from './decisionFields.mjs';
 
 const TIMING_ORDER = [
@@ -31,45 +35,21 @@ function formatUsd(value) {
 function makeBuckets(order) {
   const map = new Map();
   for (const [key, label, tagType] of order) {
-    map.set(key, {
-      key,
-      label,
-      tagType,
-      count: 0,
-      wins: 0,
-      losses: 0,
-      flats: 0,
-      net: 0,
-      rSum: 0,
-      rCount: 0,
-    });
+    map.set(key, createOutcomeBucket({ key, label, tagType }));
   }
   return map;
 }
 
 function addSample(map, key, pnl, tradeR) {
   const bucket = map.get(key) || map.get('none') || map.get('unknown');
-  if (!bucket) return;
-  bucket.count++;
-  bucket.net += pnl;
-  if (pnl > 0) bucket.wins++;
-  else if (pnl < 0) bucket.losses++;
-  else bucket.flats++;
-  if (tradeR !== null) {
-    bucket.rSum += tradeR;
-    bucket.rCount++;
-  }
+  if (bucket) recordOutcome(bucket, pnl, tradeR);
 }
 
 function finalizeBuckets(map) {
   const rows = [];
   for (const item of map.values()) {
     if (!item.count) continue;
-    rows.push({
-      ...item,
-      winRate: Math.round((item.wins / item.count) * 100),
-      meanR: item.rCount ? item.rSum / item.rCount : null,
-    });
+    rows.push(finalizeOutcomeBucket(item));
   }
   return rows;
 }
@@ -124,11 +104,7 @@ function buildHeadline(withSnapshotCount, byTiming, byAlignment, byWeather) {
 }
 
 export function buildFactorAttribution(decisions, { from = '', to = '' } = {}) {
-  const filtered = (Array.isArray(decisions) ? decisions : []).filter(t => {
-    const check = t.psychology?.decisionCheck;
-    if (!check || changesPosition(check.action)) return false;
-    return (!from || t.date >= from) && (!to || t.date <= to);
-  });
+  const { settled } = settledCloseArchives(decisions, { from, to });
 
   const timingMap = makeBuckets(TIMING_ORDER);
   const alignmentMap = makeBuckets(ALIGNMENT_ORDER);
@@ -137,21 +113,12 @@ export function buildFactorAttribution(decisions, { from = '', to = '' } = {}) {
   let settledCount = 0;
   let withSnapshotCount = 0;
 
-  for (const trade of filtered) {
-    const review = trade.psychology?.processReview || {};
-    const check = trade.psychology?.decisionCheck || {};
-    const isFinal = Boolean(review.archivedAt) || trade.status === 'closed';
-    if (!isFinal || review.outcome === 'noTrade' || !Number.isFinite(review.actualPnl)) continue;
-
+  for (const { trade, check, pnl, tradeR } of settled) {
     settledCount++;
     const snap = check.factorSnapshot;
     if (!snap || typeof snap !== 'object') continue;
 
     withSnapshotCount++;
-    const pnl = review.actualPnl;
-    const risk = initialRiskAmount(check);
-    const tradeR = risk > 0 && Number.isFinite(pnl / risk) ? pnl / risk : null;
-
     const timingVerdict = snap.timing?.verdict;
     const timingKey = ['ready', 'wait', 'caution', 'avoid'].includes(timingVerdict) ? timingVerdict : 'none';
     addSample(timingMap, timingKey, pnl, tradeR);
