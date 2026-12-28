@@ -218,6 +218,7 @@ import {
   formatStopEstimateHint,
   isBreakevenStopAmount as isBreakevenAmount,
   parseStopEditorState,
+  readSignedStopPnl,
 } from '../composables/reconciliationReturns.mjs';
 import { computeStopPnl } from '../composables/entrySizing.mjs';
 
