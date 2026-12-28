@@ -1091,6 +1091,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
       observationOnly: false,
       periods: ics.length,
       meanIC,
+      stdIC,
       icir,
       tStat,
       pValue,
@@ -1147,18 +1148,7 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
     row.reversalWatch = Number.isFinite(row.compositeScore) && row.compositeScore < 55 && seqStrong && contrarianStrong;
   }
 
-  const metricForSort = item => {
-    if (sortBy === 'tstat') return item.tStat ?? -Infinity;
-    if (sortBy === 'ls') return item.avgLsReturn ?? -Infinity;
-    if (sortBy === 'top5') return item.avgTop5Return ?? -Infinity;
-    if (sortBy === 'icir') return item.icir ?? -Infinity;
-    return item.meanIC ?? -Infinity;
-  };
-
-  leaderboard.sort((a, b) => metricForSort(b) - metricForSort(a));
-  leaderboard.forEach((item, index) => {
-    item.rank = index + 1;
-  });
+  const sortedLeaderboard = sortLeaderboard(leaderboard, sortBy);
 
   return {
     assetClass,
@@ -1172,7 +1162,22 @@ export function evaluateFactorUniverse(rawCoins, options = {}) {
     adaptiveFallback,
     marketWeather,
     factorWeights: normalizedWeights,
-    leaderboard,
+    leaderboard: sortedLeaderboard,
     coins: coinRows,
   };
+}
+
+export function sortLeaderboard(leaderboard = [], sortBy = 'tstat') {
+  const mode = ['ic', 'tstat', 'ls', 'top5', 'icir'].includes(sortBy) ? sortBy : 'ic';
+  const metricForSort = item => {
+    if (mode === 'tstat') return Number.isFinite(item?.tStat) ? item.tStat : -Infinity;
+    if (mode === 'ls') return Number.isFinite(item?.avgLsReturn) ? item.avgLsReturn : -Infinity;
+    if (mode === 'top5') return Number.isFinite(item?.avgTop5Return) ? item.avgTop5Return : -Infinity;
+    if (mode === 'icir') return Number.isFinite(item?.icir) ? item.icir : -Infinity;
+    return Number.isFinite(item?.meanIC) ? item.meanIC : -Infinity;
+  };
+
+  return (Array.isArray(leaderboard) ? [...leaderboard] : [])
+    .sort((a, b) => metricForSort(b) - metricForSort(a))
+    .map((item, index) => ({ ...item, rank: index + 1 }));
 }

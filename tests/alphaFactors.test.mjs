@@ -19,6 +19,7 @@ import {
   evaluateFactorUniverse,
   neweyWestTTest,
   resolveFactorWeights,
+  sortLeaderboard,
   spearmanRankIC,
   studentTTwoTailedP,
 } from '../src/modules/alpha-factors/evaluation.mjs';
@@ -163,7 +164,19 @@ assert.equal(cryptoEval.dualExchangeCount, 15);
 assert.equal(cryptoEval.leaderboard.length, 9);
 assert.ok(!cryptoEval.leaderboard.some(f => f.key === 'brk' || f.key === 'takerimb'));
 assert.ok(cryptoEval.coins.every(c => c.brk === null && c.takerimb === null));
-assert.ok(cryptoEval.leaderboard.every(f => Number.isFinite(f.meanIC) && Number.isFinite(f.tStat) && Number.isFinite(f.pValue)));
+assert.ok(cryptoEval.leaderboard.every(f => Number.isFinite(f.meanIC) && Number.isFinite(f.stdIC) && f.stdIC > 0 && Number.isFinite(f.icir) && Math.abs(f.icir - f.meanIC / f.stdIC) < 1e-12 && Number.isFinite(f.tStat) && Number.isFinite(f.pValue)));
+
+const customRows = [
+  { key: 'a', meanIC: 0.05, stdIC: 0.1, icir: 0.5, tStat: 1.2, avgLsReturn: 0.01, avgTop5Return: 0.03 },
+  { key: 'b', meanIC: 0.08, stdIC: 0.4, icir: 0.2, tStat: 2.1, avgLsReturn: 0.04, avgTop5Return: 0.01 },
+  { key: 'c', meanIC: 0.06, stdIC: 0.2, icir: 0.3, tStat: 1.8, avgLsReturn: 0.02, avgTop5Return: 0.05 },
+];
+assert.deepEqual(sortLeaderboard(customRows, 'tstat').map(r => [r.key, r.rank]), [['b', 1], ['c', 2], ['a', 3]]);
+assert.deepEqual(sortLeaderboard(customRows, 'ic').map(r => r.key), ['b', 'c', 'a']);
+assert.deepEqual(sortLeaderboard(customRows, 'icir').map(r => r.key), ['a', 'c', 'b']);
+assert.deepEqual(sortLeaderboard(customRows, 'ls').map(r => r.key), ['b', 'c', 'a']);
+assert.deepEqual(sortLeaderboard(customRows, 'top5').map(r => r.key), ['c', 'a', 'b']);
+assert.deepEqual(customRows.map(r => r.key), ['a', 'b', 'c']);
 
 const stockDemo = buildDemoUniverse({ assetClass: 'stock', exchangeMode: 'fused', instType: 'SWAP', limit: 15, bars: 300 });
 assert.equal(stockDemo.coins[0].symbol, 'NVDA');

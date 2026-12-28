@@ -383,7 +383,7 @@
               </small>
             </div>
             <el-radio-group
-              v-model="evalOpts.sortBy"
+              v-model="leaderboardSortBy"
               size="small"
             >
               <el-radio-button value="tstat">
@@ -392,20 +392,21 @@
               <el-radio-button value="ic">
                 按 Rank IC
               </el-radio-button>
+              <el-radio-button value="icir">
+                按 ICIR
+              </el-radio-button>
               <el-radio-button value="ls">
                 按多空收益
               </el-radio-button>
               <el-radio-button value="top5">
                 按 Top 5
               </el-radio-button>
-              <el-radio-button value="icir">
-                按 ICIR
-              </el-radio-button>
             </el-radio-group>
           </div>
 
           <el-table
-            :data="report.leaderboard"
+            :data="sortedLeaderboard"
+            row-key="key"
             size="small"
             stripe
             highlight-current-row
@@ -414,7 +415,7 @@
           >
             <el-table-column
               label="排名"
-              width="60"
+              width="58"
               align="center"
             >
               <template #default="{ row }">
@@ -431,7 +432,7 @@
 
             <el-table-column
               label="因子与维度"
-              min-width="195"
+              min-width="190"
             >
               <template #default="{ row }">
                 <div class="factor-name-cell">
@@ -465,7 +466,7 @@
 
             <el-table-column
               label="当期状态"
-              width="98"
+              width="92"
               align="center"
             >
               <template #default="{ row }">
@@ -481,9 +482,18 @@
 
             <el-table-column
               label="Rank IC（主 / 近30日辅）"
-              width="148"
+              width="144"
               align="right"
             >
+              <template #header>
+                <span
+                  class="sort-col-head"
+                  :class="{ 'sort-col-active': leaderboardSortBy === 'ic' }"
+                  @click="leaderboardSortBy = 'ic'"
+                >
+                  Rank IC（主 / 近30日）<span v-if="leaderboardSortBy === 'ic'">↓</span>
+                </span>
+              </template>
               <template #default="{ row }">
                 <b :class="numTone(row.meanIC)">{{ formatFixed(row.meanIC, 4, true) }}</b>
                 <div class="cell-sub">
@@ -497,9 +507,18 @@
 
             <el-table-column
               label="NW t 值 / p 值"
-              width="126"
+              width="124"
               align="right"
             >
+              <template #header>
+                <span
+                  class="sort-col-head"
+                  :class="{ 'sort-col-active': leaderboardSortBy === 'tstat' }"
+                  @click="leaderboardSortBy = 'tstat'"
+                >
+                  NW t 值 / p 值<span v-if="leaderboardSortBy === 'tstat'">↓</span>
+                </span>
+              </template>
               <template #default="{ row }">
                 <b :class="row.pValue !== null && row.pValue < 0.05 ? numTone(row.tStat) : ''">
                   {{ formatFixed(row.tStat, 2, true) }}
@@ -511,10 +530,47 @@
             </el-table-column>
 
             <el-table-column
-              label="多空每期 / 回撤"
-              width="142"
+              label="ICIR / IC Std"
+              width="118"
               align="right"
             >
+              <template #header>
+                <el-tooltip
+                  content="ICIR = Mean IC / IC Std（单期信息比率，未年化）；IC Std = 主窗口内每日截面 Rank IC 的样本标准差"
+                  placement="top"
+                  :show-after="120"
+                >
+                  <span
+                    class="sort-col-head"
+                    :class="{ 'sort-col-active': leaderboardSortBy === 'icir' }"
+                    @click="leaderboardSortBy = 'icir'"
+                  >
+                    ICIR / IC Std<span v-if="leaderboardSortBy === 'icir'">↓</span>
+                  </span>
+                </el-tooltip>
+              </template>
+              <template #default="{ row }">
+                <b :class="numTone(row.icir)">{{ formatFixed(row.icir, 3, true) }}</b>
+                <div class="cell-sub">
+                  Std {{ formatFixed(row.stdIC, 4) }}
+                </div>
+              </template>
+            </el-table-column>
+
+            <el-table-column
+              label="多空每期 / 回撤"
+              width="138"
+              align="right"
+            >
+              <template #header>
+                <span
+                  class="sort-col-head"
+                  :class="{ 'sort-col-active': leaderboardSortBy === 'ls' }"
+                  @click="leaderboardSortBy = 'ls'"
+                >
+                  多空每期 / 回撤<span v-if="leaderboardSortBy === 'ls'">↓</span>
+                </span>
+              </template>
               <template #default="{ row }">
                 <b :class="numTone(row.avgLsReturn)">{{ formatPct(row.avgLsReturn, 2, true) }}</b>
                 <div class="cell-sub">
@@ -525,9 +581,18 @@
 
             <el-table-column
               label="Top 5 / 后 20%"
-              width="122"
+              width="118"
               align="right"
             >
+              <template #header>
+                <span
+                  class="sort-col-head"
+                  :class="{ 'sort-col-active': leaderboardSortBy === 'top5' }"
+                  @click="leaderboardSortBy = 'top5'"
+                >
+                  Top 5 / 后 20%<span v-if="leaderboardSortBy === 'top5'">↓</span>
+                </span>
+              </template>
               <template #default="{ row }">
                 <b :class="numTone(row.avgTop5Return)">{{ formatPct(row.avgTop5Return, 2, true) }}</b>
                 <div class="cell-sub">
@@ -538,7 +603,7 @@
 
             <el-table-column
               label="Top 5 盘中回撤 (MAE)"
-              width="148"
+              width="138"
               align="right"
             >
               <template #default="{ row }">
@@ -551,7 +616,7 @@
 
             <el-table-column
               label="当前最强 Top 3"
-              min-width="144"
+              min-width="138"
             >
               <template #default="{ row }">
                 <div class="top-symbols">
@@ -1241,7 +1306,7 @@ import {
   ElTag,
   ElTooltip,
 } from 'element-plus';
-import { OBSERVATION_FACTOR_KEYS, SCORE_WEIGHT_MODES } from './evaluation.mjs';
+import { OBSERVATION_FACTOR_KEYS, SCORE_WEIGHT_MODES, sortLeaderboard } from './evaluation.mjs';
 import {
   buildAtrSummary,
   buildTimingRowSummary,
@@ -1298,9 +1363,9 @@ const evalOpts = reactive({
   halfLifeBars: 5.0,
   horizon: 5,
   lookback: 180,
-  sortBy: 'tstat',
   scoreMode: readPreferredScoreMode(),
 });
+const leaderboardSortBy = ref('tstat');
 
 const activeScoreModeMeta = computed(() => SCORE_WEIGHT_MODES[evalOpts.scoreMode] || SCORE_WEIGHT_MODES.adaptive);
 const observationSet = new Set(OBSERVATION_FACTOR_KEYS);
@@ -1315,6 +1380,7 @@ watch(() => evalOpts.scoreMode, mode => {
 });
 
 const report = computed(() => defaultFactorWorkspace.evaluatePanel(query.assetClass, evalOpts));
+const sortedLeaderboard = computed(() => sortLeaderboard(report.value.leaderboard, leaderboardSortBy.value));
 
 function isObservationFactor(key) {
   if (evalOpts.scoreMode === 'adaptive') {
@@ -1816,6 +1882,20 @@ watch(
 }
 .alpha-table :deep(.el-table__row) {
   cursor: pointer;
+}
+.sort-col-head {
+  cursor: pointer;
+  user-select: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.sort-col-head:hover {
+  color: var(--accent, #14533c);
+}
+.sort-col-active {
+  color: var(--accent, #14533c);
+  font-weight: 700;
 }
 .factor-name-cell,
 .symbol-cell {
