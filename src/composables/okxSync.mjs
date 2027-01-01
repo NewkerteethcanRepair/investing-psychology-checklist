@@ -160,7 +160,7 @@ export function attachAlgoOrdersToLivePositions(livePositions, algoOrders = [], 
       if (algo.tdMode && pos.mgnMode && String(algo.tdMode).toLowerCase() !== pos.mgnMode) continue;
       const dir = algoDirection(algo);
       if (dir && dir !== pos.direction) continue;
-      const algoSl = num(algo.slTriggerPx) ?? (String(algo.ordType || '') === 'move_order_stop' ? num(algo.activePx) : null);
+      const algoSl = num(algo.slTriggerPx);
       const algoTp = num(algo.tpTriggerPx);
       addUniquePrice(slPrices, algoSl);
       addUniquePrice(tpPrices, algoTp);
@@ -250,15 +250,19 @@ export function overlayOkxLiveOnHoldings(rows, livePositions) {
       okxUpl: live.upl ?? null,
     };
 
-    if (live.tpTriggerPx !== null && live.tpTriggerPx !== undefined) {
-      next.takeProfit = String(live.tpTriggerPx);
-    }
+    next.takeProfit = live.tpTriggerPx !== null && live.tpTriggerPx !== undefined
+      ? String(live.tpTriggerPx)
+      : '';
 
     if (live.slTriggerPx !== null && live.slTriggerPx !== undefined && liveNotional && liveEntry) {
+      const liveMark = num(live.markPx);
+      const entryNotional = liveMark !== null && liveMark > 0
+        ? liveNotional * (liveEntry / liveMark)
+        : liveNotional;
       const slText = String(live.slTriggerPx);
       const stopPnl = computeStopPnl({
         direction: row.direction,
-        notional: liveNotional,
+        notional: entryNotional,
         entryPrice: liveEntry,
         stop: slText,
       });
@@ -274,6 +278,17 @@ export function overlayOkxLiveOnHoldings(rows, livePositions) {
         next.warning = info.warning;
         next.slNeedsCheck = false;
       }
+    } else {
+      // Single source of truth: if OKX currently has no live SL order, clear stale manual SL.
+      next.stop = '';
+      next.stopPnl = null;
+      next.risk = null;
+      next.lockedProfit = 0;
+      next.stopStatus = 'unknown';
+      next.autoComputed = false;
+      next.estimated = false;
+      next.warning = '未填止损';
+      next.slNeedsCheck = false;
     }
 
     return next;

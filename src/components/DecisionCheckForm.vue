@@ -264,11 +264,11 @@
     </div>
 
     <div
-      v-if="isEntry && hasExitPlanValues"
+      v-if="isEntry && (hasExitPlanValues || okxLive.configured)"
       class="exit-auto-summary"
       data-entry-exits-summary
     >
-      <span class="exit-auto-label">止盈止损（自动读取/估算）</span>
+      <span class="exit-auto-label">{{ okxLive.configured ? '止盈止损（以 OKX 挂单为准 · 自动读取）' : '止盈止损（自动读取/估算）' }}</span>
       <span
         v-if="form.plan.stop || form.plan.riskAtStop"
         class="exit-auto-chip is-sl"
@@ -281,14 +281,20 @@
       >
         TP {{ form.plan.takeProfit || '未设价' }}<template v-if="form.plan.profitAtTake">（预计 {{ form.plan.profitAtTake }}）</template>
       </span>
+      <span
+        v-if="okxLive.configured && !hasExitPlanValues"
+        class="exit-auto-empty"
+      >
+        当前暂未检测到挂单，在 OKX 设置后刷新自动同步
+      </span>
     </div>
 
     <details
-      v-if="isEntry"
+      v-if="isEntry && !okxLive.configured"
       class="quick-detail exit-plan-fold"
       data-entry-exits
     >
-      <summary>手动填写 / 调整止盈止损（OKX 挂单时会自动读取，无需手填）</summary>
+      <summary>手动填写 / 调整止盈止损（选填）</summary>
       <div class="holding-fields exit-plan-inputs">
         <label
           v-for="(cfg, name) in exitPlanFields"
@@ -600,6 +606,7 @@ import { readMindset } from '../composables/mindset.mjs';
 import { entryMoods } from '../composables/journalAnalysis.mjs';
 import { changesPosition, currentExitPlan, listParentTrades } from '../composables/positionReviews.mjs';
 import { actions, displayTime, exitPlanFields, investmentText, localMinute, planFields } from '../composables/decisionFields.mjs';
+import { okxLive } from '../composables/okxLive.mjs';
 import { tradeDirections } from '../composables/reconciliationReturns.mjs';
 import { currentExposure } from '../composables/portfolio.mjs';
 import { computeEntryPreview } from '../composables/entrySizing.mjs';
@@ -1384,6 +1391,10 @@ defineExpose({
 }
 .exit-auto-chip.is-tp {
   color: var(--el-color-success);
+}
+.exit-auto-empty {
+  color: var(--el-text-color-secondary);
+  font-size: 12.5px;
 }
 .exit-plan-fold {
   margin-top: 2px;

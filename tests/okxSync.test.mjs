@@ -160,6 +160,26 @@ assert.equal(overlaid[0].warning, '');
 assert.ok(overlaid[0].risk > 0);
 assert.equal(sumOkxLiveUpl(liveWithAlgo), 99.5);
 
+// Single source of truth: if OKX has no live SL, stale manual SL is cleared
+const clearedSl = overlayOkxLiveOnHoldings([
+  {
+    id: 'h-eth-stale',
+    asset: 'ETH',
+    direction: '做多',
+    margin: 500,
+    notional: 1500,
+    leverage: 3,
+    entryPrice: 3200,
+    stop: '3100',
+    risk: 45,
+    stopStatus: 'loss',
+    warning: '',
+  },
+], [{ ...liveWithAlgo.find(p => p.symbol === 'ETH'), slTriggerPx: null, slPrices: [] }]);
+assert.equal(clearedSl[0].stop, '');
+assert.equal(clearedSl[0].risk, null);
+assert.equal(clearedSl[0].warning, '未填止损');
+
 // 1c. Effective leverage summary (total notional / account equity vs 3x limit)
 const levSafe = computeOkxLeverageSummary(
   [{ notionalUsd: 100 }, { notionalUsd: 900 }, { notionalUsd: 3000 }],

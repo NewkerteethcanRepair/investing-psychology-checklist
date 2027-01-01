@@ -77,9 +77,8 @@ function formatLivePrices(prices, primary) {
 
 export function exitAdjustmentsMarkup(trade, esc, readOnly = false, records = []) {
   const record = trade.psychology.exitAdjustments;
-  const live = !readOnly && trade.status !== 'closed' && !trade.psychology?.processReview?.archivedAt
-    ? findLivePositionForTrade(trade, okxLive.livePositions)
-    : null;
+  const isOpen = !readOnly && trade.status !== 'closed' && !trade.psychology?.processReview?.archivedAt;
+  const live = isOpen ? findLivePositionForTrade(trade, okxLive.livePositions) : null;
   if (live) {
     const slText = formatLivePrices(live.slPrices, live.slTriggerPx);
     const tpText = formatLivePrices(live.tpPrices, live.tpTriggerPx);
@@ -88,11 +87,22 @@ export function exitAdjustmentsMarkup(trade, esc, readOnly = false, records = []
       <div class="exit-adjustments-head">
         <div>
           <strong>OKX 实时止盈止损</strong>
-          <span class="tag">自动读取</span>
+          <span class="tag">以 OKX 为准 · 只读</span>
           <span class="tag">止损 SL：${esc(slText)}</span>
           <span class="tag">止盈 TP：${esc(tpText)}</span>
         </div>
-        <button type="button" data-action="edit-exit-adjustments" class="secondary">${record ? '查看/补记备注' : '手动备注'}</button>
+      </div>
+      ${historyNote}
+    </section>`;
+  }
+  if (isOpen && okxLive.configured) {
+    const historyNote = exitAdjustmentHistory(record, esc);
+    return `<section class="exit-adjustments">
+      <div class="exit-adjustments-head">
+        <div>
+          <strong>OKX 实时止盈止损</strong>
+          <span class="tag">以 OKX 持仓挂单为准 · 无需手动调整</span>
+        </div>
       </div>
       ${historyNote}
     </section>`;

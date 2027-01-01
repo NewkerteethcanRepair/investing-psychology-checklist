@@ -180,10 +180,11 @@
 
         <div class="risk-fields">
           <label>
-            <span>账户总权益（USDT）</span>
+            <span>{{ okxLive.configured ? '账户总权益（OKX 自动同步）' : '账户总权益（USDT）' }}</span>
             <el-input
               type="number"
               step="any"
+              :disabled="okxLive.configured"
               :model-value="portfolio.equity"
               placeholder="如 5000，随时可改"
               @update:model-value="setValue('equity', $event)"
@@ -210,10 +211,11 @@
             />
           </label>
           <label>
-            <span>当前合计浮盈亏（选填）</span>
+            <span>{{ okxLive.configured ? '当前合计浮盈亏（OKX 自动同步）' : '当前合计浮盈亏（选填）' }}</span>
             <el-input
               type="number"
               step="any"
+              :disabled="okxLive.configured"
               :model-value="portfolio.floating"
               placeholder="留空默认按 0 估算"
               @update:model-value="setValue('floating', $event)"
@@ -433,6 +435,7 @@ import { computed, watch } from 'vue';
 import { ElAlert, ElButton, ElInput, ElProgress, ElRadioButton, ElRadioGroup, ElTag } from 'element-plus';
 import { summarizePortfolio } from '../composables/portfolio.mjs';
 import { journalNav } from '../composables/journalNavigation';
+import { okxLive } from '../composables/okxLive.mjs';
 import SymbolFactorStrip from '../modules/alpha-factors/SymbolFactorStrip.vue';
 import { ensureFactorPoolsForSymbols } from '../modules/alpha-factors/factorStore.mjs';
 
