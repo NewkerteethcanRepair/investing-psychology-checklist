@@ -1,0 +1,461 @@
+<template>
+  <section
+    v-if="visible"
+    class="okx-live-panel"
+    aria-label="OKX 实时持仓与自动同步"
+  >
+    <div
+      v-if="!okxLive.configured"
+      class="okx-unconfigured-bar"
+    >
+      <div class="okx-unconfigured-copy">
+        <strong>OKX 实时接入</strong>
+        <span>绑定只读 API 后自动拉取实时开仓与平仓盈亏，告别每次手动导出 CSV。</span>
+      </div>
+      <el-button
+        type="primary"
+        plain
+        size="small"
+        @click="okxLive.openConfig()"
+      >
+        接入 OKX 只读 API
+      </el-button>
+    </div>
+
+    <div
+      v-else
+      class="okx-configured-box"
+    >
+      <div class="okx-live-head">
+        <div class="okx-live-title">
+          <strong>OKX 实时持仓</strong>
+          <el-tag
+            :type="positions.length ? 'success' : 'info'"
+            effect="light"
+            size="small"
+            round
+          >
+            {{ positions.length }} 笔持仓
+          </el-tag>
+          <el-tag
+            v-if="unloggedCount > 0"
+            type="warning"
+            effect="light"
+            size="small"
+            round
+          >
+            {{ unloggedCount }} 笔待补录决策
+          </el-tag>
+          <span
+            v-if="equityText"
+            class="okx-equity-chip"
+          >
+            账户权益 {{ equityText }}
+            <el-button
+              v-if="canSyncEquity"
+              link
+              type="primary"
+              size="small"
+              @click="applyEquityToRisk"
+            >
+              填入风控
+            </el-button>
+          </span>
+        </div>
+
+        <div class="okx-live-actions">
+          <span
+            v-if="okxLive.lastSyncAt"
+            class="okx-sync-time"
+          >
+            同步于 {{ formatShortTime(okxLive.lastSyncAt) }}
+          </span>
+          <el-button
+            size="small"
+            plain
+            :loading="okxLive.refreshingLive"
+            @click="handleRefreshLive"
+          >
+            刷新持仓
+          </el-button>
+          <el-button
+            size="small"
+            type="primary"
+            plain
+            :loading="okxLive.syncing"
+            @click="handleSyncAll"
+          >
+            同步历史
+          </el-button>
+          <el-button
+            size="small"
+            text
+            @click="okxLive.openConfig()"
+          >
+            配置
+          </el-button>
+        </div>
+      </div>
+
+      <el-alert
+        v-if="okxLive.lastStatus === 'error' && okxLive.lastError"
+        type="error"
+        show-icon
+        :closable="false"
+        :title="okxLive.lastError"
+        class="okx-live-error"
+      />
+
+      <p
+        v-if="!positions.length"
+        class="okx-live-empty"
+      >
+        当前 OKX 暂无持仓。开仓后点击「刷新持仓」即可一键填入决策，平仓将每 10 分钟自动归入「OKX 统计」。
+      </p>
+
+      <div
+        v-else
+        class="okx-pos-grid"
+      >
+        <article
+          v-for="pos in positions"
+          :key="pos.posId"
+          class="okx-pos-card"
+          :class="{ 'okx-pos-card--unlogged': !pos.matchedDecisionId }"
+        >
+          <div class="okx-pos-top">
+            <div class="okx-pos-identity">
+              <strong class="okx-pos-symbol">{{ pos.symbol }}</strong>
+              <el-tag
+                :type="pos.direction === '做多' ? 'success' : 'danger'"
+                size="small"
+                effect="light"
+              >
+                {{ pos.direction }}
+              </el-tag>
+              <el-tag
+                v-if="pos.lever"
+                type="info"
+                size="small"
+                effect="plain"
+              >
+                {{ pos.lever }}×
+              </el-tag>
+              <span class="okx-pos-mode">{{ pos.mgnMode === 'isolated' ? '逐仓' : '全仓' }}</span>
+            </div>
+            <el-tag
+              :type="pos.matchedDecisionId ? 'success' : 'warning'"
+              size="small"
+              effect="light"
+              round
+            >
+              {{ pos.matchedDecisionId ? '已记入决策' : '未记入决策' }}
+            </el-tag>
+          </div>
+
+          <div class="okx-pos-metrics">
+            <div class="okx-metric">
+              <span>开仓均价</span>
+              <strong>{{ formatPrice(pos.avgPx) }}</strong>
+            </div>
+            <div class="okx-metric">
+              <span>标记价</span>
+              <strong>{{ formatPrice(pos.markPx) }}</strong>
+            </div>
+            <div class="okx-metric">
+              <span>保证金</span>
+              <strong>{{ pos.margin != null ? `${formatAmount(pos.margin)} ${pos.ccy}` : '--' }}</strong>
+            </div>
+            <div class="okx-metric">
+              <span>实时浮盈</span>
+              <strong :class="pnlClass(pos.upl)">
+                {{ formatSigned(pos.upl) }}
+                <small v-if="pos.uplRatio != null">({{ formatPct(pos.uplRatio) }})</small>
+              </strong>
+            </div>
+          </div>
+
+          <div class="okx-pos-footer">
+            <span class="okx-pos-time">
+              开仓：{{ pos.cTime ? formatShortTime(pos.cTime) : '--' }}
+            </span>
+            <el-button
+              v-if="!pos.matchedDecisionId"
+              type="primary"
+              size="small"
+              @click="fillDecision(pos)"
+            >
+              一键填入记录
+            </el-button>
+            <el-button
+              v-else
+              type="primary"
+              plain
+              size="small"
+              @click="inspectDecision(pos.matchedDecisionId)"
+            >
+              查看决策
+            </el-button>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+</template>
+
+<script setup>
+import { computed } from 'vue';
+import { ElMessage } from 'element-plus';
+import { okxLive } from '../composables/okxLive.mjs';
+import { matchLivePositionsToDecisions } from '../composables/okxSync.mjs';
+import { journalNav } from '../composables/journalNavigation';
+
+const props = defineProps({
+  audit: { type: Object, required: true },
+  portfolio: { type: Object, default: null },
+});
+
+const visible = computed(() => journalNav.cloudSignedIn && !journalNav.previewDemo && okxLive.ready);
+
+const positions = computed(() =>
+  matchLivePositionsToDecisions(okxLive.livePositions, props.audit?.decisions || []),
+);
+
+const unloggedCount = computed(() => positions.value.filter(p => !p.matchedDecisionId).length);
+
+const equityValue = computed(() => {
+  const eq = okxLive.accountEquity?.totalEq ?? okxLive.accountEquity?.usdtEq;
+  return Number.isFinite(eq) && eq > 0 ? eq : null;
+});
+
+const equityText = computed(() =>
+  equityValue.value != null ? `${formatAmount(equityValue.value)} USDT` : '',
+);
+
+const canSyncEquity = computed(() =>
+  equityValue.value != null && typeof props.portfolio?.updateSetting === 'function',
+);
+
+function formatAmount(value) {
+  if (!Number.isFinite(Number(value))) return '--';
+  return Number(value).toLocaleString('en-US', { maximumFractionDigits: 2 });
+}
+
+function formatPrice(value) {
+  if (!Number.isFinite(Number(value))) return '--';
+  const n = Number(value);
+  const digits = n >= 1000 ? 2 : n >= 1 ? 4 : 6;
+  return n.toLocaleString('en-US', { maximumFractionDigits: digits });
+}
+
+function formatSigned(value) {
+  if (!Number.isFinite(Number(value))) return '--';
+  const n = Number(value);
+  const sign = n > 0 ? '+' : '';
+  return `${sign}${n.toFixed(2)}`;
+}
+
+function formatPct(ratio) {
+  if (!Number.isFinite(Number(ratio))) return '';
+  const pct = Number(ratio) * 100;
+  return `${pct > 0 ? '+' : ''}${pct.toFixed(1)}%`;
+}
+
+function pnlClass(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n === 0) return '';
+  return n > 0 ? 'is-gain' : 'is-loss';
+}
+
+function formatShortTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return iso;
+  return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+}
+
+function fillDecision(pos) {
+  journalNav.prefillEntry(pos.symbol, pos.direction, {
+    entryPrice: pos.avgPx,
+    leverage: pos.lever,
+    investment: pos.margin,
+    occurred: pos.cTime,
+    timing: 'after',
+    sourceLabel: 'okx-live',
+  });
+  ElMessage.success(`已将 OKX ${pos.symbol} ${pos.direction} 持仓填入下方决策表单`);
+}
+
+function inspectDecision(tradeId) {
+  journalNav.locateTrade(tradeId, { view: 'history-view' });
+}
+
+function applyEquityToRisk() {
+  if (!canSyncEquity.value) return;
+  props.portfolio.updateSetting('equity', String(Number(equityValue.value.toFixed(2))));
+  ElMessage.success(`已将 OKX 权益 ${formatAmount(equityValue.value)} USDT 同步到风控设置`);
+}
+
+async function handleRefreshLive() {
+  try {
+    const res = await okxLive.refreshLive();
+    if (res) ElMessage.success(`已刷新 OKX 实时持仓（当前 ${res.livePositions?.length || 0} 笔）`);
+  } catch (err) {
+    ElMessage.error(err?.message || '刷新持仓失败');
+  }
+}
+
+async function handleSyncAll() {
+  try {
+    const res = await okxLive.syncNow({ pages: 2 });
+    if (!res) return;
+    ElMessage.success(
+      `同步完成：实时持仓 ${res.livePositions?.length || 0} 笔，新增平仓记录 ${res.added} 条，更新 ${res.updated} 条。`,
+    );
+  } catch (err) {
+    ElMessage.error(err?.message || '同步失败');
+  }
+}
+</script>
+
+<style scoped>
+.okx-live-panel {
+  margin-bottom: 14px;
+}
+.okx-unconfigured-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px dashed var(--el-border-color);
+  background: var(--el-fill-color-lighter);
+}
+.okx-unconfigured-copy {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+}
+.okx-configured-box {
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: var(--el-bg-color);
+}
+.okx-live-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.okx-live-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+.okx-equity-chip {
+  font-size: 12.5px;
+  color: var(--el-text-color-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.okx-live-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.okx-sync-time {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  margin-right: 4px;
+}
+.okx-live-error {
+  margin-top: 10px;
+}
+.okx-live-empty {
+  margin: 10px 0 2px;
+  font-size: 12.5px;
+  color: var(--el-text-color-secondary);
+}
+.okx-pos-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+.okx-pos-card {
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--el-fill-color-blank);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.okx-pos-card--unlogged {
+  border-color: var(--el-color-warning-light-5);
+}
+.okx-pos-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.okx-pos-identity {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.okx-pos-symbol {
+  font-size: 15px;
+}
+.okx-pos-mode {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.okx-pos-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+}
+.okx-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.okx-metric strong {
+  font-size: 13px;
+  color: var(--el-text-color-primary);
+}
+.okx-metric strong.is-gain {
+  color: var(--el-color-success);
+}
+.okx-metric strong.is-loss {
+  color: var(--el-color-danger);
+}
+.okx-pos-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid var(--el-border-color-extra-light);
+}
+.okx-pos-time {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+</style>

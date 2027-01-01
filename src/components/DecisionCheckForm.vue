@@ -1097,13 +1097,33 @@ function copyLatestEntry() {
   duplicate(latest, { sourceLabel: `上一笔（${normalizeAssetInput(latest.asset) || '未命名'}）` });
 }
 
-function prefillSymbol(rawSymbol, direction = '') {
+function prefillSymbol(rawSymbol, direction = '', details = null) {
   const clean = normalizeAssetInput(rawSymbol);
   if (!clean) return;
   if (recordId.value || isPositionAction.value) loadRecord(null, 'entry');
   form.asset = clean;
   if (direction === '做多' || direction === '做空') {
     form.direction = direction;
+  }
+  if (details && typeof details === 'object') {
+    form.timing = details.timing || 'after';
+    form.alreadyClosed = false;
+    if (Number.isFinite(Number(details.entryPrice)) && Number(details.entryPrice) > 0) {
+      form.entryPrice = String(Number(details.entryPrice));
+    }
+    if (Number.isFinite(Number(details.leverage)) && Number(details.leverage) > 0) {
+      form.leverage = String(Number(details.leverage));
+    }
+    if (Number.isFinite(Number(details.investment)) && Number(details.investment) > 0) {
+      form.investment = String(Number(Number(details.investment).toFixed(2)));
+    }
+    if (details.occurred) {
+      const parsed = new Date(details.occurred);
+      if (Number.isFinite(parsed.getTime())) form.occurred = localMinute(parsed);
+    }
+    if (details.sourceLabel) {
+      setFeedback(`已从 OKX 实时持仓填入 ${clean}（${form.direction || '待选方向'}），请补充入场依据与止损后保存。`, 'info');
+    }
   }
   cache();
   nextTick(() => assetInput.value?.focus({ preventScroll: true }));

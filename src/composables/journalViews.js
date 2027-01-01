@@ -19,7 +19,12 @@ export function mountJournalViews({
   }
   function pnlSourceLabel(records) {
     const source = records[0]?.psychology;
-    if (source?.positionHistory) return "按 OKX 仓位 CSV 汇总，含已计入的手续费与资金费";
+    if (source?.positionHistory) {
+      const hasApi = records.some(t => t.psychology?.positionHistory?.source === 'okx-api');
+      return hasApi
+        ? "按 OKX 仓位汇总（含 API 自动同步与 CSV，已计入手续费与资金费）"
+        : "按 OKX 仓位 CSV 汇总，含已计入的手续费与资金费";
+    }
     if (source?.orderExecution) return "按 OKX 委托整理的完整交易汇总，未含资金费";
     return "按旧版 OKX 导入记录汇总";
   }

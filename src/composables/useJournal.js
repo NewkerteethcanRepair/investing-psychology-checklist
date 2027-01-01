@@ -20,6 +20,7 @@ import { mountJournalTransfer } from './journalTransfer';
 import { journalDates } from './journalDates';
 import { createJournalSession } from './journalSession.mjs';
 import { journalNav } from './journalNavigation';
+import { okxLive } from './okxLive.mjs';
 
 export default function useJournal(backfillEditor, adjustmentEditor, archiveEditor, accountPanel) {
   const portfolio = shallowReactive({
@@ -83,7 +84,15 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       }
       if (cloud) cloudMode(true);
       journalNav.setSessionFlags({ cloudSignedIn: cloud && !preview, previewDemo: preview });
-      if (firstReady) decisionCheck.restore();
+      if (firstReady) {
+        decisionCheck.restore();
+        if (cloud && !preview) {
+          okxLive.setJournalRefreshHandler(() => loadJournal());
+          okxLive.loadStatus({ refreshLiveIfConfigured: true }).catch(() => {});
+        } else {
+          okxLive.reset();
+        }
+      }
       render();
       if (preview) {
         $("#sync-title").textContent = "示例预览";
@@ -288,7 +297,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
     });
     watch(() => journalNav.entryPrefill, req => {
       if (!req?.symbol) return;
-      decisionCheck.prefillSymbol(req.symbol, req.direction || '');
+      decisionCheck.prefillSymbol(req.symbol, req.direction || '', req.details || null);
     });
     journalNav.inspectHandler = (tradeId, { view = 'history-view' } = {}) => {
       if (view === 'analysis-view') {

@@ -88,6 +88,14 @@
         <CloudSyncPanel ref="accountPanel" />
         <div class="account-backup-actions">
           <el-button
+            type="success"
+            plain
+            size="small"
+            @click="okxLive.openConfig()"
+          >
+            {{ okxLive.configured ? 'OKX 实时接入（已连）' : 'OKX 实时接入' }}
+          </el-button>
+          <el-button
             id="import-btn"
             size="small"
           >
@@ -163,6 +171,10 @@
       id="new-view"
       class="view active"
     >
+      <OkxLivePanel
+        :audit="audit"
+        :portfolio="portfolio"
+      />
       <details
         id="local-drafts"
         class="panel"
@@ -185,6 +197,7 @@
     <DecisionBackfill ref="backfillEditor" />
     <DecisionArchive ref="archiveEditor" />
     <ExitAdjustments ref="adjustmentEditor" />
+    <OkxConfigDialog />
     <section
       id="orders-view"
       class="view"
@@ -263,6 +276,9 @@ import useJournal from "./composables/useJournal.js";
 import DecisionReconciliation from "./components/DecisionReconciliation.vue";
 import PsychologyAnalysis from "./components/PsychologyAnalysis.vue";
 import AlphaFactorPanel from "./modules/alpha-factors/AlphaFactorPanel.vue";
+import OkxLivePanel from "./components/OkxLivePanel.vue";
+import OkxConfigDialog from "./components/OkxConfigDialog.vue";
+import { okxLive } from "./composables/okxLive.mjs";
 
 const headerLanguageKey = "trading-journal-header-language";
 const themeModeKey = "trading-journal-theme";
@@ -321,6 +337,8 @@ export default {
     DecisionReconciliation,
     PsychologyAnalysis,
     AlphaFactorPanel,
+    OkxLivePanel,
+    OkxConfigDialog,
   },
   setup() {
     const accountPanel = ref(null);
@@ -367,6 +385,7 @@ export default {
       audit,
       portfolio,
       executionRecords,
+      okxLive,
       accountPanel,
       backfillEditor,
       adjustmentEditor,

@@ -24,12 +24,17 @@ export const journalNav = reactive({
     this.openLoginSeq++;
   },
 
-  prefillEntry(symbol, direction = '') {
+  prefillEntry(symbol, direction = '', details = null) {
     const clean = String(symbol || '').trim();
     if (!clean) return;
     const dir = direction === '做多' || direction === '做空' ? direction : '';
     this.activeTab = 'new-view';
-    this.entryPrefill = { symbol: clean, direction: dir, seq: Date.now() };
+    this.entryPrefill = {
+      symbol: clean,
+      direction: dir,
+      details: details && typeof details === 'object' ? { ...details } : null,
+      seq: Date.now(),
+    };
   },
 
   locateTrade(tradeId, { view = 'history-view' } = {}) {

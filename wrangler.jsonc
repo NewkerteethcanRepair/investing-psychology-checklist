@@ -11,5 +11,8 @@
     "binding": "DB",
     "database_name": "investing-psychology-db",
     "database_id": "3a5bc747-d3bc-4d26-8151-3ddc32675ba7"
-  }]
+  }],
+  "triggers": {
+    "crons": ["*/10 * * * *"]
+  }
 }

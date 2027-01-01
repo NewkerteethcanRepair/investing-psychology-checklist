@@ -1,5 +1,6 @@
 import { auth, sessionUser } from './auth.mjs';
 import { commit, load, validChange } from './journal.mjs';
+import { handleOkxApi, runScheduledOkxSync } from './okxSync.mjs';
 import {
   handleAlphaFactors,
   handleBinanceFactors,
@@ -30,6 +31,7 @@ export default {
     if (url.pathname === '/api/factors/binance') return await handleBinanceFactors(request);
     if (url.pathname === '/api/factors/binance/funding') return await handleBinanceFunding(request);
     if (url.pathname === '/api/factors/binance/timing') return await handleBinanceTiming(request);
+    if (url.pathname.startsWith('/api/okx/')) return await handleOkxApi(request, env, url);
     if (!env.DB) return error('D1 未配置。', 503);
     try {
       const route = url.pathname.match(/^\/api\/auth\/(login|register|logout|claim)$/);
@@ -64,5 +66,12 @@ export default {
       console.error('Journal database operation failed', request.method, cause.name);
       return error('数据库操作失败，请刷新核对后再试。', 500);
     }
-  }
+  },
+  async scheduled(_event, env, ctx) {
+    const task = runScheduledOkxSync(env).catch(err => {
+      console.error('Scheduled OKX sync failed', err?.message || err);
+    });
+    if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(task);
+    else await task;
+  },
 };

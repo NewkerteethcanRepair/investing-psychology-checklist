@@ -3,6 +3,23 @@
     <div class="history-head">
       <h2>OKX 仓位与最终盈亏</h2>
       <div class="filters">
+        <el-button
+          v-if="journalNav.cloudSignedIn && !journalNav.previewDemo"
+          type="primary"
+          size="small"
+          :loading="okxLive.syncing"
+          @click="handleOkxSync"
+        >
+          {{ okxLive.configured ? '同步 OKX 最新仓位' : '接入 OKX 自动同步' }}
+        </el-button>
+        <el-button
+          v-if="journalNav.cloudSignedIn && !journalNav.previewDemo && okxLive.configured"
+          size="small"
+          plain
+          @click="okxLive.openConfig()"
+        >
+          OKX API 配置
+        </el-button>
         <label class="secondary position-import">导入 OKX 仓位 CSV <input
           id="position-csv"
           type="file"
@@ -119,6 +136,26 @@ import PositionAudit from './PositionAudit.vue';
 import TradeDateFilter from './TradeDateFilter.vue';
 import ProfitChart from './ProfitChart.vue';
 import TradeSummary from './TradeSummary.vue';
+import { ElMessage } from 'element-plus';
 import { journalDates } from '../composables/journalDates';
+import { journalNav } from '../composables/journalNavigation';
+import { okxLive } from '../composables/okxLive.mjs';
+
 defineProps({audit: {type: Object, required: true}, records: {type: Array, required: true}});
+
+async function handleOkxSync() {
+  if (!okxLive.configured) {
+    okxLive.openConfig();
+    return;
+  }
+  try {
+    const res = await okxLive.syncNow({ pages: 2 });
+    if (!res) return;
+    ElMessage.success(
+      `OKX 同步完成：实时持仓 ${res.livePositions?.length || 0} 笔，新增历史仓位 ${res.added} 条，更新 ${res.updated} 条。`,
+    );
+  } catch (err) {
+    ElMessage.error(err?.message || 'OKX 同步失败');
+  }
+}
 </script>
