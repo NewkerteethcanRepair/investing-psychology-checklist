@@ -125,10 +125,10 @@
     >
       <button
         class="tab active"
-        data-tab="new-view"
+        data-tab="history-view"
         type="button"
       >
-        记录决策
+        交易与复盘 <span id="history-count">0</span>
       </button>
       <button
         class="tab"
@@ -136,13 +136,6 @@
         type="button"
       >
         因子排名
-      </button>
-      <button
-        class="tab"
-        data-tab="history-view"
-        type="button"
-      >
-        决策复盘 <span id="history-count">0</span>
       </button>
       <button
         class="tab"
@@ -167,31 +160,12 @@
       </button>
     </nav>
 
-    <section
-      id="new-view"
-      class="view active"
-    >
-      <OkxLivePanel
-        :audit="audit"
-        :portfolio="portfolio"
-      />
-      <details
-        id="local-drafts"
-        class="panel"
-        hidden
-      >
-        <summary>本机草稿 <span id="draft-count">0</span></summary>
-        <div id="draft-list" />
-      </details>
-      <section
-        id="decision-check"
-        class="panel quick-entry"
-        aria-label="记录决策与计划检查"
-      />
-    </section>
-
     <div id="decision-dialog" />
-    <TradeHistory :portfolio="portfolio" />
+    <TradeHistory
+      :portfolio="portfolio"
+      :audit="audit"
+      :records="executionRecords"
+    />
     <DecisionReconciliation :audit="audit" />
     <PsychologyAnalysis :audit="audit" />
     <DecisionBackfill ref="backfillEditor" />
@@ -276,7 +250,6 @@ import useJournal from "./composables/useJournal.js";
 import DecisionReconciliation from "./components/DecisionReconciliation.vue";
 import PsychologyAnalysis from "./components/PsychologyAnalysis.vue";
 import AlphaFactorPanel from "./modules/alpha-factors/AlphaFactorPanel.vue";
-import OkxLivePanel from "./components/OkxLivePanel.vue";
 import OkxConfigDialog from "./components/OkxConfigDialog.vue";
 import { okxLive } from "./composables/okxLive.mjs";
 
@@ -337,7 +310,6 @@ export default {
     DecisionReconciliation,
     PsychologyAnalysis,
     AlphaFactorPanel,
-    OkxLivePanel,
     OkxConfigDialog,
   },
   setup() {

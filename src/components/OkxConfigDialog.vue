@@ -108,8 +108,8 @@
         type="warning"
         show-icon
         :closable="false"
-        title="服务端尚未设置加密密钥（OKX_CRED_SECRET）"
-        description="请在终端执行 npx wrangler secret put OKX_CRED_SECRET 设置任意随机字符串后即可在此保存；也可直接通过 wrangler secret put 设置 OKX_API_KEY / OKX_API_SECRET / OKX_API_PASSPHRASE 零配置接入。"
+        title="服务端尚未设置加密主密钥（OKX_CRED_SECRET，不是 OKX 提供的）"
+        description="这是你自己随便编的一串加密密码：线上在 Cloudflare 后台 Settings → Variables and Secrets 添加 Secret 名称 OKX_CRED_SECRET（本地在 .dev.vars 添加）并填入任意 32 位字符后刷新即可；或直接设置 OKX_API_KEY / OKX_API_SECRET / OKX_API_PASSPHRASE 零配置接入。"
       />
 
       <el-form
@@ -139,13 +139,13 @@
             placeholder="粘贴 OKX Secret Key"
           />
         </el-form-item>
-        <el-form-item label="Passphrase（创建 API 时设置的口令）">
+        <el-form-item label="Passphrase（OKX 中文界面叫「密码」，不是 API 名称）">
           <el-input
             v-model="form.passphrase"
             type="password"
             show-password
             autocomplete="new-password"
-            placeholder="输入 Passphrase"
+            placeholder="输入创建 OKX API 时设置的 8~32 位「密码」"
           />
         </el-form-item>
         <div class="okx-switch-row">

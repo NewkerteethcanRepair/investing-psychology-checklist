@@ -35,7 +35,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
     updateSetting: null,
   });
   const executionRecords = shallowRef([]);
-  const audit = shallowReactive({decisions: []});
+  const audit = shallowReactive({decisions: [], positions: []});
   onMounted(() => {
     // 切换模式时整页导航，避免把上一个账号的内存数据带入另一份日志。
     const requested = new URLSearchParams(location.search).get("cloud");
@@ -203,8 +203,9 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       }
       if (mode === "entry") {
         draftBox.open = false;
+        journalNav.openEntryComposer();
         decisionCheck.restore();
-        $("#decision-check").scrollIntoView({block: "start"});
+        requestAnimationFrame(() => $("#decision-check")?.scrollIntoView({ behavior: "smooth", block: "start" }));
         return;
       }
       const source = state.trades.find(t => t.id === sourceId);
@@ -257,7 +258,20 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       },
     });
     const options = {portfolio, preferences, getTrades: () => state.trades, tradeLabel, esc, id, today, stamp, save: saveQuickTrade, saveBatch, drafts, notifySaved: notifyJournalSaved};
-    const decisionCheck = mountDecisionCheck($("#decision-check"), {...options, reopen: trade => cardEditor.open(trade, "reentry")});
+    const decisionCheck = mountDecisionCheck($("#decision-check"), {
+      ...options,
+      save: async (...args) => {
+        const ok = await saveQuickTrade(...args);
+        if (ok) journalNav.closeEntryComposer();
+        return ok;
+      },
+      saveBatch: async (...args) => {
+        const ok = await saveBatch(...args);
+        if (ok) journalNav.closeEntryComposer();
+        return ok;
+      },
+      reopen: trade => cardEditor.open(trade, "reentry"),
+    });
     const cardEditor = mountDecisionCheck($("#decision-dialog"), {...options, dialog: true, save: async (...args) => {
       const saved = await saveQuickTrade(...args);
       if (saved) decisionCheck.refreshRecord(args[0]);
@@ -268,6 +282,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
     }
     function render() {
       audit.decisions = state.trades.filter(t => !isExecutionRecord(t));
+      audit.positions = state.trades.filter(t => Boolean(t.psychology?.positionHistory));
       portfolio.rows = holdingRows(audit.decisions);
       portfolio.ready = state.journalReady;
       preferences.recent = recentTags(state.trades);
@@ -279,10 +294,11 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       views.renderAnalysis();
     }
     function applyTab(tabId) {
+      const target = tabId === "new-view" ? "history-view" : tabId;
       $$(".tab").forEach((b) =>
-        b.classList.toggle("active", b.dataset.tab === tabId),
+        b.classList.toggle("active", b.dataset.tab === target),
       );
-      $$(".view").forEach((v) => v.classList.toggle("active", v.id === tabId));
+      $$(".view").forEach((v) => v.classList.toggle("active", v.id === target));
     }
     function setTab(tabId) {
       journalNav.setTab(tabId);
@@ -297,7 +313,9 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
     });
     watch(() => journalNav.entryPrefill, req => {
       if (!req?.symbol) return;
+      journalNav.openEntryComposer();
       decisionCheck.prefillSymbol(req.symbol, req.direction || '', req.details || null);
+      requestAnimationFrame(() => $("#decision-check")?.scrollIntoView({ behavior: "smooth", block: "start" }));
     });
     journalNav.inspectHandler = (tradeId, { view = 'history-view' } = {}) => {
       if (view === 'analysis-view') {
@@ -339,6 +357,9 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
     });
     audit.backfill = record => {
       if (state.trades.includes(record)) editors.openBackfill(null, record);
+    };
+    audit.archive = (trade, opts = {}) => {
+      if (state.trades.includes(trade)) editors.openArchive(trade, opts);
     };
     audit.inspect = trade => {
       if (!state.trades.includes(trade)) return;

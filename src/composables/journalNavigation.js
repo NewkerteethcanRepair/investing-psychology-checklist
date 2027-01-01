@@ -2,7 +2,8 @@
 import { reactive } from 'vue';
 
 export const journalNav = reactive({
-  activeTab: 'new-view',
+  activeTab: 'history-view',
+  entryComposerOpen: false,
   cloudSignedIn: false,
   previewDemo: false,
   entryPrefill: null,
@@ -12,7 +13,26 @@ export const journalNav = reactive({
 
   setTab(tabId) {
     if (!tabId) return;
+    if (tabId === 'new-view') {
+      this.activeTab = 'history-view';
+      this.entryComposerOpen = true;
+      return;
+    }
     this.activeTab = tabId;
+  },
+
+  openEntryComposer() {
+    this.activeTab = 'history-view';
+    this.entryComposerOpen = true;
+  },
+
+  closeEntryComposer() {
+    this.entryComposerOpen = false;
+  },
+
+  toggleEntryComposer() {
+    this.activeTab = 'history-view';
+    this.entryComposerOpen = !this.entryComposerOpen;
   },
 
   setSessionFlags({ cloudSignedIn, previewDemo } = {}) {
@@ -28,7 +48,8 @@ export const journalNav = reactive({
     const clean = String(symbol || '').trim();
     if (!clean) return;
     const dir = direction === '做多' || direction === '做空' ? direction : '';
-    this.activeTab = 'new-view';
+    this.activeTab = 'history-view';
+    this.entryComposerOpen = true;
     this.entryPrefill = {
       symbol: clean,
       direction: dir,

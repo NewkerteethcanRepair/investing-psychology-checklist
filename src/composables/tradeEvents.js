@@ -107,7 +107,7 @@ export function mountTradeEvents({
     if (btn.dataset.action === "copy-entry" && decisionCheck) {
       setTab("new-view");
       decisionCheck.duplicate(t);
-      $("#decision-check")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      requestAnimationFrame(() => $("#decision-check")?.scrollIntoView({ behavior: "smooth", block: "start" }));
       return;
     }
     if (changesPosition(btn.dataset.action) && canAttachPositionReview(t)) cardEditor.open(t, btn.dataset.action);

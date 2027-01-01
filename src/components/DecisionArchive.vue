@@ -418,7 +418,7 @@ function choose(id) {
   form.actualPnl = options.value.find(item => item.id === id)?.net ?? manualAmount;
 }
 
-function open(trade, onSave, { correctAmounts = false, matches = [], draft = null, realizedPnl = null } = {}) {
+function open(trade, onSave, { correctAmounts = false, matches = [], draft = null, realizedPnl = null, suggestedPositionId = '' } = {}) {
   const { exitReview, processReview = {}, decisionCheck = {} } = trade.psychology;
   const isArchived = Boolean(processReview.archivedAt);
   asset.value = [trade.asset, trade.direction].filter(Boolean).join(' · ');
@@ -456,6 +456,13 @@ function open(trade, onSave, { correctAmounts = false, matches = [], draft = nul
     ...item,
     label: [new Date(item.opened).toLocaleString('zh-CN', { hour12: false }), item.net, item.currency, item.asset, item.direction].join(' '),
   }));
+  if (suggestedPositionId && !form.positionId) {
+    const picked = options.value.find(item => item.id === suggestedPositionId);
+    if (picked) {
+      form.positionId = picked.id;
+      form.actualPnl = picked.net;
+    }
+  }
   manualAmount = snap.actualPnl;
   pickerKey.value++;
   error.value = '';

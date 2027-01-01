@@ -1,203 +1,279 @@
 <template>
   <section
-    v-if="visible"
+    v-if="liveVisible || pendingClosures.length"
     class="okx-live-panel"
-    aria-label="OKX 实时持仓与自动同步"
+    aria-label="OKX 实时持仓与待复盘平仓"
   >
-    <div
-      v-if="!okxLive.configured"
-      class="okx-unconfigured-bar"
-    >
-      <div class="okx-unconfigured-copy">
-        <strong>OKX 实时接入</strong>
-        <span>绑定只读 API 后自动拉取实时开仓与平仓盈亏，告别每次手动导出 CSV。</span>
-      </div>
-      <el-button
-        type="primary"
-        plain
-        size="small"
-        @click="okxLive.openConfig()"
+    <template v-if="liveVisible">
+      <div
+        v-if="!okxLive.configured"
+        class="okx-unconfigured-bar"
       >
-        接入 OKX 只读 API
-      </el-button>
-    </div>
+        <div class="okx-unconfigured-copy">
+          <strong>OKX 实时接入</strong>
+          <span>绑定只读 API 后自动拉取实时开仓与平仓盈亏，告别每次手动导出 CSV。</span>
+        </div>
+        <el-button
+          type="primary"
+          plain
+          size="small"
+          @click="okxLive.openConfig()"
+        >
+          接入 OKX 只读 API
+        </el-button>
+      </div>
+
+      <div
+        v-else
+        class="okx-configured-box"
+      >
+        <div class="okx-live-head">
+          <div class="okx-live-title">
+            <strong>OKX 实时持仓</strong>
+            <el-tag
+              :type="positions.length ? 'success' : 'info'"
+              effect="light"
+              size="small"
+              round
+            >
+              {{ positions.length }} 笔持仓
+            </el-tag>
+            <el-tag
+              v-if="unloggedCount > 0"
+              type="warning"
+              effect="light"
+              size="small"
+              round
+            >
+              {{ unloggedCount }} 笔待补录决策
+            </el-tag>
+            <span
+              v-if="equityText"
+              class="okx-equity-chip"
+            >
+              账户权益 {{ equityText }}
+              <el-button
+                v-if="canSyncEquity"
+                link
+                type="primary"
+                size="small"
+                @click="applyEquityToRisk"
+              >
+                填入风控
+              </el-button>
+            </span>
+          </div>
+
+          <div class="okx-live-actions">
+            <span
+              v-if="okxLive.lastSyncAt"
+              class="okx-sync-time"
+            >
+              同步于 {{ formatShortTime(okxLive.lastSyncAt) }}
+            </span>
+            <el-button
+              size="small"
+              plain
+              :loading="okxLive.refreshingLive"
+              @click="handleRefreshLive"
+            >
+              刷新持仓
+            </el-button>
+            <el-button
+              size="small"
+              type="primary"
+              plain
+              :loading="okxLive.syncing"
+              @click="handleSyncAll"
+            >
+              同步历史
+            </el-button>
+            <el-button
+              size="small"
+              text
+              @click="okxLive.openConfig()"
+            >
+              配置
+            </el-button>
+          </div>
+        </div>
+
+        <el-alert
+          v-if="okxLive.lastStatus === 'error' && okxLive.lastError"
+          type="error"
+          show-icon
+          :closable="false"
+          :title="okxLive.lastError"
+          class="okx-live-error"
+        />
+
+        <p
+          v-if="!positions.length"
+          class="okx-live-empty"
+        >
+          当前 OKX 暂无合约/杠杆持仓。开仓后点「刷新持仓」即可一键补录，平仓将每 10 分钟自动同步。
+        </p>
+
+        <div
+          v-else
+          class="okx-pos-grid"
+        >
+          <article
+            v-for="pos in positions"
+            :key="pos.posId"
+            class="okx-pos-card"
+            :class="{ 'okx-pos-card--unlogged': !pos.matchedDecisionId }"
+          >
+            <div class="okx-pos-top">
+              <div class="okx-pos-identity">
+                <strong class="okx-pos-symbol">{{ pos.symbol }}</strong>
+                <el-tag
+                  :type="pos.direction === '做多' ? 'success' : 'danger'"
+                  size="small"
+                  effect="light"
+                >
+                  {{ pos.direction }}
+                </el-tag>
+                <el-tag
+                  v-if="pos.lever"
+                  type="info"
+                  size="small"
+                  effect="plain"
+                >
+                  {{ pos.lever }}×
+                </el-tag>
+                <span class="okx-pos-mode">{{ pos.mgnMode === 'isolated' ? '逐仓' : '全仓' }}</span>
+              </div>
+              <el-tag
+                :type="pos.matchedDecisionId ? 'success' : 'warning'"
+                size="small"
+                effect="light"
+                round
+              >
+                {{ pos.matchedDecisionId ? '已记入决策' : '未记入决策' }}
+              </el-tag>
+            </div>
+
+            <div class="okx-pos-metrics">
+              <div class="okx-metric">
+                <span>开仓均价</span>
+                <strong>{{ formatPrice(pos.avgPx) }}</strong>
+              </div>
+              <div class="okx-metric">
+                <span>标记价</span>
+                <strong>{{ formatPrice(pos.markPx) }}</strong>
+              </div>
+              <div class="okx-metric">
+                <span>保证金</span>
+                <strong>{{ pos.margin != null ? `${formatAmount(pos.margin)} ${pos.ccy}` : '--' }}</strong>
+              </div>
+              <div class="okx-metric">
+                <span>实时浮盈</span>
+                <strong :class="pnlClass(pos.upl)">
+                  {{ formatSigned(pos.upl) }}
+                  <small v-if="pos.uplRatio != null">({{ formatPct(pos.uplRatio) }})</small>
+                </strong>
+              </div>
+            </div>
+
+            <div class="okx-pos-footer">
+              <span class="okx-pos-time">
+                开仓：{{ pos.cTime ? formatShortTime(pos.cTime) : '--' }}
+              </span>
+              <el-button
+                v-if="!pos.matchedDecisionId"
+                type="primary"
+                size="small"
+                @click="fillDecision(pos)"
+              >
+                一键填入记录
+              </el-button>
+              <el-button
+                v-else
+                type="primary"
+                plain
+                size="small"
+                @click="inspectDecision(pos.matchedDecisionId)"
+              >
+                查看决策
+              </el-button>
+            </div>
+          </article>
+        </div>
+      </div>
+    </template>
 
     <div
-      v-else
-      class="okx-configured-box"
+      v-if="pendingClosures.length"
+      class="okx-closures-box"
     >
-      <div class="okx-live-head">
+      <div class="okx-closures-head">
         <div class="okx-live-title">
-          <strong>OKX 实时持仓</strong>
+          <strong>OKX 近期平仓 · 待复盘</strong>
           <el-tag
-            :type="positions.length ? 'success' : 'info'"
-            effect="light"
-            size="small"
-            round
-          >
-            {{ positions.length }} 笔持仓
-          </el-tag>
-          <el-tag
-            v-if="unloggedCount > 0"
             type="warning"
             effect="light"
             size="small"
             round
           >
-            {{ unloggedCount }} 笔待补录决策
+            {{ totalPendingClosures }} 笔待归档
           </el-tag>
-          <span
-            v-if="equityText"
-            class="okx-equity-chip"
-          >
-            账户权益 {{ equityText }}
-            <el-button
-              v-if="canSyncEquity"
-              link
-              type="primary"
-              size="small"
-              @click="applyEquityToRisk"
-            >
-              填入风控
-            </el-button>
-          </span>
         </div>
-
-        <div class="okx-live-actions">
-          <span
-            v-if="okxLive.lastSyncAt"
-            class="okx-sync-time"
-          >
-            同步于 {{ formatShortTime(okxLive.lastSyncAt) }}
-          </span>
-          <el-button
-            size="small"
-            plain
-            :loading="okxLive.refreshingLive"
-            @click="handleRefreshLive"
-          >
-            刷新持仓
-          </el-button>
-          <el-button
-            size="small"
-            type="primary"
-            plain
-            :loading="okxLive.syncing"
-            @click="handleSyncAll"
-          >
-            同步历史
-          </el-button>
-          <el-button
-            size="small"
-            text
-            @click="okxLive.openConfig()"
-          >
-            配置
-          </el-button>
-        </div>
-      </div>
-
-      <el-alert
-        v-if="okxLive.lastStatus === 'error' && okxLive.lastError"
-        type="error"
-        show-icon
-        :closable="false"
-        :title="okxLive.lastError"
-        class="okx-live-error"
-      />
-
-      <p
-        v-if="!positions.length"
-        class="okx-live-empty"
-      >
-        当前 OKX 暂无持仓。开仓后点击「刷新持仓」即可一键填入决策，平仓将每 10 分钟自动归入「OKX 统计」。
-      </p>
-
-      <div
-        v-else
-        class="okx-pos-grid"
-      >
-        <article
-          v-for="pos in positions"
-          :key="pos.posId"
-          class="okx-pos-card"
-          :class="{ 'okx-pos-card--unlogged': !pos.matchedDecisionId }"
+        <el-button
+          v-if="totalPendingClosures > pendingClosures.length"
+          link
+          type="primary"
+          size="small"
+          @click="journalNav.setTab('orders-view')"
         >
-          <div class="okx-pos-top">
-            <div class="okx-pos-identity">
-              <strong class="okx-pos-symbol">{{ pos.symbol }}</strong>
-              <el-tag
-                :type="pos.direction === '做多' ? 'success' : 'danger'"
-                size="small"
-                effect="light"
-              >
-                {{ pos.direction }}
-              </el-tag>
-              <el-tag
-                v-if="pos.lever"
-                type="info"
-                size="small"
-                effect="plain"
-              >
-                {{ pos.lever }}×
-              </el-tag>
-              <span class="okx-pos-mode">{{ pos.mgnMode === 'isolated' ? '逐仓' : '全仓' }}</span>
-            </div>
+          查看全部 →
+        </el-button>
+      </div>
+      <div class="okx-closures-list">
+        <div
+          v-for="item in pendingClosures"
+          :key="item.record.id"
+          class="okx-closure-row"
+        >
+          <div class="okx-closure-info">
+            <strong>{{ item.symbol }}</strong>
             <el-tag
-              :type="pos.matchedDecisionId ? 'success' : 'warning'"
+              :type="item.record.direction === '做多' ? 'success' : 'danger'"
               size="small"
               effect="light"
-              round
             >
-              {{ pos.matchedDecisionId ? '已记入决策' : '未记入决策' }}
+              {{ item.record.direction }}
             </el-tag>
-          </div>
-
-          <div class="okx-pos-metrics">
-            <div class="okx-metric">
-              <span>开仓均价</span>
-              <strong>{{ formatPrice(pos.avgPx) }}</strong>
-            </div>
-            <div class="okx-metric">
-              <span>标记价</span>
-              <strong>{{ formatPrice(pos.markPx) }}</strong>
-            </div>
-            <div class="okx-metric">
-              <span>保证金</span>
-              <strong>{{ pos.margin != null ? `${formatAmount(pos.margin)} ${pos.ccy}` : '--' }}</strong>
-            </div>
-            <div class="okx-metric">
-              <span>实时浮盈</span>
-              <strong :class="pnlClass(pos.upl)">
-                {{ formatSigned(pos.upl) }}
-                <small v-if="pos.uplRatio != null">({{ formatPct(pos.uplRatio) }})</small>
-              </strong>
-            </div>
-          </div>
-
-          <div class="okx-pos-footer">
-            <span class="okx-pos-time">
-              开仓：{{ pos.cTime ? formatShortTime(pos.cTime) : '--' }}
+            <strong
+              class="okx-closure-pnl"
+              :class="pnlClass(item.pos.net)"
+            >
+              {{ formatSigned(item.pos.net) }} {{ item.pos.currency }}
+            </strong>
+            <span class="okx-closure-time">
+              平仓于 {{ formatShortTime(item.pos.updated || item.pos.openedAt) }}
             </span>
+          </div>
+          <div class="okx-closure-action">
             <el-button
-              v-if="!pos.matchedDecisionId"
+              v-if="item.status === 'pending' && item.candidates.length"
               type="primary"
               size="small"
-              @click="fillDecision(pos)"
+              @click="archiveMatchedClosure(item)"
             >
-              一键填入记录
+              带入盈亏复盘归档
             </el-button>
             <el-button
               v-else
-              type="primary"
+              type="warning"
               plain
               size="small"
-              @click="inspectDecision(pos.matchedDecisionId)"
+              @click="backfillMissingClosure(item)"
             >
-              查看决策
+              补录并归档
             </el-button>
           </div>
-        </article>
+        </div>
       </div>
     </div>
   </section>
@@ -207,21 +283,45 @@
 import { computed } from 'vue';
 import { ElMessage } from 'element-plus';
 import { okxLive } from '../composables/okxLive.mjs';
-import { matchLivePositionsToDecisions } from '../composables/okxSync.mjs';
+import { extractBaseSymbol, matchLivePositionsToDecisions } from '../composables/okxSync.mjs';
+import { auditPositions } from '../composables/positionMatches.mjs';
 import { journalNav } from '../composables/journalNavigation';
+
+const RECENT_CLOSURE_WINDOW_MS = 14 * 86400 * 1000;
 
 const props = defineProps({
   audit: { type: Object, required: true },
   portfolio: { type: Object, default: null },
+  records: { type: Array, default: () => [] },
 });
 
-const visible = computed(() => journalNav.cloudSignedIn && !journalNav.previewDemo && okxLive.ready);
+const liveVisible = computed(() => journalNav.cloudSignedIn && !journalNav.previewDemo && okxLive.ready);
 
 const positions = computed(() =>
   matchLivePositionsToDecisions(okxLive.livePositions, props.audit?.decisions || []),
 );
 
 const unloggedCount = computed(() => positions.value.filter(p => !p.matchedDecisionId).length);
+
+const allPendingClosures = computed(() => {
+  const sourceRecords = props.audit?.positions?.length ? props.audit.positions : props.records;
+  if (!Array.isArray(sourceRecords) || !sourceRecords.length) return [];
+  const cutoff = Date.now() - RECENT_CLOSURE_WINDOW_MS;
+  return auditPositions(sourceRecords, props.audit?.decisions || []).rows
+    .filter(row => {
+      if (row.status !== 'pending' && row.status !== 'missing') return false;
+      const closedAt = Date.parse(row.pos?.updated || row.pos?.openedAt || '');
+      return Number.isFinite(closedAt) && closedAt >= cutoff;
+    })
+    .sort((a, b) => String(b.pos?.updated || b.pos?.openedAt).localeCompare(String(a.pos?.updated || a.pos?.openedAt)))
+    .map(row => ({
+      ...row,
+      symbol: extractBaseSymbol(row.record.asset),
+    }));
+});
+
+const totalPendingClosures = computed(() => allPendingClosures.value.length);
+const pendingClosures = computed(() => allPendingClosures.value.slice(0, 5));
 
 const equityValue = computed(() => {
   const eq = okxLive.accountEquity?.totalEq ?? okxLive.accountEquity?.usdtEq;
@@ -283,11 +383,22 @@ function fillDecision(pos) {
     timing: 'after',
     sourceLabel: 'okx-live',
   });
-  ElMessage.success(`已将 OKX ${pos.symbol} ${pos.direction} 持仓填入下方决策表单`);
+  ElMessage.success(`已将 OKX ${pos.symbol} ${pos.direction} 持仓填入开仓表单`);
 }
 
 function inspectDecision(tradeId) {
   journalNav.locateTrade(tradeId, { view: 'history-view' });
+}
+
+function archiveMatchedClosure(item) {
+  const target = item.candidates[0];
+  if (!target || typeof props.audit?.archive !== 'function') return;
+  props.audit.archive(target, { suggestedPositionId: item.record.id });
+}
+
+function backfillMissingClosure(item) {
+  if (typeof props.audit?.backfill !== 'function') return;
+  props.audit.backfill(item.record);
 }
 
 function applyEquityToRisk() {
@@ -320,6 +431,9 @@ async function handleSyncAll() {
 
 <style scoped>
 .okx-live-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   margin-bottom: 14px;
 }
 .okx-unconfigured-bar {
@@ -341,13 +455,18 @@ async function handleSyncAll() {
   font-size: 13px;
   color: var(--el-text-color-regular);
 }
-.okx-configured-box {
+.okx-configured-box,
+.okx-closures-box {
   border: 1px solid var(--el-border-color-lighter);
   border-radius: 12px;
   padding: 12px 14px;
   background: var(--el-bg-color);
 }
-.okx-live-head {
+.okx-closures-box {
+  border-color: var(--el-color-warning-light-5);
+}
+.okx-live-head,
+.okx-closures-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -440,11 +559,11 @@ async function handleSyncAll() {
   font-size: 13px;
   color: var(--el-text-color-primary);
 }
-.okx-metric strong.is-gain {
-  color: var(--el-color-success);
+.is-gain {
+  color: var(--el-color-success) !important;
 }
-.okx-metric strong.is-loss {
-  color: var(--el-color-danger);
+.is-loss {
+  color: var(--el-color-danger) !important;
 }
 .okx-pos-footer {
   display: flex;
@@ -457,5 +576,39 @@ async function handleSyncAll() {
 .okx-pos-time {
   font-size: 12px;
   color: var(--el-text-color-secondary);
+}
+.okx-closures-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+.okx-closure-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--el-fill-color-lighter);
+}
+.okx-closure-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.okx-closure-pnl {
+  font-size: 13.5px;
+}
+.okx-closure-time {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.okx-closure-action {
+  display: flex;
+  gap: 6px;
 }
 </style>

@@ -68,7 +68,7 @@ export function mountDecisionEditors({
     }, source);
   }
 
-  function openArchive(trade, { correctAmounts = false } = {}) {
+  function openArchive(trade, { correctAmounts = false, suggestedPositionId = '' } = {}) {
     const review = trade.psychology.processReview || {};
     if (correctAmounts) {
       if (!review.archivedAt || !canRecordExit(trade)) return;
@@ -93,6 +93,7 @@ export function mountDecisionEditors({
       }
     }, {
       correctAmounts,
+      suggestedPositionId,
       matches: session.getPositionMatches(trade),
       draft: drafts.read('review:' + trade.id),
       realizedPnl: realizedPositionPnl(trade, state.trades).total,

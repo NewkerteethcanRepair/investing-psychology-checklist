@@ -32,14 +32,14 @@
     >
       <div class="risk-empty-copy">
         <strong>当前暂无持仓手记</strong>
-        <p>在「记录决策」保存「已开仓」且未勾选「已平仓」、未归档的记录后，会自动汇总展示在这里。</p>
+        <p>点上方「+ 写开仓计划」或从 OKX 实时持仓一键填入并保存后，会自动汇总展示在这里。</p>
       </div>
       <el-button
         type="primary"
         plain
         @click="goToRecord"
       >
-        去记录开仓
+        + 写开仓计划
       </el-button>
     </div>
 
@@ -616,7 +616,7 @@ function showPct(value) {
 }
 
 function goToRecord() {
-  journalNav.setTab('new-view');
+  journalNav.openEntryComposer();
 }
 
 function locate(id) {
