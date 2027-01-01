@@ -230,12 +230,12 @@
               <div class="okx-metric">
                 <span>OKX 止损 SL</span>
                 <strong :class="{ 'okx-no-sl': pos.slTriggerPx == null }">
-                  {{ pos.slTriggerPx != null ? formatPrice(pos.slTriggerPx) : '暂未挂单' }}
+                  {{ formatPriceList(pos.slPrices, pos.slTriggerPx) }}
                 </strong>
               </div>
               <div class="okx-metric">
                 <span>OKX 止盈 TP</span>
-                <strong>{{ pos.tpTriggerPx != null ? formatPrice(pos.tpTriggerPx) : '暂未挂单' }}</strong>
+                <strong>{{ formatPriceList(pos.tpPrices, pos.tpTriggerPx) }}</strong>
               </div>
             </div>
 
@@ -423,6 +423,12 @@ function formatPrice(value) {
   const n = Number(value);
   const digits = n >= 1000 ? 2 : n >= 1 ? 4 : 6;
   return n.toLocaleString('en-US', { maximumFractionDigits: digits });
+}
+
+function formatPriceList(prices, primary) {
+  const list = Array.isArray(prices) && prices.length ? prices : (primary != null ? [primary] : []);
+  if (!list.length) return '暂未挂单';
+  return list.map(formatPrice).join(' / ');
 }
 
 function formatSigned(value) {

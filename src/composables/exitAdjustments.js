@@ -1,5 +1,7 @@
 import { classifyStopPnl } from './reconciliationReturns.mjs';
 import { hasUnreviewedPositionChange } from './positionReviews.mjs';
+import { okxLive } from './okxLive.mjs';
+import { findLivePositionForTrade } from './okxSync.mjs';
 
 export const adjustmentTargets = { stop: '止损', takeProfit: '止盈' };
 export const adjustmentReasons = {
@@ -63,8 +65,38 @@ export function exitAdjustmentHistory(record, esc) {
   return `<details class="exit-adjustment-history"><summary>查看每次调整</summary><ol>${rows}</ol></details>`;
 }
 
+function formatLivePrices(prices, primary) {
+  const list = Array.isArray(prices) && prices.length ? prices : (primary != null ? [primary] : []);
+  if (!list.length) return '暂未挂单';
+  return list.map(n => {
+    const num = Number(n);
+    const digits = num >= 1000 ? 2 : num >= 1 ? 4 : 6;
+    return num.toLocaleString('en-US', { maximumFractionDigits: digits });
+  }).join(' / ');
+}
+
 export function exitAdjustmentsMarkup(trade, esc, readOnly = false, records = []) {
   const record = trade.psychology.exitAdjustments;
+  const live = !readOnly && trade.status !== 'closed' && !trade.psychology?.processReview?.archivedAt
+    ? findLivePositionForTrade(trade, okxLive.livePositions)
+    : null;
+  if (live) {
+    const slText = formatLivePrices(live.slPrices, live.slTriggerPx);
+    const tpText = formatLivePrices(live.tpPrices, live.tpTriggerPx);
+    const historyNote = exitAdjustmentHistory(record, esc);
+    return `<section class="exit-adjustments">
+      <div class="exit-adjustments-head">
+        <div>
+          <strong>OKX 实时止盈止损</strong>
+          <span class="tag">自动读取</span>
+          <span class="tag">止损 SL：${esc(slText)}</span>
+          <span class="tag">止盈 TP：${esc(tpText)}</span>
+        </div>
+        <button type="button" data-action="edit-exit-adjustments" class="secondary">${record ? '查看/补记备注' : '手动备注'}</button>
+      </div>
+      ${historyNote}
+    </section>`;
+  }
   const checkHint = !readOnly && hasUnreviewedPositionChange(trade, records)
     ? '<p class="privacy">提示：加减仓后尚未更新止盈止损，如整仓 SL / TP 有变化可点右侧更新。</p>'
     : '';

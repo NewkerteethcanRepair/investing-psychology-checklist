@@ -21,6 +21,7 @@ import { journalDates } from './journalDates';
 import { createJournalSession } from './journalSession.mjs';
 import { journalNav } from './journalNavigation';
 import { okxLive } from './okxLive.mjs';
+import { overlayOkxLiveOnHoldings, sumOkxLiveUpl } from './okxSync.mjs';
 
 export default function useJournal(backfillEditor, adjustmentEditor, archiveEditor, accountPanel) {
   const portfolio = shallowReactive({
@@ -280,10 +281,23 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
     for (const buttonId of ["open-decision-backfill", "create-decision-backfill"]) {
       $("#" + buttonId).addEventListener("click", cardEditor.openBackfill);
     }
+    function syncPortfolioWithOkxLive() {
+      portfolio.rows = overlayOkxLiveOnHoldings(holdingRows(audit.decisions), okxLive.livePositions);
+      if (okxLive.configured) {
+        const liveUpl = sumOkxLiveUpl(okxLive.livePositions);
+        if (liveUpl !== null) portfolio.floating = String(liveUpl);
+        else if (okxLive.ready && okxLive.livePositions.length === 0) portfolio.floating = '';
+        const liveEq = okxLive.accountEquity?.totalEq ?? okxLive.accountEquity?.usdtEq;
+        if (Number.isFinite(liveEq) && liveEq > 0) {
+          portfolio.equity = String(Number(liveEq.toFixed(2)));
+          portfolio.equityUpdatedAt = okxLive.accountEquity?.fetchedAt || new Date().toISOString();
+        }
+      }
+    }
     function render() {
       audit.decisions = state.trades.filter(t => !isExecutionRecord(t));
       audit.positions = state.trades.filter(t => Boolean(t.psychology?.positionHistory));
-      portfolio.rows = holdingRows(audit.decisions);
+      syncPortfolioWithOkxLive();
       portfolio.ready = state.journalReady;
       preferences.recent = recentTags(state.trades);
       renderDrafts();
@@ -293,6 +307,11 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       views.renderExecutions();
       views.renderAnalysis();
     }
+    watch(() => [okxLive.configured, okxLive.livePositions, okxLive.accountEquity], () => {
+      if (!state.journalReady) return;
+      syncPortfolioWithOkxLive();
+      views.renderHistory();
+    });
     function applyTab(tabId) {
       const target = tabId === "new-view" ? "history-view" : tabId;
       $$(".tab").forEach((b) =>

@@ -15,6 +15,8 @@ import {
   maskApiKey,
   matchLivePositionsToDecisions,
   mergeSyncedPositions,
+  overlayOkxLiveOnHoldings,
+  sumOkxLiveUpl,
 } from '../src/composables/okxSync.mjs';
 import {
   decryptCredentials,
@@ -99,7 +101,7 @@ assert.equal(live[1].symbol, 'ETH');
 assert.equal(live[1].direction, '做多');
 assert.equal(live[1].margin, 1066.83);
 
-// 1b. Attach pending OKX TP/SL algo orders (conditional + oco, hedge + net mode)
+// 1b. Attach pending OKX TP/SL algo orders + Maker limit reduce-only TP orders
 const liveWithAlgo = attachAlgoOrdersToLivePositions(live, [
   {
     instId: 'ETH-USDT-SWAP',
@@ -121,11 +123,42 @@ const liveWithAlgo = attachAlgoOrdersToLivePositions(live, [
     tpTriggerPx: '',
     cTime: '1764555000000',
   },
+], [
+  {
+    instId: 'ETH-USDT-SWAP',
+    tdMode: 'cross',
+    posSide: 'long',
+    side: 'sell',
+    reduceOnly: 'true',
+    px: '3850',
+  },
 ]);
 assert.equal(liveWithAlgo.find(p => p.symbol === 'ETH').slTriggerPx, 3050);
-assert.equal(liveWithAlgo.find(p => p.symbol === 'ETH').tpTriggerPx, 3600);
+assert.deepEqual(liveWithAlgo.find(p => p.symbol === 'ETH').tpPrices, [3600, 3850]);
 assert.equal(liveWithAlgo.find(p => p.symbol === 'BTC').slTriggerPx, 98000);
 assert.equal(liveWithAlgo.find(p => p.symbol === 'BTC').tpTriggerPx, null);
+
+// 1d. Live overlay updates unstopped holdings & computes live UPL sum
+const overlaid = overlayOkxLiveOnHoldings([
+  {
+    id: 'h-eth',
+    asset: 'ETH',
+    direction: '做多',
+    margin: 500,
+    notional: 1500,
+    leverage: 3,
+    entryPrice: 3200,
+    stop: '',
+    risk: null,
+    stopStatus: 'unknown',
+    warning: '未填止损',
+  },
+], liveWithAlgo);
+assert.equal(overlaid[0].okxLiveSynced, true);
+assert.equal(overlaid[0].stop, '3050');
+assert.equal(overlaid[0].warning, '');
+assert.ok(overlaid[0].risk > 0);
+assert.equal(sumOkxLiveUpl(liveWithAlgo), 99.5);
 
 // 1c. Effective leverage summary (total notional / account equity vs 3x limit)
 const levSafe = computeOkxLeverageSummary(
@@ -375,22 +408,30 @@ globalThis.fetch = async (url, options = {}) => {
     return Response.json({ code: '0', msg: '', data: okxLiveMock });
   }
   if (u.pathname === '/api/v5/trade/orders-algo-pending') {
-    return Response.json({
-      code: '0',
-      msg: '',
-      data: [
-        {
-          instId: 'ETH-USDT-SWAP',
-          tdMode: 'cross',
-          posSide: 'long',
-          ordType: 'oco',
-          closeFraction: '1',
-          slTriggerPx: '3120',
-          tpTriggerPx: '3650',
-          cTime: '1766286000000',
-        },
-      ],
-    });
+    const ordType = u.searchParams.get('ordType');
+    assert.ok(['oco', 'conditional', 'move_order_stop'].includes(ordType), `Unexpected ordType: ${ordType}`);
+    if (ordType === 'oco') {
+      return Response.json({
+        code: '0',
+        msg: '',
+        data: [
+          {
+            instId: 'ETH-USDT-SWAP',
+            tdMode: 'cross',
+            posSide: 'long',
+            ordType: 'oco',
+            closeFraction: '1',
+            slTriggerPx: '3120',
+            tpTriggerPx: '3650',
+            cTime: '1766286000000',
+          },
+        ],
+      });
+    }
+    return Response.json({ code: '0', msg: '', data: [] });
+  }
+  if (u.pathname === '/api/v5/trade/orders-pending') {
+    return Response.json({ code: '0', msg: '', data: [] });
   }
   if (u.pathname === '/api/v5/account/positions-history') {
     return Response.json({ code: '0', msg: '', data: okxHistoryMock });

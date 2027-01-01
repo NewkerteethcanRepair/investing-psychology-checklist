@@ -319,13 +319,23 @@ export async function syncOkxForOwner(env, owner, creds, { pages = 2, liveOnly =
   const syncedAt = new Date().toISOString();
 
   try {
-    const [balanceRows, positionRows, algoRows] = await Promise.all([
+    // OKX v5 requires a single ordType per orders-algo-pending call (comma-separated is rejected).
+    // Query OCO, conditional, trailing stop, and limit reduce-only pending orders in parallel.
+    const [balanceRows, positionRows, ocoRows, condRows, moveRows, pendingOrders] = await Promise.all([
       okxPrivateGet(creds, '/api/v5/account/balance', env),
       okxPrivateGet(creds, '/api/v5/account/positions', env),
-      okxPrivateGet(creds, '/api/v5/trade/orders-algo-pending?ordType=conditional,oco', env).catch(() => []),
+      okxPrivateGet(creds, '/api/v5/trade/orders-algo-pending?ordType=oco', env).catch(() => []),
+      okxPrivateGet(creds, '/api/v5/trade/orders-algo-pending?ordType=conditional', env).catch(() => []),
+      okxPrivateGet(creds, '/api/v5/trade/orders-algo-pending?ordType=move_order_stop', env).catch(() => []),
+      okxPrivateGet(creds, '/api/v5/trade/orders-pending', env).catch(() => []),
     ]);
     const accountEquity = mapOkxBalance(balanceRows, syncedAt);
-    const livePositions = attachAlgoOrdersToLivePositions(mapOkxLivePositions(positionRows), algoRows);
+    const algoRows = [...ocoRows, ...condRows, ...moveRows];
+    const livePositions = attachAlgoOrdersToLivePositions(
+      mapOkxLivePositions(positionRows),
+      algoRows,
+      pendingOrders,
+    );
 
     if (liveOnly) {
       await writeSyncState(env.DB, owner, {

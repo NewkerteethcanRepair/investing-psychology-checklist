@@ -2,7 +2,8 @@
 // Zero DOM / Vue / Cloudflare runtime dependencies so Worker, Cron, Frontend, and unit tests share one source of truth.
 
 import { executionId } from './orderExecutions.mjs';
-import { normalizeAssetKey } from './reconciliationReturns.mjs';
+import { classifyStopPnl, normalizeAssetKey } from './reconciliationReturns.mjs';
+import { computeStopPnl } from './entrySizing.mjs';
 
 const num = value => {
   if (value === null || value === undefined || value === '' || value === '--') return null;
@@ -128,13 +129,19 @@ function algoDirection(algo) {
   return '';
 }
 
-export function attachAlgoOrdersToLivePositions(livePositions, algoOrders) {
+function addUniquePrice(list, value) {
+  if (value === null || value <= 0) return;
+  if (!list.some(v => Math.abs(v - value) <= 1e-10)) list.push(value);
+}
+
+export function attachAlgoOrdersToLivePositions(livePositions, algoOrders = [], pendingOrders = []) {
   const positions = Array.isArray(livePositions) ? livePositions : [];
-  const orders = Array.isArray(algoOrders) ? algoOrders : [];
-  if (!positions.length || !orders.length) return positions;
+  const algos = Array.isArray(algoOrders) ? algoOrders : [];
+  const pendings = Array.isArray(pendingOrders) ? pendingOrders : [];
+  if (!positions.length) return positions;
 
   // Prefer full-position TP/SL (closeFraction === '1' or empty sz), then newest first.
-  const ranked = [...orders].sort((a, b) => {
+  const rankedAlgos = [...algos].sort((a, b) => {
     const aFull = String(a?.closeFraction || '') === '1' || !a?.sz ? 1 : 0;
     const bFull = String(b?.closeFraction || '') === '1' || !b?.sz ? 1 : 0;
     if (bFull !== aFull) return bFull - aFull;
@@ -142,21 +149,134 @@ export function attachAlgoOrdersToLivePositions(livePositions, algoOrders) {
   });
 
   return positions.map(pos => {
-    let sl = pos.slTriggerPx ?? null;
-    let tp = pos.tpTriggerPx ?? null;
-    for (const algo of ranked) {
-      if (!algo || String(algo.instId || '').trim() !== pos.instId) continue;
-      if (algo.tdMode && String(algo.tdMode).toLowerCase() !== pos.mgnMode) continue;
+    const slPrices = [];
+    const tpPrices = [];
+    addUniquePrice(slPrices, pos.slTriggerPx ?? null);
+    addUniquePrice(tpPrices, pos.tpTriggerPx ?? null);
+
+    const posInst = String(pos.instId || '').trim().toUpperCase();
+    for (const algo of rankedAlgos) {
+      if (!algo || String(algo.instId || '').trim().toUpperCase() !== posInst) continue;
+      if (algo.tdMode && pos.mgnMode && String(algo.tdMode).toLowerCase() !== pos.mgnMode) continue;
       const dir = algoDirection(algo);
       if (dir && dir !== pos.direction) continue;
-      const algoSl = num(algo.slTriggerPx);
+      const algoSl = num(algo.slTriggerPx) ?? (String(algo.ordType || '') === 'move_order_stop' ? num(algo.activePx) : null);
       const algoTp = num(algo.tpTriggerPx);
-      if (sl === null && algoSl !== null && algoSl > 0) sl = algoSl;
-      if (tp === null && algoTp !== null && algoTp > 0) tp = algoTp;
-      if (sl !== null && tp !== null) break;
+      addUniquePrice(slPrices, algoSl);
+      addUniquePrice(tpPrices, algoTp);
     }
-    if (sl === pos.slTriggerPx && tp === pos.tpTriggerPx) return pos;
-    return { ...pos, slTriggerPx: sl, tpTriggerPx: tp };
+
+    // Also detect Maker limit reduce-only take-profit / stop orders placed directly on the book.
+    for (const ord of pendings) {
+      if (!ord || String(ord.instId || '').trim().toUpperCase() !== posInst) continue;
+      if (ord.tdMode && pos.mgnMode && String(ord.tdMode).toLowerCase() !== pos.mgnMode) continue;
+      const isReduceOnly = String(ord.reduceOnly || '').toLowerCase() === 'true';
+      const dir = algoDirection(ord);
+      if (!isReduceOnly && (!ord.posSide || String(ord.posSide).toLowerCase() === 'net')) continue;
+      if (dir && dir !== pos.direction) continue;
+      // Only closing side orders qualify as TP/SL.
+      const side = String(ord.side || '').toLowerCase();
+      const isClosingSide = (pos.direction === '做多' && side === 'sell') || (pos.direction === '做空' && side === 'buy');
+      if (!isClosingSide) continue;
+      const px = num(ord.px);
+      if (px === null || px <= 0) continue;
+      if (pos.avgPx && pos.avgPx > 0) {
+        const isProfitSide = pos.direction === '做多' ? px > pos.avgPx : px < pos.avgPx;
+        if (isProfitSide) addUniquePrice(tpPrices, px);
+      } else {
+        addUniquePrice(tpPrices, px);
+      }
+    }
+
+    return {
+      ...pos,
+      slTriggerPx: slPrices[0] ?? null,
+      tpTriggerPx: tpPrices[0] ?? null,
+      slPrices,
+      tpPrices,
+    };
+  });
+}
+
+export function findLivePositionForTrade(trade, livePositions) {
+  if (!trade || !Array.isArray(livePositions) || !livePositions.length) return null;
+  const assetKey = normalizeAssetKey(trade.asset || trade.symbol || '');
+  if (!assetKey) return null;
+  return livePositions.find(pos =>
+    normalizeAssetKey(pos.instId || pos.symbol) === assetKey &&
+    (!trade.direction || !pos.direction || trade.direction === pos.direction),
+  ) || null;
+}
+
+export function sumOkxLiveUpl(livePositions) {
+  if (!Array.isArray(livePositions) || !livePositions.length) return null;
+  let total = 0;
+  let hasAny = false;
+  for (const pos of livePositions) {
+    const upl = num(pos?.upl);
+    if (upl !== null) {
+      total += upl;
+      hasAny = true;
+    }
+  }
+  return hasAny ? Number(total.toFixed(2)) : null;
+}
+
+export function overlayOkxLiveOnHoldings(rows, livePositions) {
+  const list = Array.isArray(rows) ? rows : [];
+  if (!list.length || !Array.isArray(livePositions) || !livePositions.length) return list;
+
+  return list.map(row => {
+    const live = findLivePositionForTrade(row, livePositions);
+    if (!live) return row;
+
+    const liveMargin = num(live.margin) ?? row.margin;
+    const liveLeverage = num(live.lever) ?? row.leverage;
+    const liveNotional = num(live.notionalUsd)
+      ?? (liveMargin !== null && liveLeverage !== null ? liveMargin * liveLeverage : row.notional);
+    const liveEntry = num(live.avgPx) ?? row.entryPrice;
+
+    const next = {
+      ...row,
+      margin: liveMargin,
+      leverage: liveLeverage,
+      notional: liveNotional,
+      entryPrice: liveEntry,
+      okxLiveSynced: true,
+      okxSl: live.slTriggerPx ?? null,
+      okxTp: live.tpTriggerPx ?? null,
+      okxSlPrices: Array.isArray(live.slPrices) ? live.slPrices : [],
+      okxTpPrices: Array.isArray(live.tpPrices) ? live.tpPrices : [],
+      okxUpl: live.upl ?? null,
+    };
+
+    if (live.tpTriggerPx !== null && live.tpTriggerPx !== undefined) {
+      next.takeProfit = String(live.tpTriggerPx);
+    }
+
+    if (live.slTriggerPx !== null && live.slTriggerPx !== undefined && liveNotional && liveEntry) {
+      const slText = String(live.slTriggerPx);
+      const stopPnl = computeStopPnl({
+        direction: row.direction,
+        notional: liveNotional,
+        entryPrice: liveEntry,
+        stop: slText,
+      });
+      if (stopPnl !== null) {
+        const info = classifyStopPnl('', { fallbackStopPnl: stopPnl, hasStopLevel: true });
+        next.stop = slText;
+        next.stopPnl = info.stopPnl;
+        next.risk = info.risk;
+        next.lockedProfit = info.lockedProfit;
+        next.stopStatus = info.status;
+        next.autoComputed = true;
+        next.estimated = true;
+        next.warning = info.warning;
+        next.slNeedsCheck = false;
+      }
+    }
+
+    return next;
   });
 }
 
