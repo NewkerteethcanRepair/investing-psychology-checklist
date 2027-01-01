@@ -5,6 +5,8 @@ import { credentials } from '../src/composables/account.mjs';
 import { parseJournal } from '../src/composables/cloudJournal.mjs';
 import { parsePositionCsv } from '../src/composables/journalIngestion.mjs';
 import {
+  attachAlgoOrdersToLivePositions,
+  computeOkxLeverageSummary,
   extractBaseSymbol,
   friendlyOkxError,
   mapOkxBalance,
@@ -96,6 +98,62 @@ assert.equal(live[0].margin, 380);
 assert.equal(live[1].symbol, 'ETH');
 assert.equal(live[1].direction, '做多');
 assert.equal(live[1].margin, 1066.83);
+
+// 1b. Attach pending OKX TP/SL algo orders (conditional + oco, hedge + net mode)
+const liveWithAlgo = attachAlgoOrdersToLivePositions(live, [
+  {
+    instId: 'ETH-USDT-SWAP',
+    tdMode: 'cross',
+    posSide: 'long',
+    ordType: 'oco',
+    closeFraction: '1',
+    slTriggerPx: '3050',
+    tpTriggerPx: '3600',
+    cTime: '1764551000000',
+  },
+  {
+    instId: 'BTC-USDT-SWAP',
+    tdMode: 'isolated',
+    posSide: 'net',
+    side: 'buy',
+    ordType: 'conditional',
+    slTriggerPx: '98000',
+    tpTriggerPx: '',
+    cTime: '1764555000000',
+  },
+]);
+assert.equal(liveWithAlgo.find(p => p.symbol === 'ETH').slTriggerPx, 3050);
+assert.equal(liveWithAlgo.find(p => p.symbol === 'ETH').tpTriggerPx, 3600);
+assert.equal(liveWithAlgo.find(p => p.symbol === 'BTC').slTriggerPx, 98000);
+assert.equal(liveWithAlgo.find(p => p.symbol === 'BTC').tpTriggerPx, null);
+
+// 1c. Effective leverage summary (total notional / account equity vs 3x limit)
+const levSafe = computeOkxLeverageSummary(
+  [{ notionalUsd: 100 }, { notionalUsd: 900 }, { notionalUsd: 3000 }],
+  { totalEq: 2416.19 },
+  3,
+);
+assert.equal(levSafe.totalNotional, 4000);
+assert.equal(levSafe.ratio, 1.66);
+assert.equal(levSafe.level, 'safe');
+
+const levWarn = computeOkxLeverageSummary(
+  [{ margin: 1000, lever: 6 }],
+  { totalEq: 2400 },
+  3,
+);
+assert.equal(levWarn.totalNotional, 6000);
+assert.equal(levWarn.ratio, 2.5);
+assert.equal(levWarn.level, 'warn');
+
+const levDanger = computeOkxLeverageSummary(
+  [{ notionalUsd: 8000 }],
+  { totalEq: 2400 },
+  3,
+);
+assert.equal(levDanger.ratio, 3.33);
+assert.equal(levDanger.level, 'danger');
+assert.equal(levDanger.percent, 100);
 
 // 2. Live position matching against open manual decisions
 const matchedLive = matchLivePositionsToDecisions(live, [
@@ -316,6 +374,24 @@ globalThis.fetch = async (url, options = {}) => {
   if (u.pathname === '/api/v5/account/positions') {
     return Response.json({ code: '0', msg: '', data: okxLiveMock });
   }
+  if (u.pathname === '/api/v5/trade/orders-algo-pending') {
+    return Response.json({
+      code: '0',
+      msg: '',
+      data: [
+        {
+          instId: 'ETH-USDT-SWAP',
+          tdMode: 'cross',
+          posSide: 'long',
+          ordType: 'oco',
+          closeFraction: '1',
+          slTriggerPx: '3120',
+          tpTriggerPx: '3650',
+          cTime: '1766286000000',
+        },
+      ],
+    });
+  }
   if (u.pathname === '/api/v5/account/positions-history') {
     return Response.json({ code: '0', msg: '', data: okxHistoryMock });
   }
@@ -375,6 +451,8 @@ assert.equal(saved.data.configured, true);
 assert.equal(saved.data.apiKeyMask, 'okx-****5678');
 assert.equal(saved.data.sync.added, 1);
 assert.equal(saved.data.sync.livePositions.length, 1);
+assert.equal(saved.data.sync.livePositions[0].slTriggerPx, 3120);
+assert.equal(saved.data.sync.livePositions[0].tpTriggerPx, 3650);
 assert.equal(saved.data.sync.accountEquity.totalEq, 9800.5);
 assert.ok(okxRequests.every(r => r.simulated === '1'));
 

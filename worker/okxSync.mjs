@@ -7,6 +7,7 @@
 import { sessionUser } from './auth.mjs';
 import { commit, load } from './journal.mjs';
 import {
+  attachAlgoOrdersToLivePositions,
   friendlyOkxError,
   mapOkxBalance,
   mapOkxLivePositions,
@@ -318,12 +319,13 @@ export async function syncOkxForOwner(env, owner, creds, { pages = 2, liveOnly =
   const syncedAt = new Date().toISOString();
 
   try {
-    const [balanceRows, positionRows] = await Promise.all([
+    const [balanceRows, positionRows, algoRows] = await Promise.all([
       okxPrivateGet(creds, '/api/v5/account/balance', env),
       okxPrivateGet(creds, '/api/v5/account/positions', env),
+      okxPrivateGet(creds, '/api/v5/trade/orders-algo-pending?ordType=conditional,oco', env).catch(() => []),
     ]);
     const accountEquity = mapOkxBalance(balanceRows, syncedAt);
-    const livePositions = mapOkxLivePositions(positionRows);
+    const livePositions = attachAlgoOrdersToLivePositions(mapOkxLivePositions(positionRows), algoRows);
 
     if (liveOnly) {
       await writeSyncState(env.DB, owner, {

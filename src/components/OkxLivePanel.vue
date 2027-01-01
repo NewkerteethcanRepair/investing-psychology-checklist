@@ -107,6 +107,59 @@
           class="okx-live-error"
         />
 
+        <div
+          v-if="leverageSummary.ratio !== null && positions.length"
+          class="okx-leverage-bar"
+          :class="`okx-leverage-bar--${leverageSummary.level}`"
+        >
+          <div class="okx-leverage-top">
+            <div class="okx-leverage-main">
+              <span class="okx-leverage-label">总有效杠杆（总名义 / 账户权益）</span>
+              <strong
+                class="okx-leverage-value"
+                :class="`is-${leverageSummary.level}`"
+              >
+                {{ leverageSummary.ratio.toFixed(2) }}×
+              </strong>
+              <span class="okx-leverage-limit">/ {{ leverageSummary.limit }}× 上限</span>
+            </div>
+            <div class="okx-leverage-meta">
+              <span>总名义 {{ formatAmount(leverageSummary.totalNotional) }} USDT ÷ 权益 {{ formatAmount(leverageSummary.equity) }} USDT</span>
+              <el-tag
+                :type="leverageSummary.level === 'danger' ? 'danger' : leverageSummary.level === 'warn' ? 'warning' : 'success'"
+                :effect="leverageSummary.level === 'danger' ? 'dark' : 'light'"
+                size="small"
+                round
+              >
+                {{ leverageStatusLabel }}
+              </el-tag>
+            </div>
+          </div>
+          <el-progress
+            :percentage="leverageSummary.percent"
+            :status="leverageSummary.level === 'danger' ? 'exception' : leverageSummary.level === 'warn' ? 'warning' : 'success'"
+            :stroke-width="8"
+            :show-text="false"
+          />
+          <el-alert
+            v-if="leverageSummary.level === 'danger'"
+            type="error"
+            effect="dark"
+            show-icon
+            :closable="false"
+            class="okx-leverage-alert"
+            :title="`高杠杆预警：当前总名义仓位已达账户权益的 ${leverageSummary.ratio.toFixed(2)} 倍，超出 ${leverageSummary.limit} 倍风控红线！请立即减仓降杠杆，切勿继续加仓。`"
+          />
+          <el-alert
+            v-else-if="leverageSummary.level === 'warn'"
+            type="warning"
+            show-icon
+            :closable="false"
+            class="okx-leverage-alert"
+            :title="`接近 3× 红线：当前总有效杠杆 ${leverageSummary.ratio.toFixed(2)}×（剩余可加名义空间约 ${formatAmount(Math.max(0, leverageSummary.equity * leverageSummary.limit - leverageSummary.totalNotional))} USDT），请谨慎控制仓位。`"
+          />
+        </div>
+
         <p
           v-if="!positions.length"
           class="okx-live-empty"
@@ -173,6 +226,16 @@
                   {{ formatSigned(pos.upl) }}
                   <small v-if="pos.uplRatio != null">({{ formatPct(pos.uplRatio) }})</small>
                 </strong>
+              </div>
+              <div class="okx-metric">
+                <span>OKX 止损 SL</span>
+                <strong :class="{ 'okx-no-sl': pos.slTriggerPx == null }">
+                  {{ pos.slTriggerPx != null ? formatPrice(pos.slTriggerPx) : '暂未挂单' }}
+                </strong>
+              </div>
+              <div class="okx-metric">
+                <span>OKX 止盈 TP</span>
+                <strong>{{ pos.tpTriggerPx != null ? formatPrice(pos.tpTriggerPx) : '暂未挂单' }}</strong>
               </div>
             </div>
 
@@ -283,7 +346,11 @@
 import { computed } from 'vue';
 import { ElMessage } from 'element-plus';
 import { okxLive } from '../composables/okxLive.mjs';
-import { extractBaseSymbol, matchLivePositionsToDecisions } from '../composables/okxSync.mjs';
+import {
+  computeOkxLeverageSummary,
+  extractBaseSymbol,
+  matchLivePositionsToDecisions,
+} from '../composables/okxSync.mjs';
 import { auditPositions } from '../composables/positionMatches.mjs';
 import { journalNav } from '../composables/journalNavigation';
 
@@ -302,6 +369,16 @@ const positions = computed(() =>
 );
 
 const unloggedCount = computed(() => positions.value.filter(p => !p.matchedDecisionId).length);
+
+const leverageSummary = computed(() =>
+  computeOkxLeverageSummary(okxLive.livePositions, okxLive.accountEquity, 3),
+);
+
+const leverageStatusLabel = computed(() => {
+  if (leverageSummary.value.level === 'danger') return '已超 3× 红线！';
+  if (leverageSummary.value.level === 'warn') return '接近 3× 上限';
+  return '安全（3× 以内）';
+});
 
 const allPendingClosures = computed(() => {
   const sourceRecords = props.audit?.positions?.length ? props.audit.positions : props.records;
@@ -379,11 +456,13 @@ function fillDecision(pos) {
     entryPrice: pos.avgPx,
     leverage: pos.lever,
     investment: pos.margin,
+    stop: pos.slTriggerPx,
+    takeProfit: pos.tpTriggerPx,
     occurred: pos.cTime,
     timing: 'after',
     sourceLabel: 'okx-live',
   });
-  ElMessage.success(`已将 OKX ${pos.symbol} ${pos.direction} 持仓填入开仓表单`);
+  ElMessage.success(`已将 OKX ${pos.symbol} ${pos.direction} 持仓与止盈止损自动填入表单`);
 }
 
 function inspectDecision(tradeId) {
@@ -501,6 +580,70 @@ async function handleSyncAll() {
 .okx-live-error {
   margin-top: 10px;
 }
+.okx-leverage-bar {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--el-border-color-lighter);
+  background: var(--el-fill-color-lighter);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.okx-leverage-bar--warn {
+  border-color: var(--el-color-warning-light-3);
+  background: var(--el-color-warning-light-9);
+}
+.okx-leverage-bar--danger {
+  border-color: var(--el-color-danger);
+  background: var(--el-color-danger-light-9);
+}
+.okx-leverage-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  flex-wrap: wrap;
+}
+.okx-leverage-main {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.okx-leverage-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+.okx-leverage-value {
+  font-size: 20px;
+  line-height: 1.1;
+}
+.okx-leverage-value.is-safe {
+  color: var(--el-color-success);
+}
+.okx-leverage-value.is-warn {
+  color: var(--el-color-warning-dark-2, var(--el-color-warning));
+}
+.okx-leverage-value.is-danger {
+  color: var(--el-color-danger);
+}
+.okx-leverage-limit {
+  font-size: 12.5px;
+  color: var(--el-text-color-secondary);
+}
+.okx-leverage-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--el-text-color-secondary);
+}
+.okx-leverage-alert {
+  margin-top: 2px;
+}
 .okx-live-empty {
   margin: 10px 0 2px;
   font-size: 12.5px;
@@ -564,6 +707,10 @@ async function handleSyncAll() {
 }
 .is-loss {
   color: var(--el-color-danger) !important;
+}
+.okx-no-sl {
+  color: var(--el-color-warning) !important;
+  font-weight: 500;
 }
 .okx-pos-footer {
   display: flex;

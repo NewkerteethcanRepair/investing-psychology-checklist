@@ -57,14 +57,14 @@
         class="holdings-section"
       >
         <div class="section-subhead">
-          <span>持仓明细</span>
-          <small>支持移动止损保本 / 锁盈（+金额或高于成本止损价）；未填止损将按裸露保证金提醒</small>
+          <span>持仓因子快照与止损状态</span>
+          <small>实时仓位与保证金以上方 OKX 实时持仓为准，这里聚焦开仓因子快照与止损风控</small>
         </div>
         <div class="holding-list">
           <article
             v-for="row in portfolio.rows"
             :key="row.id"
-            class="holding-card"
+            class="holding-card holding-card--compact"
             :class="{
               'holding-card--warn': Boolean(row.warning),
               'holding-card--locked': row.stopStatus === 'locked' || row.stopStatus === 'breakeven',
@@ -99,7 +99,7 @@
                   size="small"
                   effect="light"
                 >
-                  移动锁盈
+                  锁盈 +{{ showAmount(row.lockedProfit) }}
                 </el-tag>
                 <el-tag
                   v-else-if="row.stopStatus === 'breakeven'"
@@ -108,6 +108,22 @@
                   effect="plain"
                 >
                   已保本
+                </el-tag>
+                <el-tag
+                  v-else-if="Number.isFinite(row.risk)"
+                  type="info"
+                  size="small"
+                  effect="plain"
+                >
+                  SL 亏 {{ showAmount(row.risk) }}
+                </el-tag>
+                <el-tag
+                  v-else-if="Number.isFinite(row.margin)"
+                  type="warning"
+                  size="small"
+                  effect="light"
+                >
+                  未设止损（裸露 {{ showAmount(row.margin) }}）
                 </el-tag>
                 <el-tag
                   v-if="row.realizedPnl !== null && row.realizedPnl < 0"
@@ -126,22 +142,6 @@
                   已锁盈 +{{ showAmount(row.realizedPnl) }}
                 </el-tag>
                 <el-tag
-                  v-else-if="row.realizedPnl === 0"
-                  type="info"
-                  size="small"
-                  effect="plain"
-                >
-                  减仓保本
-                </el-tag>
-                <el-tag
-                  v-if="row.warning"
-                  type="warning"
-                  size="small"
-                  effect="light"
-                >
-                  {{ row.warning }}
-                </el-tag>
-                <el-tag
                   v-else-if="row.slNeedsCheck"
                   type="info"
                   size="small"
@@ -158,54 +158,6 @@
               >
                 定位卡片
               </el-button>
-            </div>
-            <div class="holding-metrics">
-              <div class="holding-metric">
-                <small>保证金</small>
-                <b>{{ showAmount(row.margin) }}</b>
-              </div>
-              <div class="holding-metric">
-                <small>名义仓位</small>
-                <b>{{ showAmount(row.notional) }}</b>
-              </div>
-              <div class="holding-metric">
-                <small>{{ row.entryPrice ? '入场 / 止损 SL' : '止损位 SL' }}</small>
-                <b>{{ row.entryPrice ? `${row.entryPrice} / ${row.stop || '未填'}` : (row.stop || stopFallbackLabel(row)) }}</b>
-              </div>
-              <div class="holding-metric">
-                <small>{{ stopMetricLabel(row) }}{{ row.estimated ? '（自动估算）' : '' }}</small>
-                <b
-                  v-if="row.stopStatus === 'locked'"
-                  class="metric-locked"
-                >+{{ showAmount(row.lockedProfit) }}</b>
-                <b
-                  v-else-if="row.stopStatus === 'breakeven'"
-                  class="metric-breakeven"
-                >0.00 USDT（保本）</b>
-                <b
-                  v-else-if="Number.isFinite(row.risk)"
-                  class="metric-risk"
-                >{{ showAmount(row.risk) }}</b>
-                <b
-                  v-else-if="Number.isFinite(row.margin)"
-                  class="metric-unprotected"
-                >未设止损（裸露 {{ showAmount(row.margin) }}）</b>
-                <b v-else>待补充</b>
-              </div>
-              <div
-                v-if="row.realizedPnl !== null"
-                class="holding-metric holding-metric--wide"
-              >
-                <small>
-                  减仓已锁定{{ Number.isFinite(row.stopPnl) ? ' / 若剩仓触及 SL 整笔合计' : '' }}
-                </small>
-                <b :class="row.realizedPnl < 0 ? 'metric-risk' : row.realizedPnl > 0 ? 'metric-locked' : 'metric-breakeven'">
-                  {{ row.realizedPnl < 0 ? '已锁亏 ' : row.realizedPnl > 0 ? '已锁盈 ' : '保本 ' }}{{ showSignedStop(row.realizedPnl) }}
-                  <template v-if="Number.isFinite(row.stopPnl)">
-                    · 整笔合计 {{ showSignedStop(row.realizedPnl + row.stopPnl) }}
-                  </template>
-                </b>
-              </div>
             </div>
             <SymbolFactorStrip
               mode="holding"
@@ -562,18 +514,6 @@ function formatNetExposure(summary) {
   const dirLabel = summary.netNotional > 0 ? '净多' : '净空';
   const pctText = Number.isFinite(summary.netExposurePct) ? ` (${Math.round(summary.netExposurePct)}%)` : '';
   return `${dirLabel} ${formatCompact(absNet)}${pctText}`;
-}
-
-function stopFallbackLabel(row) {
-  if (row.stopStatus === 'locked') return '按金额锁盈';
-  if (row.stopStatus === 'breakeven') return '已移保本';
-  return Number.isFinite(row.stopPnl) ? '按金额控损' : '未填';
-}
-
-function stopMetricLabel(row) {
-  if (row.stopStatus === 'locked') return 'SL 保底盈利';
-  if (row.stopStatus === 'breakeven') return 'SL 预计结果';
-  return 'SL 预计亏损';
 }
 
 function showSignedStop(value) {

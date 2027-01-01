@@ -78,6 +78,17 @@ export function mapOkxLivePosition(raw) {
   const fundingFee = num(raw.fundingFee);
   const realizedPnl = num(raw.realizedPnl);
 
+  let slTriggerPx = null;
+  let tpTriggerPx = null;
+  if (Array.isArray(raw.closeOrderAlgo)) {
+    for (const algo of raw.closeOrderAlgo) {
+      const sl = num(algo?.slTriggerPx);
+      const tp = num(algo?.tpTriggerPx);
+      if (slTriggerPx === null && sl !== null && sl > 0) slTriggerPx = sl;
+      if (tpTriggerPx === null && tp !== null && tp > 0) tpTriggerPx = tp;
+    }
+  }
+
   return {
     posId: String(raw.posId || `${instId}:${raw.posSide || 'net'}:${raw.mgnMode || 'cross'}`),
     instId,
@@ -96,12 +107,57 @@ export function mapOkxLivePosition(raw) {
     upl,
     uplRatio,
     liqPx: liqPx !== null && liqPx > 0 ? liqPx : null,
+    slTriggerPx,
+    tpTriggerPx,
     fee,
     fundingFee,
     realizedPnl,
     cTime: parseOkxTimestamp(raw.cTime),
     uTime: parseOkxTimestamp(raw.uTime),
   };
+}
+
+function algoDirection(algo) {
+  const posSide = String(algo?.posSide || '').toLowerCase();
+  if (posSide === 'long') return '做多';
+  if (posSide === 'short') return '做空';
+  const side = String(algo?.side || '').toLowerCase();
+  // In net (one-way) mode, closing a long is a sell order, closing a short is a buy order.
+  if (side === 'sell') return '做多';
+  if (side === 'buy') return '做空';
+  return '';
+}
+
+export function attachAlgoOrdersToLivePositions(livePositions, algoOrders) {
+  const positions = Array.isArray(livePositions) ? livePositions : [];
+  const orders = Array.isArray(algoOrders) ? algoOrders : [];
+  if (!positions.length || !orders.length) return positions;
+
+  // Prefer full-position TP/SL (closeFraction === '1' or empty sz), then newest first.
+  const ranked = [...orders].sort((a, b) => {
+    const aFull = String(a?.closeFraction || '') === '1' || !a?.sz ? 1 : 0;
+    const bFull = String(b?.closeFraction || '') === '1' || !b?.sz ? 1 : 0;
+    if (bFull !== aFull) return bFull - aFull;
+    return Number(b?.cTime || 0) - Number(a?.cTime || 0);
+  });
+
+  return positions.map(pos => {
+    let sl = pos.slTriggerPx ?? null;
+    let tp = pos.tpTriggerPx ?? null;
+    for (const algo of ranked) {
+      if (!algo || String(algo.instId || '').trim() !== pos.instId) continue;
+      if (algo.tdMode && String(algo.tdMode).toLowerCase() !== pos.mgnMode) continue;
+      const dir = algoDirection(algo);
+      if (dir && dir !== pos.direction) continue;
+      const algoSl = num(algo.slTriggerPx);
+      const algoTp = num(algo.tpTriggerPx);
+      if (sl === null && algoSl !== null && algoSl > 0) sl = algoSl;
+      if (tp === null && algoTp !== null && algoTp > 0) tp = algoTp;
+      if (sl !== null && tp !== null) break;
+    }
+    if (sl === pos.slTriggerPx && tp === pos.tpTriggerPx) return pos;
+    return { ...pos, slTriggerPx: sl, tpTriggerPx: tp };
+  });
 }
 
 export function mapOkxLivePositions(rows) {
@@ -300,6 +356,39 @@ export function mergeSyncedPositions(existingTrades, incomingTrades) {
     changed: [...changed.values()],
     added,
     updated,
+  };
+}
+
+export function computeOkxLeverageSummary(livePositions, accountEquity, maxLeverage = 3) {
+  const list = Array.isArray(livePositions) ? livePositions : [];
+  let totalNotional = 0;
+  let totalMargin = 0;
+  for (const pos of list) {
+    if (!pos) continue;
+    const margin = num(pos.margin);
+    const lever = num(pos.lever);
+    const notional = num(pos.notionalUsd);
+    if (margin !== null && margin > 0) totalMargin += margin;
+    if (notional !== null && notional > 0) {
+      totalNotional += notional;
+    } else if (margin !== null && margin > 0) {
+      totalNotional += margin * (lever !== null && lever > 0 ? lever : 1);
+    }
+  }
+  const equity = num(accountEquity?.totalEq) ?? num(accountEquity?.usdtEq);
+  const ratio = equity !== null && equity > 0 ? totalNotional / equity : null;
+  const limit = Number.isFinite(Number(maxLeverage)) && Number(maxLeverage) > 0 ? Number(maxLeverage) : 3;
+  let level = 'safe';
+  if (ratio !== null && ratio > limit) level = 'danger';
+  else if (ratio !== null && ratio > limit * (2 / 3)) level = 'warn';
+  return {
+    totalNotional: Number(totalNotional.toFixed(2)),
+    totalMargin: Number(totalMargin.toFixed(2)),
+    equity: equity !== null && equity > 0 ? Number(equity.toFixed(2)) : null,
+    ratio: ratio !== null ? Number(ratio.toFixed(2)) : null,
+    limit,
+    level,
+    percent: ratio !== null ? Math.min(100, Math.round((ratio / limit) * 100)) : 0,
   };
 }
 

@@ -264,26 +264,49 @@
     </div>
 
     <div
+      v-if="isEntry && hasExitPlanValues"
+      class="exit-auto-summary"
+      data-entry-exits-summary
+    >
+      <span class="exit-auto-label">止盈止损（自动读取/估算）</span>
+      <span
+        v-if="form.plan.stop || form.plan.riskAtStop"
+        class="exit-auto-chip is-sl"
+      >
+        SL {{ form.plan.stop || '未设价' }}<template v-if="form.plan.riskAtStop">（预计 {{ form.plan.riskAtStop }}）</template>
+      </span>
+      <span
+        v-if="form.plan.takeProfit || form.plan.profitAtTake"
+        class="exit-auto-chip is-tp"
+      >
+        TP {{ form.plan.takeProfit || '未设价' }}<template v-if="form.plan.profitAtTake">（预计 {{ form.plan.profitAtTake }}）</template>
+      </span>
+    </div>
+
+    <details
       v-if="isEntry"
-      class="holding-fields exit-plan-inputs"
+      class="quick-detail exit-plan-fold"
       data-entry-exits
     >
-      <label
-        v-for="(cfg, name) in exitPlanFields"
-        :key="name"
-        class="field"
-        :class="cfg[3] || ''"
-      >
-        <span>{{ cfg[0] }}（选填）</span>
-        <input
-          v-model="form.plan[name]"
-          :name="name"
-          maxlength="300"
-          :placeholder="cfg[1]"
-          @input="onPlanFieldInput(name)"
+      <summary>手动填写 / 调整止盈止损（OKX 挂单时会自动读取，无需手填）</summary>
+      <div class="holding-fields exit-plan-inputs">
+        <label
+          v-for="(cfg, name) in exitPlanFields"
+          :key="name"
+          class="field"
+          :class="cfg[3] || ''"
         >
-      </label>
-    </div>
+          <span>{{ cfg[0] }}（选填）</span>
+          <input
+            v-model="form.plan[name]"
+            :name="name"
+            maxlength="300"
+            :placeholder="cfg[1]"
+            @input="onPlanFieldInput(name)"
+          >
+        </label>
+      </div>
+    </details>
 
     <div
       v-if="isEntry && sizingLines.length"
@@ -704,6 +727,10 @@ const investmentPreview = computed(() => {
   return investmentText({ investment: Number.isFinite(inv) ? inv : NaN, leverage: Number.isFinite(lev) ? lev : 1 }, symbolList.value.length);
 });
 
+const hasExitPlanValues = computed(() =>
+  Boolean(form.plan.stop || form.plan.takeProfit || form.plan.riskAtStop || form.plan.profitAtTake),
+);
+
 const formatAmount = value => Number(value).toLocaleString('zh-CN', { maximumFractionDigits: 2 });
 
 const sizingCalc = computed(() => {
@@ -1121,8 +1148,27 @@ function prefillSymbol(rawSymbol, direction = '', details = null) {
       const parsed = new Date(details.occurred);
       if (Number.isFinite(parsed.getTime())) form.occurred = localMinute(parsed);
     }
+    if ('stop' in details || 'takeProfit' in details) {
+      form.plan.stop = Number.isFinite(Number(details.stop)) && Number(details.stop) > 0
+        ? String(Number(details.stop))
+        : '';
+      form.plan.takeProfit = Number.isFinite(Number(details.takeProfit)) && Number(details.takeProfit) > 0
+        ? String(Number(details.takeProfit))
+        : '';
+      form.plan.riskAtStop = '';
+      form.plan.profitAtTake = '';
+      autoFilledRisk = true;
+      autoFilledProfit = true;
+      applyAutoSizing();
+    }
     if (details.sourceLabel) {
-      setFeedback(`已从 OKX 实时持仓填入 ${clean}（${form.direction || '待选方向'}），请补充入场依据与止损后保存。`, 'info');
+      const hasExit = Boolean(form.plan.stop || form.plan.takeProfit);
+      setFeedback(
+        hasExit
+          ? `已自动读取 OKX ${clean}（${form.direction || '待选方向'}）持仓与止盈止损，只需补充入场依据与心理状态即可保存。`
+          : `已自动读取 OKX ${clean}（${form.direction || '待选方向'}）实时持仓（OKX 暂未挂止盈止损），补充入场依据后即可保存。`,
+        'info',
+      );
     }
   }
   cache();
@@ -1314,3 +1360,32 @@ defineExpose({
   isSaving: () => saving.value,
 });
 </script>
+
+<style scoped>
+.exit-auto-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--el-fill-color-lighter);
+  font-size: 13px;
+}
+.exit-auto-label {
+  color: var(--el-text-color-secondary);
+  font-size: 12.5px;
+}
+.exit-auto-chip {
+  font-weight: 600;
+}
+.exit-auto-chip.is-sl {
+  color: var(--el-color-danger);
+}
+.exit-auto-chip.is-tp {
+  color: var(--el-color-success);
+}
+.exit-plan-fold {
+  margin-top: 2px;
+}
+</style>
