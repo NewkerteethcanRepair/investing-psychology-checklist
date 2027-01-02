@@ -322,7 +322,7 @@
               {{ formatSigned(item.pos.net) }} {{ item.pos.currency }}
             </strong>
             <span class="okx-closure-time">
-              平仓于 {{ formatShortTime(item.pos.updated || item.pos.openedAt) }}
+              <template v-if="item.pos.openedAt">开仓 {{ formatShortTime(item.pos.openedAt) }} · </template>平仓 {{ formatShortTime(item.pos.updated || item.pos.openedAt) }}
             </span>
           </div>
           <div class="okx-closure-action">

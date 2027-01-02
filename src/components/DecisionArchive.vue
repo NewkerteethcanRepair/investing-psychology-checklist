@@ -187,6 +187,10 @@
             </strong>
             <small>{{ form.positionIds.length && !validLink ? '原关联 OKX 仓位已变化，当前保留原归档金额。' : '保留原记录净盈亏。' }}</small>
           </template>
+          <template v-else-if="options.length > 1">
+            <strong class="okx-pnl-status">匹配到 {{ options.length }} 笔同方向 OKX 平仓记录</strong>
+            <small>请核对上方「开仓 / 平仓时间」勾选对应记录（同一单有加减仓拆分可多选合并）。</small>
+          </template>
           <template v-else-if="liveMatch">
             <strong class="okx-pnl-status">
               持仓中<template v-if="Number.isFinite(liveMatch.upl)">（当前浮盈 <span :class="pnlTone(liveMatch.upl)">{{ formatSignedPnl(liveMatch.upl, liveMatch.ccy || 'USDT') }}</span>）</template>
@@ -464,7 +468,7 @@ import { confirmCancel, confirmSave } from '../composables/journalDialogs';
 import { exitMethods, exitMotives, legacyExitMethod, previousExitMethods, splitMethods, splitText } from '../composables/exitReview.mjs';
 import { canRecordExit, lossBudget } from '../composables/reconciliationReturns.mjs';
 import { executionChoices } from '../composables/journalDrafts.mjs';
-import { displayTime, outcomes, signedFormat } from '../composables/decisionFields.mjs';
+import { displayTime, outcomes } from '../composables/decisionFields.mjs';
 import { readBiasTags } from '../composables/reviewBiases.mjs';
 import { mindsetSummary } from '../composables/mindset.mjs';
 import { okxLive } from '../composables/okxLive.mjs';
@@ -639,9 +643,11 @@ const subtitleText = computed(() => {
 });
 
 function formatSignedPnl(value, currency = 'USDT') {
-  if (!Number.isFinite(Number(value))) return '—';
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '—';
+  const sign = n > 0 ? '+' : n < 0 ? '-' : '';
   const suffix = currency ? ` ${currency}` : '';
-  return `${signedFormat.format(Number(value))}${suffix}`;
+  return `${sign}${Math.abs(n).toFixed(2)}${suffix}`;
 }
 
 function pnlTone(value) {
@@ -652,18 +658,18 @@ function pnlTone(value) {
 
 function formatOpenedTime(ts) {
   const d = new Date(ts);
-  return Number.isFinite(d.getTime()) ? d.toLocaleString('zh-CN', { hour12: false }) : '';
+  if (!Number.isFinite(d.getTime())) return '';
+  const pad = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 function buildOptions(matches = []) {
   return matches.map(item => {
     const openText = formatOpenedTime(item.opened);
-    const closeText = item.updated
-      ? new Date(item.updated).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
-      : '';
+    const closeText = item.updated ? formatOpenedTime(item.updated) : '';
     const pnlText = formatSignedPnl(item.net, item.currency);
     const sourceTag = item.source === 'okx-api' ? 'API' : 'CSV';
-    const timeRange = closeText ? `${openText}→${closeText}` : openText;
+    const timeRange = closeText ? `开 ${openText} | 平 ${closeText}` : `开 ${openText}`;
     return {
       ...item,
       label: `${timeRange} · ${pnlText} · ${item.asset} ${item.direction} (${sourceTag})`,
@@ -698,11 +704,15 @@ async function syncOkxHistory() {
     if (typeof refreshMatchesFn === 'function') {
       options.value = buildOptions(refreshMatchesFn());
       if (!form.positionIds.length && options.value.length) {
-        const picked = options.value[0];
-        form.positionIds = [picked.id];
-        form.positionId = picked.id;
-        form.actualPnl = picked.net;
-        ElMessage.success(`已自动带入 OKX 平仓盈亏 ${formatSignedPnl(picked.net, picked.currency)}`);
+        if (options.value.length === 1 || options.value[0]?.exactPosId) {
+          const picked = options.value[0];
+          form.positionIds = [picked.id];
+          form.positionId = picked.id;
+          form.actualPnl = picked.net;
+          ElMessage.success(`已自动带入 OKX 平仓盈亏 ${formatSignedPnl(picked.net, picked.currency)}`);
+        } else {
+          ElMessage.success(`已同步 OKX，匹配到 ${options.value.length} 笔平仓记录，请在下拉中勾选`);
+        }
       } else if (options.value.length) {
         ElMessage.success('已刷新 OKX 平仓记录');
       } else {
@@ -756,7 +766,7 @@ function open(trade, onSave, { correctAmounts = false, matches = [], getMatches 
   if (!form.positionIds.length && options.value.length) {
     const picked = suggestedPositionId
       ? options.value.find(item => item.id === suggestedPositionId)
-      : (okxPnlMode.value ? options.value[0] : null);
+      : (okxPnlMode.value && (options.value.length === 1 || options.value[0]?.exactPosId) ? options.value[0] : null);
     if (picked) {
       form.positionId = picked.id;
       form.positionIds = [picked.id];

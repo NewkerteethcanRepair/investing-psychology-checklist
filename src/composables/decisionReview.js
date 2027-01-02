@@ -132,10 +132,18 @@ export function positionRecordEditorMarkup(trade, esc, parentOptions = '') {
 
 export const positionButtons = '<button type="button" class="secondary" data-action="add">加仓</button><button type="button" class="secondary" data-action="reduce">减仓</button>';
 
-function fmtNum(value, maxDigits = 2) {
+function fmtSignedTwo(value) {
   const n = Number(value);
-  if (!Number.isFinite(n)) return '';
-  return n.toLocaleString('en-US', { maximumFractionDigits: maxDigits });
+  if (!Number.isFinite(n)) return '—';
+  const sign = n > 0 ? '+' : n < 0 ? '-' : '';
+  return `${sign}${Math.abs(n).toFixed(2)}`;
+}
+
+function fmtShortDateTime(value) {
+  const d = new Date(value);
+  if (!Number.isFinite(d.getTime())) return '';
+  const pad = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 function fmtPrice(value) {
@@ -163,9 +171,9 @@ function okxSnapshotMarkup(trade, esc, allTrades = []) {
   let sizeText = '—';
   if (margin !== null) {
     const showNotional = notional !== null && Math.abs(notional - margin) > 0.05;
-    sizeText = `${fmtNum(margin, 2)} ${ccy}${showNotional ? `（名义 ${fmtNum(notional, 2)}）` : ''}`;
+    sizeText = `${Number(margin).toFixed(2)} ${ccy}${showNotional ? `（名义 ${Number(notional).toFixed(2)}）` : ''}`;
   } else if (notional !== null) {
-    sizeText = `名义 ${fmtNum(notional, 2)} ${ccy}`;
+    sizeText = `名义 ${Number(notional).toFixed(2)} ${ccy}`;
   }
 
   const entryPx = live?.avgPx ?? (Number(check.entryPrice) > 0 ? Number(check.entryPrice) : null);
@@ -179,12 +187,13 @@ function okxSnapshotMarkup(trade, esc, allTrades = []) {
   let pnlToneClass = '';
   if (live && Number.isFinite(live.upl)) {
     pnlLabel = '当前浮盈（OKX）';
-    const ratio = Number.isFinite(live.uplRatio) ? ` (${live.uplRatio > 0 ? '+' : ''}${(live.uplRatio * 100).toFixed(1)}%)` : '';
-    pnlValue = `${signedFormat.format(live.upl)} ${ccy}${ratio}`;
+    const ratio = Number.isFinite(live.uplRatio) ? ` (${live.uplRatio > 0 ? '+' : ''}${(live.uplRatio * 100).toFixed(2)}%)` : '';
+    pnlValue = `${fmtSignedTwo(live.upl)} ${ccy}${ratio}`;
     pnlToneClass = pnlClass(live.upl);
   } else if (closed) {
-    pnlLabel = 'OKX 平仓净盈亏';
-    pnlValue = `${signedFormat.format(closed.net)} ${closed.currency || 'USDT'}`;
+    const closeTime = closed.updated ? `（平仓 ${fmtShortDateTime(closed.updated)}）` : '';
+    pnlLabel = `OKX 平仓净盈亏${closeTime}`;
+    pnlValue = `${fmtSignedTwo(closed.net)} ${closed.currency || 'USDT'}`;
     pnlToneClass = pnlClass(closed.net);
   }
 

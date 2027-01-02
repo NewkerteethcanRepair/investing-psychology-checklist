@@ -526,8 +526,8 @@ const POSITION_HISTORY_TYPES = {
   '2': { label: 'Close all', closed: true },
   '3': { label: 'Liquidation', closed: true },
   '4': { label: 'Partial liquidation', closed: false },
-  '5': { label: 'ADL', closed: true },
-  '6': { label: 'Partial ADL', closed: false },
+  '5': { label: 'Partial ADL', closed: false },
+  '6': { label: 'ADL', closed: true },
 };
 
 export function mapOkxPositionHistoryToTrade(raw, scope = 'okx') {

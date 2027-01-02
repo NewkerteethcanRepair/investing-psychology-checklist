@@ -36,9 +36,9 @@ export function mountTradeList({ state, decisionCards }) {
         if (t.psychology?.positionHistory) {
           const p = t.psychology.positionHistory;
           const moneyField = n => n == null ? "未提供" : amount(n, p.currency);
-          return `<article class="panel trade-card" data-id="${esc(t.id)}"><div class="trade-name"><h3>${esc(t.asset)}</h3><span class="tag">OKX 仓位 CSV</span><span>${esc(t.direction)} · ${p.closed ? "已平仓" : esc(p.type)}</span></div>
-            <p>${esc(formatTime(p.openedAt))} → ${esc(formatTime(p.updated))}</p>
-            <strong>${p.closed ? "整笔净盈亏" : "截至导出时已实现净额"} · ${moneyField(p.net)}</strong>
+          return `<article class="panel trade-card" data-id="${esc(t.id)}"><div class="trade-name"><h3>${esc(t.asset)}</h3><span class="tag">${p.source === 'okx-api' ? 'OKX API' : 'OKX 仓位 CSV'}</span><span>${esc(t.direction)} · ${p.closed ? "已平仓" : esc(p.type)}</span></div>
+            <p>开仓 ${esc(formatTime(p.openedAt))} → 平仓 ${esc(formatTime(p.updated))}</p>
+            <strong>${p.closed ? "整笔净盈亏" : "截至同步时已实现净额"} · ${moneyField(p.net)}</strong>
             <p>平仓盈亏 ${moneyField(p.gross)} · 手续费 ${moneyField(p.fee)} · 资金费 ${moneyField(p.funding)} · 强平清算费 ${moneyField(p.liquidation)}</p>${positionReviews}</article>`;
         }
         if (t.psychology?.orderExecution) return orderExecutionMarkup(t, positionReviews);

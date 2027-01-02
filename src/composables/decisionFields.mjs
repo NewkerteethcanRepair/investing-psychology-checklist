@@ -18,7 +18,7 @@ export const exitActions = { stop: '改止损', takeProfit: '改止盈' };
 export const newBackfillActions = {entry: actions.entry, reentry: actions.reentry, ...exitActions, other: '其他'};
 export const legacyExitActions = {stopExit: exitMethods.stopExit, profitExit: exitMethods.profitExit, exit: exitMethods.exit};
 export const pnlDirections = { win: '盈利', loss: '亏损', flat: '基本持平' };
-export const signedFormat = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 8, signDisplay: 'exceptZero'});
+export const signedFormat = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 2, signDisplay: 'exceptZero'});
 export const exitPlanFields = {
   stop: ['止损位 SL', '价格或百分比，如 58000 或 -5%', true],
   riskAtStop: ['SL 预计亏损', '自动计算或手填，如 20 USDT', true],
