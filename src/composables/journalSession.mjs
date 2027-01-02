@@ -4,7 +4,7 @@
 import { canAttachPositionReview, changesPosition, parentTradeId } from './positionReviews.mjs';
 import { validateOrderHistory, orderHistoryFromTrades, mergePositionCsv } from './journalIngestion.mjs';
 import { overlappingExecutions, reconcileExecutions, buildOrderExecutions } from './orderExecutions.mjs';
-import { positionMatches, applyMatch } from './positionMatches.mjs';
+import { positionMatches, applyMatch, linkedPositionIds } from './positionMatches.mjs';
 import { canRecordExit, tradeDirections, rememberInitialAmounts, readExpectedPnl } from './reconciliationReturns.mjs';
 import { newBackfillActions, legacyExitActions, outcomes, exitPlanFields } from './decisionFields.mjs';
 import { executionChoices } from './journalDrafts.mjs';
@@ -194,13 +194,18 @@ export function createJournalSession({
           note: fields.note || '',
         });
         nextReview.actualPnl = optionalNumber(fields.actualPnl);
-        if (fields.positionId !== review.positionId || nextReview.actualPnl !== review.actualPnl) {
-          const error = applyMatch(trade, state.trades, nextReview, fields.positionId);
+        const nextIds = Array.isArray(fields.positionIds)
+          ? fields.positionIds
+          : (fields.positionId ? [fields.positionId] : []);
+        const prevIds = linkedPositionIds(review);
+        if (JSON.stringify(nextIds) !== JSON.stringify(prevIds) || nextReview.actualPnl !== review.actualPnl) {
+          const error = applyMatch(trade, state.trades, nextReview, nextIds);
           if (error) return { ok: false, error };
         }
       } else {
         delete nextReview.actualPnl;
         delete nextReview.positionId;
+        delete nextReview.positionIds;
         next.status = 'skipped';
         next.psychology.opportunitySkipped = true;
       }
@@ -237,8 +242,12 @@ export function createJournalSession({
         });
       }
       archivedReview.actualPnl = optionalNumber(fields.actualPnl);
-      if (fields.positionId !== review.positionId || archivedReview.actualPnl !== review.actualPnl) {
-        const error = applyMatch(trade, state.trades, archivedReview, fields.positionId);
+      const nextIds = Array.isArray(fields.positionIds)
+        ? fields.positionIds
+        : (fields.positionId ? [fields.positionId] : []);
+      const prevIds = linkedPositionIds(review);
+      if (JSON.stringify(nextIds) !== JSON.stringify(prevIds) || archivedReview.actualPnl !== review.actualPnl) {
+        const error = applyMatch(trade, state.trades, archivedReview, nextIds);
         if (error) return { ok: false, error };
       }
     }
@@ -321,7 +330,7 @@ export function createJournalSession({
         return { ok: false, error: '请选择补录操作。' };
       }
       if (sourceId) {
-        if (!source || state.trades.some(t => t.psychology?.processReview?.positionId === source.id)) {
+        if (!source || state.trades.some(t => linkedPositionIds(t.psychology?.processReview).includes(source.id))) {
           return { ok: false, error: '仓位已更新或已关联，请返回重新检查。' };
         }
         if (!['entry', 'reentry'].includes(fields.action) || fields.outcome === 'noTrade') {

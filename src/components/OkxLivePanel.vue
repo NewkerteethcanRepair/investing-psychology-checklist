@@ -327,15 +327,15 @@
           </div>
           <div class="okx-closure-action">
             <el-button
-              v-if="item.status === 'pending' && item.candidates.length"
+              v-if="item.status === 'pending' && item.unarchivedCandidates.length"
               type="primary"
               size="small"
               @click="archiveMatchedClosure(item)"
             >
-              带入盈亏复盘归档
+              去复盘
             </el-button>
             <el-button
-              v-else
+              v-else-if="item.status === 'missing'"
               type="warning"
               plain
               size="small"
@@ -393,16 +393,21 @@ const allPendingClosures = computed(() => {
   if (!Array.isArray(sourceRecords) || !sourceRecords.length) return [];
   const cutoff = Date.now() - RECENT_CLOSURE_WINDOW_MS;
   return auditPositions(sourceRecords, props.audit?.decisions || []).rows
+    .map(row => ({
+      ...row,
+      unarchivedCandidates: (row.candidates || []).filter(t => !t.psychology?.processReview?.archivedAt),
+      symbol: extractBaseSymbol(row.record.asset),
+    }))
     .filter(row => {
-      if (row.status !== 'pending' && row.status !== 'missing') return false;
+      if (row.status === 'pending') {
+        if (!row.unarchivedCandidates.length) return false;
+      } else if (row.status !== 'missing') {
+        return false;
+      }
       const closedAt = Date.parse(row.pos?.updated || row.pos?.openedAt || '');
       return Number.isFinite(closedAt) && closedAt >= cutoff;
     })
-    .sort((a, b) => String(b.pos?.updated || b.pos?.openedAt).localeCompare(String(a.pos?.updated || a.pos?.openedAt)))
-    .map(row => ({
-      ...row,
-      symbol: extractBaseSymbol(row.record.asset),
-    }));
+    .sort((a, b) => String(b.pos?.updated || b.pos?.openedAt).localeCompare(String(a.pos?.updated || a.pos?.openedAt)));
 });
 
 const totalPendingClosures = computed(() => allPendingClosures.value.length);
@@ -486,7 +491,7 @@ function inspectDecision(tradeId) {
 }
 
 function archiveMatchedClosure(item) {
-  const target = item.candidates[0];
+  const target = item.unarchivedCandidates?.[0];
   if (!target || typeof props.audit?.archive !== 'function') return;
   props.audit.archive(target, { suggestedPositionId: item.record.id });
 }

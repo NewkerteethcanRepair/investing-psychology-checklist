@@ -131,14 +131,17 @@
           </el-button>
         </div>
         <div
-          v-if="options.length > 1 || (form.positionId && !validLink && options.length)"
+          v-if="options.length > 1 || (form.positionIds.length && !validLink && options.length)"
           class="okx-pnl-picker"
         >
           <el-select
-            :model-value="form.positionId"
+            :model-value="form.positionIds"
+            multiple
+            collapse-tags
+            collapse-tags-tooltip
             size="small"
-            placeholder="选择对应的 OKX 平仓记录"
-            @change="choose"
+            placeholder="可多选同笔交易的加减仓平仓记录（自动合并盈亏）"
+            @change="chooseMultiple"
           >
             <el-option
               v-for="item in options"
@@ -147,16 +150,33 @@
               :label="item.label"
             />
           </el-select>
+          <small class="okx-pnl-picker-hint">同一单有多次加减仓拆分平仓时，可多选合并成整笔净盈亏。</small>
         </div>
         <div class="okx-pnl-value-row">
-          <template v-if="selectedOption">
+          <template v-if="selectedOptions.length">
             <strong
               class="okx-pnl-amount"
-              :class="pnlTone(selectedOption.net)"
+              :class="pnlTone(selectedCombinedNet)"
             >
-              {{ formatSignedPnl(selectedOption.net, selectedOption.currency) }}
+              {{ formatSignedPnl(selectedCombinedNet, selectedOptions[0].currency) }}
             </strong>
-            <small>已关联 OKX 平仓记录 · 开仓于 {{ formatOpenedTime(selectedOption.opened) }}（含手续费与资金费）</small>
+            <template v-if="selectedOptions.length === 1">
+              <small>
+                开仓 {{ formatOpenedTime(selectedOptions[0].opened) }}<template v-if="selectedOptions[0].updated"> → 平仓 {{ formatOpenedTime(selectedOptions[0].updated) }}</template> · {{ selectedOptions[0].source === 'okx-api' ? 'OKX API' : 'OKX CSV' }}
+              </small>
+              <small v-if="selectedOptionBreakdown">
+                {{ selectedOptionBreakdown }}
+              </small>
+            </template>
+            <template v-else>
+              <small>已合并 {{ selectedOptions.length }} 笔 OKX 平仓记录（加减仓同单汇总，含手续费与资金费）</small>
+              <small
+                v-for="leg in selectedOptions"
+                :key="leg.id"
+              >
+                · {{ formatOpenedTime(leg.opened) }}<template v-if="leg.updated"> → {{ formatOpenedTime(leg.updated) }}</template>：{{ formatSignedPnl(leg.net, leg.currency) }}<template v-if="formatOptionBreakdown(leg)">（{{ formatOptionBreakdown(leg) }}）</template>
+              </small>
+            </template>
           </template>
           <template v-else-if="hasNumericActualPnl">
             <strong
@@ -165,7 +185,7 @@
             >
               {{ formatSignedPnl(Number(form.actualPnl), 'USD') }}
             </strong>
-            <small>{{ form.positionId && !validLink ? '原关联 OKX 仓位已变化，当前保留原归档金额。' : '保留原记录净盈亏。' }}</small>
+            <small>{{ form.positionIds.length && !validLink ? '原关联 OKX 仓位已变化，当前保留原归档金额。' : '保留原记录净盈亏。' }}</small>
           </template>
           <template v-else-if="liveMatch">
             <strong class="okx-pnl-status">
@@ -449,6 +469,7 @@ import { readBiasTags } from '../composables/reviewBiases.mjs';
 import { mindsetSummary } from '../composables/mindset.mjs';
 import { okxLive } from '../composables/okxLive.mjs';
 import { findLivePositionForTrade } from '../composables/okxSync.mjs';
+import { linkedPositionIds, sumPositionNets } from '../composables/positionMatches.mjs';
 
 const emptyFields = () => ({
   execution: '',
@@ -462,6 +483,7 @@ const emptyFields = () => ({
   note: '',
   actualPnl: '',
   positionId: '',
+  positionIds: [],
 });
 
 const visible = ref(false);
@@ -489,7 +511,31 @@ let save = null;
 let refreshMatchesFn = null;
 
 const okxPnlMode = computed(() => Boolean(okxLive.configured));
-const selectedOption = computed(() => options.value.find(item => item.id === form.positionId) || null);
+const selectedOptions = computed(() => {
+  const ids = form.positionIds.length ? form.positionIds : (form.positionId ? [form.positionId] : []);
+  const byId = new Map(options.value.map(item => [item.id, item]));
+  return ids.map(id => byId.get(id)).filter(Boolean);
+});
+const selectedCombinedNet = computed(() => (
+  selectedOptions.value.length === 1
+    ? selectedOptions.value[0].net
+    : sumPositionNets(selectedOptions.value)
+));
+function formatOptionBreakdown(item) {
+  if (!item) return '';
+  const parts = [];
+  if (Number.isFinite(item.gross)) parts.push(`平仓盈亏 ${formatSignedPnl(item.gross, '')}`.trim());
+  if (Number.isFinite(item.fee) && item.fee !== 0) parts.push(`手续费 ${formatSignedPnl(item.fee, '')}`.trim());
+  if (Number.isFinite(item.funding) && item.funding !== 0) parts.push(`资金费 ${formatSignedPnl(item.funding, '')}`.trim());
+  if (Number.isFinite(item.liquidation) && item.liquidation !== 0) parts.push(`清算费 ${formatSignedPnl(item.liquidation, '')}`.trim());
+  if (Number.isFinite(item.openAvgPx) && Number.isFinite(item.closeAvgPx)) {
+    parts.push(`均价 ${fmtPx(item.openAvgPx)} → ${fmtPx(item.closeAvgPx)}`);
+  }
+  return parts.join(' · ');
+}
+const selectedOptionBreakdown = computed(() => (
+  selectedOptions.value.length === 1 ? formatOptionBreakdown(selectedOptions.value[0]) : ''
+));
 const hasNumericActualPnl = computed(() => form.actualPnl !== '' && form.actualPnl !== null && Number.isFinite(Number(form.actualPnl)));
 const liveMatch = computed(() => (
   okxPnlMode.value && currentTrade.value
@@ -558,7 +604,12 @@ const archiveContext = computed(() => {
 });
 
 const split = computed(() => splitMethods[form.method]);
-const validLink = computed(() => options.value.some(item => item.id === form.positionId && item.net === form.actualPnl));
+const validLink = computed(() => {
+  const ids = form.positionIds.length ? form.positionIds : (form.positionId ? [form.positionId] : []);
+  if (!ids.length) return false;
+  if (selectedOptions.value.length !== ids.length) return false;
+  return Number.isFinite(Number(form.actualPnl)) && Math.abs(selectedCombinedNet.value - Number(form.actualPnl)) <= 1e-4;
+});
 const availableExecutionChoices = computed(() => Object.fromEntries(
   Object.entries(executionChoices).filter(([key]) => !wasExecuted.value || key !== 'skipped'),
 ));
@@ -589,7 +640,8 @@ const subtitleText = computed(() => {
 
 function formatSignedPnl(value, currency = 'USDT') {
   if (!Number.isFinite(Number(value))) return '—';
-  return `${signedFormat.format(Number(value))} ${currency || 'USDT'}`;
+  const suffix = currency ? ` ${currency}` : '';
+  return `${signedFormat.format(Number(value))}${suffix}`;
 }
 
 function pnlTone(value) {
@@ -604,16 +656,40 @@ function formatOpenedTime(ts) {
 }
 
 function buildOptions(matches = []) {
-  return matches.map(item => ({
-    ...item,
-    label: [new Date(item.opened).toLocaleString('zh-CN', { hour12: false }), item.net, item.currency, item.asset, item.direction].join(' '),
-  }));
+  return matches.map(item => {
+    const openText = formatOpenedTime(item.opened);
+    const closeText = item.updated
+      ? new Date(item.updated).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
+      : '';
+    const pnlText = formatSignedPnl(item.net, item.currency);
+    const sourceTag = item.source === 'okx-api' ? 'API' : 'CSV';
+    const timeRange = closeText ? `${openText}→${closeText}` : openText;
+    return {
+      ...item,
+      label: `${timeRange} · ${pnlText} · ${item.asset} ${item.direction} (${sourceTag})`,
+    };
+  });
 }
 
 function choose(id) {
   if (!form.positionId) manualAmount = form.actualPnl;
   form.positionId = id || '';
+  form.positionIds = id ? [id] : [];
   form.actualPnl = options.value.find(item => item.id === id)?.net ?? manualAmount;
+}
+
+function chooseMultiple(ids) {
+  const clean = Array.isArray(ids) ? [...new Set(ids.filter(Boolean))] : [];
+  if (!form.positionIds.length) manualAmount = form.actualPnl;
+  form.positionIds = clean;
+  form.positionId = clean[0] || '';
+  if (!clean.length) {
+    form.actualPnl = okxPnlMode.value ? '' : manualAmount;
+    return;
+  }
+  const byId = new Map(options.value.map(item => [item.id, item]));
+  const picked = clean.map(id => byId.get(id)).filter(Boolean);
+  form.actualPnl = picked.length === 1 ? picked[0].net : sumPositionNets(picked);
 }
 
 async function syncOkxHistory() {
@@ -621,8 +697,9 @@ async function syncOkxHistory() {
     await okxLive.syncNow({ pages: 2 });
     if (typeof refreshMatchesFn === 'function') {
       options.value = buildOptions(refreshMatchesFn());
-      if (!form.positionId && options.value.length) {
+      if (!form.positionIds.length && options.value.length) {
         const picked = options.value[0];
+        form.positionIds = [picked.id];
         form.positionId = picked.id;
         form.actualPnl = picked.net;
         ElMessage.success(`已自动带入 OKX 平仓盈亏 ${formatSignedPnl(picked.net, picked.currency)}`);
@@ -655,6 +732,7 @@ function open(trade, onSave, { correctAmounts = false, matches = [], getMatches 
   const savedChoice = draft?.execution || processReview.execution || ({ executed: 'unplanned', noTrade: 'skipped' })[processReview.outcome] || '';
   legacyOutcome.value = !savedChoice && processReview.outcome && Object.hasOwn(outcomes, processReview.outcome) ? processReview.outcome : '';
   const tags = readBiasTags(draft?.biasTags ?? processReview.biasTags);
+  const existingIds = linkedPositionIds(processReview);
   const snap = {
     execution: savedChoice || legacyOutcome.value || '',
     evidence: draft?.evidence ?? processReview.evidence ?? '',
@@ -665,24 +743,27 @@ function open(trade, onSave, { correctAmounts = false, matches = [], getMatches 
     firstPercent: exitReview?.firstPercent ?? '',
     motive: exitReview?.motive || '',
     note: exitReview?.note || '',
-    positionId: processReview.positionId || '',
+    positionId: existingIds[0] || '',
+    positionIds: [...existingIds],
     actualPnl: processReview.actualPnl ?? '',
   };
-  Object.assign(initial, snap, { biasTags: [...tags] });
-  Object.assign(form, snap, { biasTags: [...tags] });
+  Object.assign(initial, snap, { biasTags: [...tags], positionIds: [...existingIds] });
+  Object.assign(form, snap, { biasTags: [...tags], positionIds: [...existingIds] });
 
   oldMethod.value = Object.hasOwn(previousExitMethods, snap.method) ? snap.method : '';
   previousMethod.value = legacyExitMethod(trade);
   options.value = buildOptions(matches);
-  if (!form.positionId && options.value.length) {
+  if (!form.positionIds.length && options.value.length) {
     const picked = suggestedPositionId
       ? options.value.find(item => item.id === suggestedPositionId)
       : (okxPnlMode.value ? options.value[0] : null);
     if (picked) {
       form.positionId = picked.id;
+      form.positionIds = [picked.id];
       form.actualPnl = picked.net;
       if (!isArchived) {
         initial.positionId = picked.id;
+        initial.positionIds = [picked.id];
         initial.actualPnl = picked.net;
       }
     }
@@ -708,12 +789,13 @@ const reviewChanged = () => unified.value && (
   form.lesson.trim() !== initial.lesson.trim() ||
   JSON.stringify(form.biasTags) !== JSON.stringify(initial.biasTags)
 );
-const hasChanges = () => form.positionId !== initial.positionId || riskChanged() || form.actualPnl !== initial.actualPnl || exitChanged() || reviewChanged();
+const positionsChanged = () => JSON.stringify(form.positionIds) !== JSON.stringify(initial.positionIds);
+const hasChanges = () => positionsChanged() || riskChanged() || form.actualPnl !== initial.actualPnl || exitChanged() || reviewChanged();
 
 function correctionMessage() {
   const usd = value => (Number.isFinite(value) ? `${value} USD` : '未填');
   const changes = [];
-  if (form.positionId !== initial.positionId) changes.push(form.positionId ? '更新 OKX 关联' : '解除 OKX 关联');
+  if (positionsChanged()) changes.push(form.positionIds.length ? '更新 OKX 关联' : '解除 OKX 关联');
   if (riskChanged()) changes.push(`SL 预计亏损 ${usd(initial.riskAtStop)} → ${usd(riskAmount())}`);
   if (form.actualPnl !== initial.actualPnl) changes.push(`最终净盈亏 ${usd(initial.actualPnl)} → ${usd(form.actualPnl)}`);
   if (exitChanged()) changes.push('退出记录有改动');
@@ -751,7 +833,8 @@ async function submit(archiveNow = true) {
           motive: form.motive,
           note: form.note,
           actualPnl: form.actualPnl,
-          positionId: form.positionId || undefined,
+          positionId: form.positionIds[0] || undefined,
+          positionIds: [...form.positionIds],
         } : {}),
       };
       error.value = await save(fields);
@@ -768,7 +851,8 @@ async function submit(archiveNow = true) {
       note: form.note,
       actualPnl: form.actualPnl,
     };
-    fields.positionId = form.positionId || undefined;
+    fields.positionId = form.positionIds[0] || undefined;
+    fields.positionIds = [...form.positionIds];
     error.value = await save(showExit.value ? fields : {});
     if (!error.value) visible.value = false;
   } finally {
@@ -862,6 +946,12 @@ defineExpose({ open });
 }
 .okx-pnl-picker :deep(.el-select) {
   width: 100%;
+}
+.okx-pnl-picker-hint {
+  display: block;
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--muted);
 }
 .okx-pnl-value-row {
   display: grid;

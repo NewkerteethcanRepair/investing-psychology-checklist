@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {auditPositions,applyMatch,positionMatches} from '../src/composables/positionMatches.mjs';
+import {auditPositions,applyMatch,positionMatches,sumPositionNets} from '../src/composables/positionMatches.mjs';
 import {planDeviation} from '../src/composables/reconciliationReturns.mjs';
 
 const at = '2026-12-01T10:00:00Z';
@@ -39,6 +39,17 @@ assert.equal(auditPositions(trades,[a]).counts.missing,2);
 assert.equal(auditPositions(trades,[a,decision('duplicate',{positionId:'first'})]).counts.conflict,1);
 assert.equal(auditPositions([record('first',{net:0})],[a]).counts.conflict,1);
 assert.ok(applyMatch(b,[a,...trades],b.psychology.processReview,first.id));
+const leg1 = record('leg1', { openedAt: '2026-12-23T14:56:26Z', net: -11.88104008 });
+const leg2 = record('leg2', { openedAt: '2026-12-23T15:24:01Z', net: 61.72383747603946 });
+const mergedDecision = decision('merged', { actualPnl: sumPositionNets([leg1.psychology.positionHistory, leg2.psychology.positionHistory]) }, { executedAt: '2026-12-23T14:56:26Z' });
+assert.equal(applyMatch(mergedDecision, [leg1, leg2, mergedDecision], mergedDecision.psychology.processReview, ['leg1', 'leg2']), '');
+assert.deepEqual(mergedDecision.psychology.processReview.positionIds, ['leg1', 'leg2']);
+const mergedAudit = auditPositions([leg1, leg2], [mergedDecision]);
+assert.equal(mergedAudit.counts.linked, 2);
+assert.equal(mergedAudit.counts.pending, 0);
+const another = decision('another', {}, { executedAt: '2026-12-23T15:00:00Z' });
+delete another.psychology.processReview;
+assert.equal(positionMatches(another, [leg1, leg2, mergedDecision, another]).length, 0);
 function adjust(t,from,to) {
   t.psychology.exitAdjustments={items:[{changes:{stop:{from,to}}}]};
   return t;
