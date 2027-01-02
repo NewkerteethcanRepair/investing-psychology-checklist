@@ -79,7 +79,73 @@
 
       <!-- Shared OKX Position Link + Actual Net PnL -->
       <div
-        v-if="showPnlSection"
+        v-if="showPnlSection && okxPnlMode"
+        class="okx-pnl-box"
+        data-okx-pnl-box
+      >
+        <div class="okx-pnl-head">
+          <span>最终实际净盈亏（OKX 自动读取）</span>
+          <el-button
+            link
+            type="primary"
+            size="small"
+            :loading="okxLive.syncing"
+            @click="syncOkxHistory"
+          >
+            同步 OKX 历史
+          </el-button>
+        </div>
+        <div
+          v-if="options.length > 1 || (form.positionId && !validLink && options.length)"
+          class="okx-pnl-picker"
+        >
+          <el-select
+            :model-value="form.positionId"
+            size="small"
+            placeholder="选择对应的 OKX 平仓记录"
+            @change="choose"
+          >
+            <el-option
+              v-for="item in options"
+              :key="item.id"
+              :value="item.id"
+              :label="item.label"
+            />
+          </el-select>
+        </div>
+        <div class="okx-pnl-value-row">
+          <template v-if="selectedOption">
+            <strong
+              class="okx-pnl-amount"
+              :class="pnlTone(selectedOption.net)"
+            >
+              {{ formatSignedPnl(selectedOption.net, selectedOption.currency) }}
+            </strong>
+            <small>已关联 OKX 平仓记录 · 开仓于 {{ formatOpenedTime(selectedOption.opened) }}（含手续费与资金费）</small>
+          </template>
+          <template v-else-if="hasNumericActualPnl">
+            <strong
+              class="okx-pnl-amount"
+              :class="pnlTone(Number(form.actualPnl))"
+            >
+              {{ formatSignedPnl(Number(form.actualPnl), 'USD') }}
+            </strong>
+            <small>{{ form.positionId && !validLink ? '原关联 OKX 仓位已变化，当前保留原归档金额。' : '保留原记录净盈亏。' }}</small>
+          </template>
+          <template v-else-if="liveMatch">
+            <strong class="okx-pnl-status">
+              持仓中<template v-if="Number.isFinite(liveMatch.upl)">（当前浮盈 <span :class="pnlTone(liveMatch.upl)">{{ formatSignedPnl(liveMatch.upl, liveMatch.ccy || 'USDT') }}</span>）</template>
+            </strong>
+            <small>OKX 平仓并同步后自动带入最终净盈亏；也可先点「先存复盘」记录过程。</small>
+          </template>
+          <template v-else>
+            <strong class="okx-pnl-status">暂未同步到 OKX 平仓记录</strong>
+            <small>若刚在 OKX 平仓，点右上角「同步 OKX 历史」自动带入，无需手动填写。</small>
+          </template>
+        </div>
+      </div>
+      <div
+        v-else-if="showPnlSection"
         :class="unified ? 'archive-pnl-grid' : 'archive-pnl-stack'"
       >
         <div class="field">
@@ -337,14 +403,16 @@
 
 <script setup>
 import { computed, reactive, ref } from 'vue';
-import { ElButton, ElDialog, ElOption, ElSelect, ElTag } from 'element-plus';
+import { ElButton, ElDialog, ElMessage, ElOption, ElSelect, ElTag } from 'element-plus';
 import BiasTagPicker from './BiasTagPicker.vue';
 import { confirmCancel, confirmSave } from '../composables/journalDialogs';
 import { exitMethods, exitMotives, legacyExitMethod, previousExitMethods, splitMethods, splitText } from '../composables/exitReview.mjs';
 import { canRecordExit, lossBudget } from '../composables/reconciliationReturns.mjs';
 import { executionChoices } from '../composables/journalDrafts.mjs';
-import { outcomes } from '../composables/decisionFields.mjs';
+import { outcomes, signedFormat } from '../composables/decisionFields.mjs';
 import { readBiasTags } from '../composables/reviewBiases.mjs';
+import { okxLive } from '../composables/okxLive.mjs';
+import { findLivePositionForTrade } from '../composables/okxSync.mjs';
 
 const emptyFields = () => ({
   execution: '',
@@ -376,11 +444,22 @@ const previousMethod = ref('');
 const pickerKey = ref(0);
 const options = ref([]);
 const error = ref('');
+const currentTrade = ref(null);
 
 const form = reactive(emptyFields());
 const initial = reactive(emptyFields());
 let manualAmount = '';
 let save = null;
+let refreshMatchesFn = null;
+
+const okxPnlMode = computed(() => Boolean(okxLive.configured));
+const selectedOption = computed(() => options.value.find(item => item.id === form.positionId) || null);
+const hasNumericActualPnl = computed(() => form.actualPnl !== '' && form.actualPnl !== null && Number.isFinite(Number(form.actualPnl)));
+const liveMatch = computed(() => (
+  okxPnlMode.value && currentTrade.value
+    ? findLivePositionForTrade(currentTrade.value, okxLive.livePositions)
+    : null
+));
 
 const split = computed(() => splitMethods[form.method]);
 const validLink = computed(() => options.value.some(item => item.id === form.positionId && item.net === form.actualPnl));
@@ -412,15 +491,61 @@ const subtitleText = computed(() => {
   return editing.value ? '保存后继续归档。' : '归档后可在「决策对账」查看。';
 });
 
+function formatSignedPnl(value, currency = 'USDT') {
+  if (!Number.isFinite(Number(value))) return '—';
+  return `${signedFormat.format(Number(value))} ${currency || 'USDT'}`;
+}
+
+function pnlTone(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n === 0) return '';
+  return n > 0 ? 'positive' : 'negative';
+}
+
+function formatOpenedTime(ts) {
+  const d = new Date(ts);
+  return Number.isFinite(d.getTime()) ? d.toLocaleString('zh-CN', { hour12: false }) : '';
+}
+
+function buildOptions(matches = []) {
+  return matches.map(item => ({
+    ...item,
+    label: [new Date(item.opened).toLocaleString('zh-CN', { hour12: false }), item.net, item.currency, item.asset, item.direction].join(' '),
+  }));
+}
+
 function choose(id) {
   if (!form.positionId) manualAmount = form.actualPnl;
   form.positionId = id || '';
   form.actualPnl = options.value.find(item => item.id === id)?.net ?? manualAmount;
 }
 
-function open(trade, onSave, { correctAmounts = false, matches = [], draft = null, realizedPnl = null, suggestedPositionId = '' } = {}) {
+async function syncOkxHistory() {
+  try {
+    await okxLive.syncNow({ pages: 2 });
+    if (typeof refreshMatchesFn === 'function') {
+      options.value = buildOptions(refreshMatchesFn());
+      if (!form.positionId && options.value.length) {
+        const picked = options.value[0];
+        form.positionId = picked.id;
+        form.actualPnl = picked.net;
+        ElMessage.success(`已自动带入 OKX 平仓盈亏 ${formatSignedPnl(picked.net, picked.currency)}`);
+      } else if (options.value.length) {
+        ElMessage.success('已刷新 OKX 平仓记录');
+      } else {
+        ElMessage.info('已同步 OKX，暂未找到该笔的已平仓记录');
+      }
+    }
+  } catch (err) {
+    ElMessage.error(err?.message || '同步 OKX 历史失败');
+  }
+}
+
+function open(trade, onSave, { correctAmounts = false, matches = [], getMatches = null, draft = null, realizedPnl = null, suggestedPositionId = '' } = {}) {
   const { exitReview, processReview = {}, decisionCheck = {} } = trade.psychology;
   const isArchived = Boolean(processReview.archivedAt);
+  currentTrade.value = trade;
+  refreshMatchesFn = typeof getMatches === 'function' ? getMatches : null;
   asset.value = [trade.asset, trade.direction].filter(Boolean).join(' · ');
   const sl = decisionCheck.plan?.riskAtStop;
   planHint.value = sl ? `计划 SL 预计亏 ${sl}` : '';
@@ -452,15 +577,18 @@ function open(trade, onSave, { correctAmounts = false, matches = [], draft = nul
 
   oldMethod.value = Object.hasOwn(previousExitMethods, snap.method) ? snap.method : '';
   previousMethod.value = legacyExitMethod(trade);
-  options.value = matches.map(item => ({
-    ...item,
-    label: [new Date(item.opened).toLocaleString('zh-CN', { hour12: false }), item.net, item.currency, item.asset, item.direction].join(' '),
-  }));
-  if (suggestedPositionId && !form.positionId) {
-    const picked = options.value.find(item => item.id === suggestedPositionId);
+  options.value = buildOptions(matches);
+  if (!form.positionId && options.value.length) {
+    const picked = suggestedPositionId
+      ? options.value.find(item => item.id === suggestedPositionId)
+      : (okxPnlMode.value ? options.value[0] : null);
     if (picked) {
       form.positionId = picked.id;
       form.actualPnl = picked.net;
+      if (!isArchived) {
+        initial.positionId = picked.id;
+        initial.actualPnl = picked.net;
+      }
     }
   }
   manualAmount = snap.actualPnl;
@@ -574,6 +702,42 @@ defineExpose({ open });
   gap: 10px 12px;
 }
 .archive-pnl-stack { display: grid; gap: 14px; }
+.okx-pnl-box {
+  display: grid;
+  gap: 8px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: var(--el-fill-color-lighter);
+  border: 1px solid var(--el-border-color-lighter);
+}
+.okx-pnl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink);
+}
+.okx-pnl-picker :deep(.el-select) {
+  width: 100%;
+}
+.okx-pnl-value-row {
+  display: grid;
+  gap: 3px;
+}
+.okx-pnl-amount {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.okx-pnl-status {
+  font-size: 14px;
+  color: var(--ink);
+}
+.okx-pnl-value-row small {
+  font-size: 12px;
+  color: var(--muted);
+}
 .archive-more {
   border: 1px solid var(--line);
   border-radius: 10px;

@@ -98,6 +98,7 @@ export function mountDecisionEditors({
       correctAmounts,
       suggestedPositionId,
       matches: session.getPositionMatches(trade),
+      getMatches: () => session.getPositionMatches(state.trades.find(t => t.id === trade.id) || trade),
       draft: drafts.read('review:' + trade.id),
       realizedPnl: realizedPositionPnl(trade, state.trades).total,
     });
