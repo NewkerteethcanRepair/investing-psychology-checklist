@@ -1106,6 +1106,46 @@ header {
   gap: 8px;
   margin-block: 10px;
 }
+.review-card-actions--okx {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 14px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.review-card-actions-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.review-card-delete-btn {
+  color: var(--muted);
+  font-size: 13px;
+}
+.review-card-delete-btn:hover {
+  color: var(--red);
+}
+.decision-mindset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin: 10px 0 6px;
+}
+.decision-mindset-item {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
 .review-card-actions > .process-review-editor { width: 100%; min-width: 0; }
 .process-review-editor[open] { grid-column: 1 / -1; }
 .process-review-editor:not([data-unsaved]) .review-unsaved { display: none; }
@@ -1473,6 +1513,7 @@ html.dark .position-row,
 html.dark .event-edit-form,
 html.dark .rule-preview,
 html.dark .review-biases,
+html.dark .decision-mindset-item,
 html.dark .sizing-preview {
   background: var(--surface-soft);
   border-color: var(--line);

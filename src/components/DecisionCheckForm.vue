@@ -725,7 +725,7 @@ const showCopyLatest = computed(() => {
 });
 
 const showNewButton = computed(() => !props.dialogMode && Boolean(recordId.value));
-const showReopenButton = computed(() => showNewButton.value && !editingPosition.value && typeof props.reopen === 'function');
+const showReopenButton = computed(() => !okxLive.configured && showNewButton.value && !editingPosition.value && typeof props.reopen === 'function');
 
 const judgmentPlaceholder = computed(() => customJudgmentPlaceholder.value || '为什么开这笔单？写下触发信号或核心判断。');
 

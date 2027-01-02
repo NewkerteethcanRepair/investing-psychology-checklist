@@ -67,7 +67,13 @@
 
     <div class="history-head">
       <div class="backfill-toolbar">
-        <h3>进行中与待复盘决策</h3>
+        <h3>{{ okxLive.configured ? '待复盘决策手记' : '进行中与待复盘决策' }}</h3>
+        <span
+          v-if="okxLive.configured"
+          class="history-sub"
+        >
+          仓位与止盈止损由 OKX 同步，这里仅维护入场依据、心理与平仓复盘
+        </span>
       </div>
       <div class="filters">
         <input
@@ -97,6 +103,7 @@
 import OkxLivePanel from './OkxLivePanel.vue';
 import PortfolioRisk from './PortfolioRisk.vue';
 import { journalNav } from '../composables/journalNavigation';
+import { okxLive } from '../composables/okxLive.mjs';
 
 defineProps({
   portfolio: { type: Object, required: true },
@@ -167,6 +174,10 @@ defineProps({
 .backfill-toolbar h3 {
   margin: 0;
   font-size: 16px;
+}
+.history-sub {
+  font-size: 12.5px;
+  color: var(--el-text-color-secondary);
 }
 .filters { flex-wrap: nowrap; }
 .review-search { min-width: 0; }

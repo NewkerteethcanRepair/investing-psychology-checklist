@@ -133,6 +133,7 @@ export const positionButtons = '<button type="button" class="secondary" data-act
 export function decisionReviewMarkup(trade, esc, positionReviews = '', missingParent = false, specialEditing = false, records = []) {
   const p = trade.psychology, check = p.decisionCheck, review = p.processReview || {};
   if (changesPosition(check.action)) return positionRecordMarkup(trade, esc, missingParent);
+  const okxManaged = Boolean(okxLive.configured);
   const late = p.stage === 'after' && Boolean(check.executedAt);
   const isBackfill = p.stage === 'after' && !late;
   const archived = Boolean(review.archivedAt);
@@ -143,7 +144,9 @@ export function decisionReviewMarkup(trade, esc, positionReviews = '', missingPa
   if (isBackfill) tag = '事后补录 · ' + esc(action);
   else if (late || trade.status === 'open' || trade.status === 'closed') {
     const timing = late ? '开仓后补记' : '开仓前自检';
-    tag = timing + ' · ' + (trade.status === 'closed' ? '已平仓' : '持仓中') + ' · ' + esc(action || '开仓');
+    tag = okxManaged
+      ? (trade.status === 'closed' ? `${timing} · 已平仓` : timing)
+      : timing + ' · ' + (trade.status === 'closed' ? '已平仓' : '持仓中') + ' · ' + esc(action || '开仓');
   }
   const exitRecord = p.exitReview || {};
   const exitMethod = exitMethodText(exitRecord);
@@ -175,37 +178,61 @@ export function decisionReviewMarkup(trade, esc, positionReviews = '', missingPa
     : isBackfill
       ? '<button type="button" data-action="edit-decision-backfill" class="secondary">编辑补录</button>'
       : '';
+  const editPlanLabel = okxManaged ? '补充理由 / 心理' : '修改或补充';
   const editPlan = !isBackfill && !specialEditing && Object.hasOwn(actions, check.action)
-    ? '<button type="button" data-action="edit-decision-check" class="secondary">修改或补充</button>' : '';
+    ? `<button type="button" data-action="edit-decision-check" class="secondary">${editPlanLabel}</button>` : '';
   const entry = ['entry', 'reentry'].includes(check.action);
+  const compactOkxCard = okxManaged && !archived && !specialEditing;
+  const mindsetTags = mindsetSummary(check.mindset);
+  const mindsetBlock = mindsetTags.length
+    ? `<div class="decision-mindset">${mindsetTags.map(text => `<span class="decision-mindset-item">${esc(text)}</span>`).join('')}</div>`
+    : '';
+  const shortcuts = entry && !okxManaged
+    ? `<div class="trade-shortcuts">
+      <button type="button" class="primary" data-action="reentry">重新开仓</button>
+      <button type="button" class="secondary" data-action="copy-entry">复制开仓</button>
+      ${!locked ? editPlan : ''}
+      ${!locked && review.outcome !== 'noTrade' ? positionButtons : ''}
+    </div>`
+    : '';
   const corrections = locked ? `<details class="archive-corrections">
     <summary>更多操作</summary>
     ${canRecordExit(trade) ? '<button type="button" class="quiet" data-action="correct-archived-amounts">更正盈亏</button>' : ''}
     <button type="button" class="quiet" data-action="edit-archived-review">更正归档记录</button>
   </details>` : '';
+  const actionBar = locked
+    ? '<div class="review-card-actions"><button type="button" class="secondary" data-action="unarchive-review">撤回归档（重新复盘）</button></div>'
+    : compactOkxCard
+      ? `<div class="review-card-actions review-card-actions--okx">
+          <div class="review-card-actions-main">${closeButton}${editPlan}${editor}</div>
+          <button type="button" data-action="delete" class="quiet review-card-delete-btn">删除</button>
+        </div>`
+      : `${specialEditing ? '<p class="archive-notice">归档更正仅用于修正记录错误。保存后继续归档，也可直接撤回归档。</p>' : ''}<div class="review-card-actions">${closeButton}${okxManaged ? editPlan : ''}${editor}</div>
+        ${specialEditing ? `<button type="button" data-action="unarchive-review" class="secondary">撤回归档</button>${canRecordExit(trade) ? '<button type="button" data-action="edit-archived-exit" class="quiet">更正退出结果</button>' : ''}<button type="button" data-action="cancel-archived-edit" class="quiet">退出更正</button>` : ''}`;
+  const footerDelete = locked
+    ? corrections
+    : compactOkxCard
+      ? ''
+      : specialEditing
+        ? '<details class="archive-corrections"><summary>删除选项</summary><button type="button" data-action="delete" class="quiet">删除这条判断</button></details>'
+        : '<div class="trade-card-delete"><button type="button" data-action="delete" class="danger">删除这条判断</button></div>';
   const content = `<div class="trade-name"><h3>${esc(trade.asset)}</h3>
     <span class="tag">${tag}</span>${trade.direction ? `<span class="tag">${esc(trade.direction)}</span>` : ''}
     ${Number.isFinite(check.leverage) ? `<span class="tag">${esc(check.leverage)}× 杠杆</span>` : ''}
     <span class="badge">${archived ? '已归档' : review.outcome ? '已复盘' : '待复盘'}</span></div>
-    ${entry ? `<div class="trade-shortcuts">
-      <button type="button" class="primary" data-action="reentry">重新开仓</button>
-      <button type="button" class="secondary" data-action="copy-entry">复制开仓</button>
-      ${!locked ? editPlan : ''}
-      ${!locked && !okxLive.configured && review.outcome !== 'noTrade' ? positionButtons : ''}
-    </div>` : ''}
-    ${investmentText(check) ? `<p class="investment-preview">${investmentText(check)}</p>` : ''}
+    ${shortcuts}
+    ${!okxManaged && investmentText(check) ? `<p class="investment-preview">${investmentText(check)}</p>` : ''}
     ${expectedPnlMarkup(trade, esc, records)}
     ${isBackfill || locked || review.outcome ? summary : ''}
-    ${mindsetSummary(check.mindset).map(text => `<p class="privacy">${esc(text)}</p>`).join('')}
+    ${mindsetBlock}
     ${check.entryMood && entryMoods[check.entryMood] ? `<span class="tag">当时心理 · ${esc(entryMoods[check.entryMood])}</span>` : ''}
     ${!isBackfill ? `<p class="trade-date">${late ? '实际开仓 ' + esc(displayTime(check.executedAt)) + ' · ' : ''}首次记录 ${esc(displayTime(p.recordedAt || trade.createdAt))}${p.supplementedAt ? ' · 最近补充 ' + esc(displayTime(p.supplementedAt)) : ''}</p>${checkDetailsMarkup(check, esc)}` : ''}
     ${archived && Object.hasOwn(pnlDirections, review.result) ? `<p class="privacy">此前手填的实际结果 · ${pnlDirections[review.result]}</p>` : ''}
     ${biasTagsMarkup(review.biasTags, esc)}
     ${exitAdjustmentsMarkup(trade, esc, locked, records)}
-    ${locked ? '<div class="review-card-actions"><button type="button" class="secondary" data-action="unarchive-review">撤回归档（重新复盘）</button></div>' : `${specialEditing ? '<p class="archive-notice">归档更正仅用于修正记录错误。保存后继续归档，也可直接撤回归档。</p>' : ''}<div class="review-card-actions">${closeButton}${editor}</div>
-        ${specialEditing ? `<button type="button" data-action="unarchive-review" class="secondary">撤回归档</button>${canRecordExit(trade) ? '<button type="button" data-action="edit-archived-exit" class="quiet">更正退出结果</button>' : ''}<button type="button" data-action="cancel-archived-edit" class="quiet">退出更正</button>` : ''}`}
+    ${actionBar}
     ${positionReviews}
-    ${locked ? corrections : specialEditing ? '<details class="archive-corrections"><summary>删除选项</summary><button type="button" data-action="delete" class="quiet">删除这条判断</button></details>' : '<div class="trade-card-delete"><button type="button" data-action="delete" class="danger">删除这条判断</button></div>'}`;
+    ${footerDelete}`;
   if (!archived) return `<article class="panel trade-card" data-id="${esc(trade.id)}">${content}</article>`;
 
   const outcome = review.outcome === 'executed' ? '无计划可对照' : outcomes[review.outcome] || '未填写';

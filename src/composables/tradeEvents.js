@@ -104,8 +104,8 @@ export function mountTradeEvents({
     }
     if (btn.dataset.action === "position-check") quickRecord.openPositionCheck(t);
     if (btn.dataset.action === "edit-decision-check") cardEditor.open(t, "edit");
-    if (btn.dataset.action === "reentry") cardEditor.open(t, "reentry");
-    if (btn.dataset.action === "copy-entry" && decisionCheck) {
+    if (btn.dataset.action === "reentry" && !okxLive.configured) cardEditor.open(t, "reentry");
+    if (btn.dataset.action === "copy-entry" && decisionCheck && !okxLive.configured) {
       setTab("new-view");
       decisionCheck.duplicate(t);
       requestAnimationFrame(() => $("#decision-check")?.scrollIntoView({ behavior: "smooth", block: "start" }));
