@@ -17,7 +17,7 @@ function formatUsd(value) {
 function buildHeadline({ planned, deviated, unplanned, deviation }) {
   const excessNote = deviation.excess > 0 ? `（其中超止损预算多亏 ${deviation.excess.toFixed(2)} USD）` : '';
   if (!planned.count && !deviated.count && !unplanned.count) {
-    return '所选日期内还没有已结案并填写实际盈亏的交易。在「决策复盘」点击「平仓并复盘」归档后，这里会自动生成结论。';
+    return '所选日期内还没有已结案并填写实际盈亏的交易。在「交易与复盘」点击「复盘」归档后，这里会自动生成结论。';
   }
   if (planned.net > 0 && deviated.net < 0) {
     return `按计划执行的 ${planned.count} 笔其实赚了 ${formatUsd(planned.net)}，但 ${deviated.count} 笔偏离/情绪单亏掉 ${formatUsd(deviated.net)}${excessNote}——守住纪律就能明显改善收益。`;

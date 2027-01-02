@@ -328,7 +328,7 @@
           :disabled="!unified && editing && !hasChanges()"
           :loading="saving"
         >
-          {{ unified ? '完成平仓并归档' : editing ? '保存更正' : '确认归档' }}
+          {{ unified ? '完成复盘并归档' : editing ? '保存更正' : '确认归档' }}
         </el-button>
       </div>
     </form>
@@ -406,7 +406,7 @@ const lockedPnlLabel = computed(() => {
   return '减仓已保本 0 USDT';
 });
 const hasExtraInitial = computed(() => Boolean(initial.evidence || initial.lesson || initial.method || initial.motive || initial.note));
-const dialogTitle = computed(() => (unified.value ? '平仓并复盘' : amountsOnly.value ? '更正盈亏' : editing.value ? '更正退出结果' : '归档复盘'));
+const dialogTitle = computed(() => (unified.value ? '复盘' : amountsOnly.value ? '更正盈亏' : editing.value ? '更正退出结果' : '归档复盘'));
 const subtitleText = computed(() => {
   if (unified.value) return '一步完成复盘与归档，归档后移至「决策对账」并计入统计。';
   return editing.value ? '保存后继续归档。' : '归档后可在「决策对账」查看。';

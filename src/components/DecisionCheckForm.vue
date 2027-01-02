@@ -59,7 +59,7 @@
     </div>
 
     <fieldset
-      v-if="showStageChoice"
+      v-if="showStageChoice && !isOkxReadonlyPosition"
       class="quick-choice stage-choice"
     >
       <legend>要记录什么？</legend>
@@ -83,24 +83,104 @@
     </fieldset>
 
     <div v-if="!isPositionAction">
-      <label class="field">
-        <span data-symbol-label>{{ batchMode ? '标的（可用空格或逗号分隔）' : '标的' }}</span>
-        <input
-          ref="assetInput"
-          v-model="form.asset"
-          name="asset"
-          required
-          :maxlength="batchMode ? 500 : 80"
-          :placeholder="batchMode ? '例如 BTC ETH SOL' : '例如 BTC 或 SNDK'"
-          @input="onFormInput"
-        >
-      </label>
-      <small
-        v-if="batchMode && symbolList.length >= 2"
-        data-batch-note
+      <div
+        v-if="isOkxReadonlyPosition"
+        class="okx-readonly-summary"
+        data-okx-readonly-summary
       >
-        {{ symbolList.join('、') }} 将共用发生时间、方向、每笔投入金额、杠杆、心理和止盈止损计划。若条件不同，请分开填写。
-      </small>
+        <div class="okx-readonly-head">
+          <div class="okx-readonly-identity">
+            <strong>{{ form.asset }}</strong>
+            <el-tag
+              v-if="form.direction"
+              :type="form.direction === '做多' ? 'success' : 'danger'"
+              size="small"
+              effect="light"
+            >
+              {{ form.direction }}
+            </el-tag>
+            <el-tag
+              v-if="form.leverage"
+              type="info"
+              size="small"
+              effect="plain"
+            >
+              {{ form.leverage }}× 杠杆
+            </el-tag>
+            <el-tag
+              type="info"
+              size="small"
+              effect="plain"
+            >
+              OKX 实时持仓 · 只读
+            </el-tag>
+          </div>
+          <span
+            v-if="okxReadonlyOpenedText"
+            class="okx-readonly-time"
+          >
+            开仓 {{ okxReadonlyOpenedText }}
+          </span>
+        </div>
+        <dl class="okx-readonly-grid">
+          <div>
+            <dt>保证金 / 名义</dt>
+            <dd>
+              {{ form.investment ? `${form.investment} USDT` : '—' }}
+              <small v-if="okxReadonlyNotionalText">（名义约 {{ okxReadonlyNotionalText }} USDT）</small>
+            </dd>
+          </div>
+          <div>
+            <dt>入场价</dt>
+            <dd>{{ form.entryPrice || '—' }}</dd>
+          </div>
+          <div>
+            <dt>止损 SL</dt>
+            <dd :class="{ 'is-sl': Boolean(form.plan.stop || form.plan.riskAtStop) }">
+              <template v-if="form.plan.stop || form.plan.riskAtStop">
+                {{ form.plan.stop || '未设价' }}<small v-if="form.plan.riskAtStop">（预计 {{ form.plan.riskAtStop }}）</small>
+              </template>
+              <template v-else>
+                暂未挂单
+              </template>
+            </dd>
+          </div>
+          <div>
+            <dt>止盈 TP</dt>
+            <dd :class="{ 'is-tp': Boolean(form.plan.takeProfit || form.plan.profitAtTake) }">
+              <template v-if="form.plan.takeProfit || form.plan.profitAtTake">
+                {{ form.plan.takeProfit || '未设价' }}<small v-if="form.plan.profitAtTake">（预计 {{ form.plan.profitAtTake }}）</small>
+              </template>
+              <template v-else>
+                暂未挂单
+              </template>
+            </dd>
+          </div>
+        </dl>
+        <p class="okx-readonly-note">
+          仓位参数以 OKX 实时持仓为准，只需填写下方入场依据与心理状态。
+        </p>
+      </div>
+      <template v-else>
+        <label class="field">
+          <span data-symbol-label>{{ batchMode ? '标的（可用空格或逗号分隔）' : '标的' }}</span>
+          <input
+            ref="assetInput"
+            v-model="form.asset"
+            name="asset"
+            required
+            :maxlength="batchMode ? 500 : 80"
+            :placeholder="batchMode ? '例如 BTC ETH SOL' : '例如 BTC 或 SNDK'"
+            @input="onFormInput"
+          >
+        </label>
+        <small
+          v-if="batchMode && symbolList.length >= 2"
+          data-batch-note
+        >
+          {{ symbolList.join('、') }} 将共用发生时间、方向、每笔投入金额、杠杆、心理和止盈止损计划。若条件不同，请分开填写。
+        </small>
+      </template>
       <div
         class="factor-preview-host"
         data-factor-preview
@@ -117,7 +197,10 @@
       </div>
     </div>
 
-    <div class="entry-timing">
+    <div
+      v-if="!isOkxReadonlyPosition"
+      class="entry-timing"
+    >
       <label
         v-if="!isPositionAction && !isBackfillDialog"
         class="field"
@@ -199,22 +282,15 @@
     </div>
 
     <div
-      v-if="isEntry"
+      v-if="isEntry && !isOkxReadonlyPosition"
       data-entry-instrument
       class="holding-fields"
     >
-      <p
-        v-if="isOkxReadonlyPosition"
-        class="privacy okx-lock-note"
-      >
-        方向、保证金、杠杆与入场价以 OKX 实时持仓为准（只读），这里只需维护入场依据与心理状态。
-      </p>
       <label class="field">
         <span>方向（选填）</span>
         <select
           v-model="form.direction"
           name="direction"
-          :disabled="isOkxReadonlyPosition"
           @change="onSizingTrigger"
         >
           <option value="">选择方向</option>
@@ -234,7 +310,6 @@
           inputmode="decimal"
           min="0.00000001"
           step="any"
-          :disabled="isOkxReadonlyPosition"
           placeholder="现货填本金，合约填保证金"
           @input="onSizingTrigger"
         >
@@ -247,7 +322,6 @@
           type="number"
           min="1"
           step="any"
-          :disabled="isOkxReadonlyPosition"
           placeholder="留空按 1 倍估算"
           @input="onSizingTrigger"
         >
@@ -262,7 +336,6 @@
           inputmode="decimal"
           min="0.0000000001"
           step="any"
-          :disabled="isOkxReadonlyPosition"
           placeholder="填了可自动算 SL/TP 盈亏和建议仓位"
           @input="onSizingTrigger"
         >
@@ -274,7 +347,7 @@
     </div>
 
     <div
-      v-if="isEntry && (hasExitPlanValues || okxLive.configured)"
+      v-if="isEntry && !isOkxReadonlyPosition && (hasExitPlanValues || okxLive.configured)"
       class="exit-auto-summary"
       data-entry-exits-summary
     >
@@ -604,7 +677,7 @@
 
 <script setup>
 import { computed, nextTick, reactive, ref } from 'vue';
-import { ElButton, ElDatePicker, ElRadioButton, ElRadioGroup, ElTimePicker } from 'element-plus';
+import { ElButton, ElDatePicker, ElRadioButton, ElRadioGroup, ElTag, ElTimePicker } from 'element-plus';
 import { localDay } from '../composables/journalDates';
 import MindsetInput from './MindsetInput.vue';
 import EntryWarnings from './EntryWarnings.vue';
@@ -721,7 +794,7 @@ const sizeLabel = computed(() => {
 
 const showCopyLatest = computed(() => {
   void parentsRefreshTick.value;
-  return !props.dialogMode && !recordId.value && !isPositionAction.value && Boolean(findLatestEntryTrade(props.getTrades()));
+  return !props.dialogMode && !recordId.value && !isPositionAction.value && !isOkxReadonlyPosition.value && Boolean(findLatestEntryTrade(props.getTrades()));
 });
 
 const showNewButton = computed(() => !props.dialogMode && Boolean(recordId.value));
@@ -757,6 +830,19 @@ const isOkxReadonlyPosition = computed(() => {
     { id: recordId.value, asset: form.asset, direction: form.direction },
     okxLive.livePositions,
   ));
+});
+
+const okxReadonlyOpenedText = computed(() => {
+  const raw = form.okxOpenedAt || form.occurred;
+  if (!raw) return '';
+  return displayTime(raw);
+});
+
+const okxReadonlyNotionalText = computed(() => {
+  const inv = Number(form.investment);
+  const lev = form.leverage === '' || form.leverage == null ? 1 : Number(form.leverage);
+  if (!Number.isFinite(inv) || inv <= 0 || !Number.isFinite(lev) || lev <= 0) return '';
+  return formatAmount(inv * lev);
 });
 
 const formatAmount = value => Number(value).toLocaleString('zh-CN', { maximumFractionDigits: 2 });
@@ -1426,8 +1512,64 @@ defineExpose({
 .exit-plan-fold {
   margin-top: 2px;
 }
-.okx-lock-note {
-  grid-column: 1 / -1;
+.okx-readonly-summary {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--el-fill-color-lighter);
+  border: 1px solid var(--el-border-color-lighter);
+}
+.okx-readonly-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.okx-readonly-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.okx-readonly-identity strong {
+  font-size: 17px;
+}
+.okx-readonly-time {
+  font-size: 12.5px;
+  color: var(--el-text-color-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.okx-readonly-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 8px 14px;
   margin: 0;
+}
+.okx-readonly-grid dt {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.okx-readonly-grid dd {
+  margin: 2px 0 0;
+  font-size: 14px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.okx-readonly-grid dd small {
+  font-weight: 400;
+  color: var(--el-text-color-secondary);
+}
+.okx-readonly-grid dd.is-sl {
+  color: var(--el-color-danger);
+}
+.okx-readonly-grid dd.is-tp {
+  color: var(--el-color-success);
+}
+.okx-readonly-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 </style>

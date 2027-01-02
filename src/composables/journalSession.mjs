@@ -218,7 +218,7 @@ export function createJournalSession({
       return {
         ok: true,
         trade: next,
-        label: next.asset + (fields.archive ? ' · 平仓复盘已归档' : ' · 复盘已保存'),
+        label: next.asset + (fields.archive ? ' · 复盘已归档' : ' · 复盘已保存'),
       };
     }
 

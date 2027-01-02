@@ -67,7 +67,7 @@ export function reviewReconciliationMarkup(trades, from, to, esc, editingId = ''
       ? `<table class="analysis-table actual-returns-table"><caption>实际行动与净盈亏</caption><thead><tr><th scope="col">实际行动</th><th scope="col">次数</th><th scope="col">已录盈亏</th><th scope="col">实际盈 / 亏 / 平</th><th scope="col">实际净盈亏</th></tr></thead><tbody>${actualRow('followed', followed)}${actualRow('deviated', deviated)}${noPlan.length ? actualRow('executed', noPlan) : ''}${actualRow('noTrade', noTrade)}</tbody></table>`
       : '<div class="empty"><strong>所选日期内没有决策记录</strong></div>'}
     <div class="analysis-heading"><h3>已归档复盘</h3><span class="tag">${archived.length} 条</span></div>
-    ${archivedCards || '<div class="empty"><strong>还没有已归档复盘</strong>在「决策复盘」点击「平仓并复盘」归档后，记录会移到这里并锁定；如需重新复盘可随时撤回归档。</div>'}`;
+    ${archivedCards || '<div class="empty"><strong>还没有已归档复盘</strong>在「交易与复盘」点击「复盘」归档后，记录会移到这里并锁定；如需重新复盘可随时撤回归档。</div>'}`;
 }
 
 function reviewFieldsMarkup(review, esc, executed) {
@@ -166,7 +166,7 @@ export function decisionReviewMarkup(trade, esc, positionReviews = '', missingPa
     ${['entry', 'reentry'].includes(check.action) ? '' : `<div><dt>最终实际净盈亏</dt><dd>${actualResultMarkup(review)}</dd></div>`}` : ''}
   </dl>${review.evidence ? `<p class="backfill-note"><strong>判断验证</strong><br>${esc(review.evidence)}</p>` : ''}${exitNotes}${review.recentEvent ? `<p class="backfill-note"><strong>近期事件</strong><br>${esc(review.recentEvent)}</p>` : ''}${review.lesson ? `<p class="backfill-note"><strong>备注</strong><br>${esc(review.lesson)}</p>` : ''}`;
   const closeButton = !archived
-    ? `<button type="button" data-action="archive-review" class="primary">${review.outcome ? '继续复盘并归档' : '平仓并复盘'}</button>`
+    ? `<button type="button" data-action="archive-review" class="primary">${review.outcome ? '继续复盘并归档' : '复盘'}</button>`
     : '';
   const editor = specialEditing
     ? `<details class="process-review-editor" open>

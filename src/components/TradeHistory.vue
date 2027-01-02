@@ -72,7 +72,7 @@
           v-if="okxLive.configured"
           class="history-sub"
         >
-          仓位与止盈止损由 OKX 同步，这里仅维护入场依据、心理与平仓复盘
+          仓位与平仓由 OKX 自动同步，这里仅维护入场依据、心理与复盘
         </span>
       </div>
       <div class="filters">
