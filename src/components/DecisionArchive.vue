@@ -34,6 +34,41 @@
         <span class="archive-subtitle">{{ subtitleText }}</span>
       </div>
 
+      <div
+        v-if="unified && archiveContext"
+        class="archive-context-box"
+        data-archive-context
+      >
+        <dl
+          v-if="archiveContext.metrics.length"
+          class="archive-context-grid"
+        >
+          <div
+            v-for="item in archiveContext.metrics"
+            :key="item.label"
+          >
+            <dt>{{ item.label }}</dt>
+            <dd>{{ item.value }}</dd>
+          </div>
+        </dl>
+        <div
+          v-if="archiveContext.mindset.length"
+          class="archive-context-mindset"
+        >
+          <span
+            v-for="tag in archiveContext.mindset"
+            :key="tag"
+            class="archive-context-chip"
+          >{{ tag }}</span>
+        </div>
+        <p
+          v-if="archiveContext.judgment"
+          class="archive-context-note"
+        >
+          <strong>当时依据：</strong>{{ archiveContext.judgment }}
+        </p>
+      </div>
+
       <!-- Unified Close + Review Execution Choice -->
       <label
         v-if="unified"
@@ -409,8 +444,9 @@ import { confirmCancel, confirmSave } from '../composables/journalDialogs';
 import { exitMethods, exitMotives, legacyExitMethod, previousExitMethods, splitMethods, splitText } from '../composables/exitReview.mjs';
 import { canRecordExit, lossBudget } from '../composables/reconciliationReturns.mjs';
 import { executionChoices } from '../composables/journalDrafts.mjs';
-import { outcomes, signedFormat } from '../composables/decisionFields.mjs';
+import { displayTime, outcomes, signedFormat } from '../composables/decisionFields.mjs';
 import { readBiasTags } from '../composables/reviewBiases.mjs';
+import { mindsetSummary } from '../composables/mindset.mjs';
 import { okxLive } from '../composables/okxLive.mjs';
 import { findLivePositionForTrade } from '../composables/okxSync.mjs';
 
@@ -460,6 +496,66 @@ const liveMatch = computed(() => (
     ? findLivePositionForTrade(currentTrade.value, okxLive.livePositions)
     : null
 ));
+
+function fmtAmount(value, digits = 2) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n.toLocaleString('en-US', { maximumFractionDigits: digits }) : '';
+}
+
+function fmtPx(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '';
+  const digits = n >= 1000 ? 2 : n >= 1 ? 4 : 6;
+  return n.toLocaleString('en-US', { maximumFractionDigits: digits });
+}
+
+const archiveContext = computed(() => {
+  const trade = currentTrade.value;
+  if (!trade) return null;
+  const check = trade.psychology?.decisionCheck || {};
+  const live = liveMatch.value;
+  const ccy = live?.ccy || 'USDT';
+  const margin = live?.margin ?? (Number(check.investment) > 0 ? Number(check.investment) : null);
+  const lever = live?.lever ?? (Number(check.leverage) > 0 ? Number(check.leverage) : null);
+  const notional = live?.notionalUsd ?? (margin !== null ? margin * (lever || 1) : null);
+  const metrics = [];
+  if (margin !== null) {
+    const showNotional = notional !== null && Math.abs(notional - margin) > 0.05;
+    metrics.push({
+      label: '保证金 / 仓位',
+      value: `${fmtAmount(margin, 2)} ${ccy}${lever ? ` · ${lever}×` : ''}${showNotional ? `（名义 ${fmtAmount(notional, 2)}）` : ''}`,
+    });
+  } else if (lever) {
+    metrics.push({ label: '杠杆', value: `${lever}×` });
+  }
+  const entryPx = live?.avgPx ?? (Number(check.entryPrice) > 0 ? Number(check.entryPrice) : null);
+  const markPx = live?.markPx ?? null;
+  if (entryPx !== null) {
+    metrics.push({
+      label: markPx !== null ? '开仓价 / 现价' : '入场价',
+      value: `${fmtPx(entryPx)}${markPx !== null ? ` → ${fmtPx(markPx)}` : ''}`,
+    });
+  }
+  const openedRaw = live?.cTime || check.executedAt || trade.psychology?.recordedAt || trade.createdAt;
+  if (openedRaw) {
+    metrics.push({ label: '开仓时间', value: displayTime(openedRaw) });
+  }
+  const slList = live ? (live.slPrices?.length ? live.slPrices : (live.slTriggerPx != null ? [live.slTriggerPx] : [])) : [];
+  const tpList = live ? (live.tpPrices?.length ? live.tpPrices : (live.tpTriggerPx != null ? [live.tpTriggerPx] : [])) : [];
+  const slText = live ? slList.map(fmtPx).filter(Boolean).join(' / ') : String(check.plan?.stop || '').trim();
+  const tpText = live ? tpList.map(fmtPx).filter(Boolean).join(' / ') : String(check.plan?.takeProfit || '').trim();
+  const exitParts = [];
+  if (slText) exitParts.push(`SL ${slText}`);
+  else if (live) exitParts.push('SL 未挂单');
+  if (tpText) exitParts.push(`TP ${tpText}`);
+  if (exitParts.length) {
+    metrics.push({ label: '止损 / 止盈', value: exitParts.join(' · ') });
+  }
+  const mindset = mindsetSummary(check.mindset);
+  const judgment = String(check.judgment || '').trim();
+  if (!metrics.length && !mindset.length && !judgment) return null;
+  return { metrics, mindset, judgment };
+});
 
 const split = computed(() => splitMethods[form.method]);
 const validLink = computed(() => options.value.some(item => item.id === form.positionId && item.net === form.actualPnl));
@@ -696,6 +792,51 @@ defineExpose({ open });
 }
 .archive-head-meta strong { font-size: 16px; color: var(--ink); }
 .archive-subtitle { flex-basis: 100%; font-size: 13px; color: var(--muted); }
+.archive-context-box {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+}
+.archive-context-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 6px 12px;
+  margin: 0;
+}
+.archive-context-grid dt {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.archive-context-grid dd {
+  margin: 2px 0 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.archive-context-mindset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.archive-context-chip {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--ink);
+}
+.archive-context-note {
+  font-size: 12.5px;
+  color: var(--ink);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .archive-pnl-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

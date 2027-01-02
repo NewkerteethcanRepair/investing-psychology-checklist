@@ -32,7 +32,7 @@ export function mountTradeList({ state, decisionCards }) {
       .map((t) => {
         const positionReviews = positionReviewMarkup(t, relations, includeReview);
         const missingParent = changesPosition(t.psychology?.decisionCheck?.action) && !relations.parents.has(parentTradeId(t));
-        if (t.psychology?.decisionCheck) return decisionReviewMarkup(t, esc, positionReviews, missingParent, false, relations.reviewsByParent.get(t.id));
+        if (t.psychology?.decisionCheck) return decisionReviewMarkup(t, esc, positionReviews, missingParent, false, relations.reviewsByParent.get(t.id), state.trades);
         if (t.psychology?.positionHistory) {
           const p = t.psychology.positionHistory;
           const moneyField = n => n == null ? "未提供" : amount(n, p.currency);

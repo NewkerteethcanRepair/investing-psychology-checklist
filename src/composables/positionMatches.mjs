@@ -16,9 +16,19 @@ function supported(record) {
     ['做多','做空'].includes(record.direction) && symbol(record.asset) && Number.isFinite(Date.parse(position.openedAt));
 }
 
+function canMatchPosition(trade) {
+  if (canRecordExit(trade)) return true;
+  const p = trade.psychology;
+  const check = p?.decisionCheck;
+  if (!check || check.parentTradeId) return false;
+  if (check.action && !['entry', 'reentry'].includes(check.action)) return false;
+  if (['skipped', 'cancelled'].includes(trade.status)) return false;
+  return !p.processReview?.outcome;
+}
+
 export function positionMatches(trade, trades) {
   const asset = symbol(trade.asset);
-  if (!asset || !canRecordExit(trade) || !['做多','做空'].includes(trade.direction)) return [];
+  if (!asset || !canMatchPosition(trade) || !['做多','做空'].includes(trade.direction)) return [];
   const taken = new Set(trades.filter(t => t.id !== trade.id).map(t => t.psychology?.processReview?.positionId).filter(Boolean));
   const matches = [];
   for (const t of trades) {
@@ -37,7 +47,9 @@ export function applyMatch(trade, trades, review, id) {
     delete review.positionId;
     return '';
   }
-  const match = positionMatches(trade,trades).find(item => item.id === id);
+  const candidate = { ...trade, psychology: { ...trade.psychology, processReview: review } };
+  if (!canRecordExit(candidate)) return '该仓位已被占用、已更新或不再匹配，请重新选择或取消关联。';
+  const match = positionMatches(candidate,trades).find(item => item.id === id);
   if (!match || match.net !== review.actualPnl) return '该仓位已被占用、已更新或不再匹配，请重新选择或取消关联。';
   review.positionId = id;
   return '';

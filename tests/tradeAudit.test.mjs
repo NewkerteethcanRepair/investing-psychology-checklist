@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {auditPositions,applyMatch} from '../src/composables/positionMatches.mjs';
+import {auditPositions,applyMatch,positionMatches} from '../src/composables/positionMatches.mjs';
 import {planDeviation} from '../src/composables/reconciliationReturns.mjs';
 
 const at = '2026-12-01T10:00:00Z';
@@ -26,6 +26,12 @@ delete unconfirmed.psychology.processReview;
 unconfirmed.status='planned';
 unconfirmed.direction='';
 assert.equal(auditPositions([first],[unconfirmed]).counts.pending,1);
+const unreviewedOpen = decision('unreviewed-open', {});
+delete unreviewedOpen.psychology.processReview;
+unreviewedOpen.status = 'open';
+assert.equal(positionMatches(unreviewedOpen, [first, unreviewedOpen]).length, 1);
+assert.equal(positionMatches(unreviewedOpen, [first, unreviewedOpen])[0].id, first.id);
+assert.equal(positionMatches(decision('skip-match', { outcome: 'noTrade' }), [first]).length, 0);
 assert.equal(auditPositions([first],[decision('skip',{outcome:'noTrade'}),decision('child',{}, {parentTradeId:'p',action:'add'}),{...b,direction:'做空'}]).counts.missing,1);
 assert.equal(applyMatch(a,trades,a.psychology.processReview,first.id),'');
 assert.equal(auditPositions(trades,[a]).counts.linked,1);

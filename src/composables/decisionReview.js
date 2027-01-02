@@ -9,6 +9,8 @@ import { mindsetSummary } from './mindset.mjs';
 import { entryMoods } from './journalAnalysis.mjs';
 import { exitAdjustmentsMarkup } from './exitAdjustments';
 import { okxLive } from './okxLive.mjs';
+import { findLivePositionForTrade } from './okxSync.mjs';
+import { positionMatches } from './positionMatches.mjs';
 
 export function processSummaryMarkup(trades, from, to) {
   const notes = trades.filter(t => t.psychology?.decisionCheck && !changesPosition(t.psychology.decisionCheck.action) && t.psychology.stage !== 'after' &&
@@ -130,7 +132,80 @@ export function positionRecordEditorMarkup(trade, esc, parentOptions = '') {
 
 export const positionButtons = '<button type="button" class="secondary" data-action="add">加仓</button><button type="button" class="secondary" data-action="reduce">减仓</button>';
 
-export function decisionReviewMarkup(trade, esc, positionReviews = '', missingParent = false, specialEditing = false, records = []) {
+function fmtNum(value, maxDigits = 2) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '';
+  return n.toLocaleString('en-US', { maximumFractionDigits: maxDigits });
+}
+
+function fmtPrice(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '';
+  const digits = n >= 1000 ? 2 : n >= 1 ? 4 : 6;
+  return n.toLocaleString('en-US', { maximumFractionDigits: digits });
+}
+
+function fmtLivePriceList(prices, primary) {
+  const list = Array.isArray(prices) && prices.length ? prices : (primary != null ? [primary] : []);
+  return list.map(fmtPrice).filter(Boolean).join(' / ');
+}
+
+function okxSnapshotMarkup(trade, esc, allTrades = []) {
+  const check = trade.psychology?.decisionCheck || {};
+  const live = findLivePositionForTrade(trade, okxLive.livePositions);
+  const closed = !live && allTrades.length ? positionMatches(trade, allTrades)[0] || null : null;
+
+  const margin = live?.margin ?? (Number(check.investment) > 0 ? Number(check.investment) : null);
+  const lever = live?.lever ?? (Number(check.leverage) > 0 ? Number(check.leverage) : null);
+  const notional = live?.notionalUsd ?? (margin !== null ? margin * (lever || 1) : null);
+  const ccy = live?.ccy || 'USDT';
+
+  let sizeText = '—';
+  if (margin !== null) {
+    const showNotional = notional !== null && Math.abs(notional - margin) > 0.05;
+    sizeText = `${fmtNum(margin, 2)} ${ccy}${showNotional ? `（名义 ${fmtNum(notional, 2)}）` : ''}`;
+  } else if (notional !== null) {
+    sizeText = `名义 ${fmtNum(notional, 2)} ${ccy}`;
+  }
+
+  const entryPx = live?.avgPx ?? (Number(check.entryPrice) > 0 ? Number(check.entryPrice) : null);
+  const markPx = live?.markPx ?? null;
+  const priceText = entryPx !== null
+    ? `${fmtPrice(entryPx)}${markPx !== null ? ` → 现价 ${fmtPrice(markPx)}` : ''}`
+    : '';
+
+  let pnlLabel = '盈亏状态';
+  let pnlValue = '未在持（待同步平仓）';
+  let pnlToneClass = '';
+  if (live && Number.isFinite(live.upl)) {
+    pnlLabel = '当前浮盈（OKX）';
+    const ratio = Number.isFinite(live.uplRatio) ? ` (${live.uplRatio > 0 ? '+' : ''}${(live.uplRatio * 100).toFixed(1)}%)` : '';
+    pnlValue = `${signedFormat.format(live.upl)} ${ccy}${ratio}`;
+    pnlToneClass = pnlClass(live.upl);
+  } else if (closed) {
+    pnlLabel = 'OKX 平仓净盈亏';
+    pnlValue = `${signedFormat.format(closed.net)} ${closed.currency || 'USDT'}`;
+    pnlToneClass = pnlClass(closed.net);
+  }
+
+  const slText = live ? fmtLivePriceList(live.slPrices, live.slTriggerPx) : String(check.plan?.stop || '').trim();
+  const tpText = live ? fmtLivePriceList(live.tpPrices, live.tpTriggerPx) : String(check.plan?.takeProfit || '').trim();
+  const exitParts = [];
+  if (slText) exitParts.push(`SL ${slText}`);
+  else if (live) exitParts.push('SL 未挂单');
+  if (tpText) exitParts.push(`TP ${tpText}`);
+
+  const cells = [
+    `<div><dt>保证金 / 仓位</dt><dd>${esc(sizeText)}</dd></div>`,
+    priceText ? `<div><dt>${markPx !== null ? '开仓价 / 现价' : '入场价'}</dt><dd>${esc(priceText)}</dd></div>` : '',
+    `<div><dt>${esc(pnlLabel)}</dt><dd class="${pnlToneClass}">${esc(pnlValue)}</dd></div>`,
+    exitParts.length ? `<div><dt>止损 / 止盈</dt><dd>${esc(exitParts.join(' · '))}</dd></div>` : '',
+  ].filter(Boolean);
+
+  return `<dl class="decision-okx-snapshot">${cells.join('')}</dl>`;
+}
+
+export function decisionReviewMarkup(trade, esc, positionReviews = '', missingParent = false, specialEditing = false, records = [], allTrades = []) {
   const p = trade.psychology, check = p.decisionCheck, review = p.processReview || {};
   if (changesPosition(check.action)) return positionRecordMarkup(trade, esc, missingParent);
   const okxManaged = Boolean(okxLive.configured);
@@ -216,13 +291,16 @@ export function decisionReviewMarkup(trade, esc, positionReviews = '', missingPa
       : specialEditing
         ? '<details class="archive-corrections"><summary>删除选项</summary><button type="button" data-action="delete" class="quiet">删除这条判断</button></details>'
         : '<div class="trade-card-delete"><button type="button" data-action="delete" class="danger">删除这条判断</button></div>';
+  const okxSnapshot = compactOkxCard && entry ? okxSnapshotMarkup(trade, esc, allTrades) : '';
+  const hasEstimatedExitAmounts = Boolean(String(check.plan?.riskAtStop ?? '').trim() || String(check.plan?.profitAtTake ?? '').trim());
   const content = `<div class="trade-name"><h3>${esc(trade.asset)}</h3>
     <span class="tag">${tag}</span>${trade.direction ? `<span class="tag">${esc(trade.direction)}</span>` : ''}
     ${Number.isFinite(check.leverage) ? `<span class="tag">${esc(check.leverage)}× 杠杆</span>` : ''}
     <span class="badge">${archived ? '已归档' : review.outcome ? '已复盘' : '待复盘'}</span></div>
     ${shortcuts}
+    ${okxSnapshot}
     ${!okxManaged && investmentText(check) ? `<p class="investment-preview">${investmentText(check)}</p>` : ''}
-    ${expectedPnlMarkup(trade, esc, records)}
+    ${(!compactOkxCard || hasEstimatedExitAmounts) ? expectedPnlMarkup(trade, esc, records) : ''}
     ${isBackfill || locked || review.outcome ? summary : ''}
     ${mindsetBlock}
     ${check.entryMood && entryMoods[check.entryMood] ? `<span class="tag">当时心理 · ${esc(entryMoods[check.entryMood])}</span>` : ''}
