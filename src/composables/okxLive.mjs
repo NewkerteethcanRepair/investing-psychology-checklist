@@ -24,6 +24,15 @@ async function okxRequest(path, options = {}) {
 }
 
 let journalRefreshHandler = null;
+let journalVersionProvider = null;
+
+async function reconcileRemoteVersion(remoteVersion) {
+  if (!remoteVersion || !journalRefreshHandler || !journalVersionProvider) return;
+  const localVersion = journalVersionProvider();
+  if (localVersion && localVersion !== remoteVersion) {
+    await journalRefreshHandler().catch(() => {});
+  }
+}
 
 export const okxLive = reactive({
   ready: false,
@@ -33,6 +42,7 @@ export const okxLive = reactive({
   apiKeyMask: '',
   simulated: false,
   autoSync: true,
+  algoDegraded: false,
   livePositions: [],
   accountEquity: null,
   lastSyncAt: '',
@@ -48,6 +58,10 @@ export const okxLive = reactive({
 
   setJournalRefreshHandler(fn) {
     journalRefreshHandler = typeof fn === 'function' ? fn : null;
+  },
+
+  setJournalVersionProvider(fn) {
+    journalVersionProvider = typeof fn === 'function' ? fn : null;
   },
 
   applySyncState(syncState) {
@@ -102,7 +116,9 @@ export const okxLive = reactive({
       this.simulated = Boolean(data.simulated);
       this.autoSync = data.autoSync !== false;
       this.applySyncState(data.syncState);
+      this.algoDegraded = Boolean(this.livePositions.some(p => p?.algoDegraded));
       this.ready = true;
+      await reconcileRemoteVersion(data.journalVersion);
       if (refreshLiveIfConfigured && this.configured) {
         this.refreshLive().catch(() => {});
       }
@@ -122,8 +138,11 @@ export const okxLive = reactive({
       const data = await okxRequest('/live');
       this.livePositions = Array.isArray(data.livePositions) ? data.livePositions : [];
       this.accountEquity = data.accountEquity || null;
+      this.lastSyncAt = data.syncedAt || this.accountEquity?.fetchedAt || new Date().toISOString();
+      this.algoDegraded = Boolean(data.algoDegraded);
       this.lastStatus = 'ok';
-      this.lastError = '';
+      this.lastError = data.algoDegraded ? 'OKX 止盈止损挂单拉取临时受限，已保留上次缓存值。' : '';
+      await reconcileRemoteVersion(data.journalVersion);
       return data;
     } catch (err) {
       this.lastStatus = 'error';
@@ -150,12 +169,15 @@ export const okxLive = reactive({
       this.livePositions = Array.isArray(data.livePositions) ? data.livePositions : [];
       this.accountEquity = data.accountEquity || null;
       this.lastSyncAt = data.syncedAt || new Date().toISOString();
+      this.algoDegraded = Boolean(data.algoDegraded);
       this.lastStatus = 'ok';
-      this.lastError = '';
+      this.lastError = data.algoDegraded ? 'OKX 止盈止损挂单拉取临时受限，已保留上次缓存值。' : '';
       this.lastAdded = Number(data.added || 0);
       this.lastUpdated = Number(data.updated || 0);
       if (data.journalChanged && journalRefreshHandler) {
         await journalRefreshHandler();
+      } else {
+        await reconcileRemoteVersion(data.journalVersion);
       }
       return data;
     } catch (err) {

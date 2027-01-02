@@ -11,8 +11,9 @@ export function mountDecisionEditors({
   async function savePositionEdit(form) {
     const trade = state.trades.find(t => t.id === form.dataset.positionRecordEdit);
     if (!trade || !changesPosition(trade.psychology?.decisionCheck?.action) || form.dataset.saving) return;
-    const size = form.elements.size.value.trim();
-    if (form.elements.size.required && !size) {
+    const reasonOnly = form.dataset.reasonOnly === 'true' || !form.elements.size;
+    const size = reasonOnly ? '' : form.elements.size.value.trim();
+    if (!reasonOnly && form.elements.size.required && !size) {
       form.elements.size.focus();
       return;
     }
@@ -21,17 +22,19 @@ export function mountDecisionEditors({
     if (parentId && !parent) return;
     const next = structuredClone(trade);
     const check = next.psychology.decisionCheck;
-    const leverage = check.action === 'add' ? form.elements.addLeverage.valueAsNumber : check.leverage;
-    check.leverage = leverage;
-    delete check.positionExit;
-    delete check.autoEstimates;
     check.thought = form.elements.reason.value.trim();
-    if (check.action === 'reduce' && form.elements.realizedPnl) {
-      const lockedPnl = optionalNumber(form.elements.realizedPnl.value.trim());
-      if (lockedPnl !== undefined) check.realizedPnl = lockedPnl;
-      else delete check.realizedPnl;
+    if (!reasonOnly) {
+      const leverage = check.action === 'add' ? form.elements.addLeverage.valueAsNumber : check.leverage;
+      check.leverage = leverage;
+      delete check.positionExit;
+      delete check.autoEstimates;
+      if (check.action === 'reduce' && form.elements.realizedPnl) {
+        const lockedPnl = optionalNumber(form.elements.realizedPnl.value.trim());
+        if (lockedPnl !== undefined) check.realizedPnl = lockedPnl;
+        else delete check.realizedPnl;
+      }
+      check[positionRecordDetails(trade).state === 'executed' ? 'actualSize' : 'changeSize'] = size;
     }
-    check[positionRecordDetails(trade).state === 'executed' ? 'actualSize' : 'changeSize'] = size;
     if (parent) {
       check.parentTradeId = parent.id;
       next.asset = parent.asset;
@@ -40,7 +43,7 @@ export function mountDecisionEditors({
     form.dataset.saving = 'true';
     try {
       if (await saveQuickTrade(next, trade, {})) {
-        notifySaved(next.asset + ' · 修改已保存');
+        notifySaved(next.asset + (reasonOnly ? ' · 原因/备注已保存' : ' · 修改已保存'));
       }
     } finally {
       delete form.dataset.saving;

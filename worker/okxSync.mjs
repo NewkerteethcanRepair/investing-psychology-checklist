@@ -314,41 +314,93 @@ async function fetchOkxPositionHistoryPages(creds, env, maxPages = 2) {
   return all;
 }
 
+async function readJournalVersion(db, owner) {
+  try {
+    const [res] = await db.batch([
+      db.prepare('SELECT version FROM journal_versions WHERE owner = ?').bind(owner),
+    ]);
+    return res.results[0]?.version || '';
+  } catch {
+    return '';
+  }
+}
+
+async function okxOptionalGet(creds, requestPath, env) {
+  try {
+    return { ok: true, rows: await okxPrivateGet(creds, requestPath, env) };
+  } catch (err) {
+    return { ok: false, rows: [], error: err?.message || 'request failed' };
+  }
+}
+
+function preservePreviousStops(livePositions, previousPositions) {
+  const prevByPosId = new Map();
+  const prevByKey = new Map();
+  for (const prev of Array.isArray(previousPositions) ? previousPositions : []) {
+    if (!prev) continue;
+    if (prev.posId) prevByPosId.set(prev.posId, prev);
+    const key = `${String(prev.instId || '').toUpperCase()}:${prev.direction || ''}`;
+    if (!prevByKey.has(key)) prevByKey.set(key, prev);
+  }
+  return livePositions.map(pos => {
+    const key = `${String(pos.instId || '').toUpperCase()}:${pos.direction || ''}`;
+    const prev = (pos.posId && prevByPosId.get(pos.posId)) || prevByKey.get(key);
+    if (!prev) return { ...pos, algoDegraded: true };
+    return {
+      ...pos,
+      slTriggerPx: pos.slTriggerPx ?? prev.slTriggerPx ?? null,
+      tpTriggerPx: pos.tpTriggerPx ?? prev.tpTriggerPx ?? null,
+      slPrices: pos.slPrices?.length ? pos.slPrices : (prev.slPrices || []),
+      tpPrices: pos.tpPrices?.length ? pos.tpPrices : (prev.tpPrices || []),
+      slOrders: pos.slOrders?.length ? pos.slOrders : (prev.slOrders || []),
+      algoDegraded: true,
+    };
+  });
+}
+
 export async function syncOkxForOwner(env, owner, creds, { pages = 2, liveOnly = false } = {}) {
   const previousState = await readSyncState(env.DB, owner);
   const syncedAt = new Date().toISOString();
 
   try {
     // OKX v5 requires a single ordType per orders-algo-pending call (comma-separated is rejected).
-    // Query OCO, conditional, trailing stop, and limit reduce-only pending orders in parallel.
-    const [balanceRows, positionRows, ocoRows, condRows, moveRows, pendingOrders] = await Promise.all([
+    // Query OCO, conditional, trailing stop, and limit reduce-only pending orders in parallel,
+    // distinguishing "OKX confirmed 0 orders" from "order query failed".
+    const [balanceRows, positionRows, ocoRes, condRes, moveRes, pendingRes] = await Promise.all([
       okxPrivateGet(creds, '/api/v5/account/balance', env),
       okxPrivateGet(creds, '/api/v5/account/positions', env),
-      okxPrivateGet(creds, '/api/v5/trade/orders-algo-pending?ordType=oco', env).catch(() => []),
-      okxPrivateGet(creds, '/api/v5/trade/orders-algo-pending?ordType=conditional', env).catch(() => []),
-      okxPrivateGet(creds, '/api/v5/trade/orders-algo-pending?ordType=move_order_stop', env).catch(() => []),
-      okxPrivateGet(creds, '/api/v5/trade/orders-pending', env).catch(() => []),
+      okxOptionalGet(creds, '/api/v5/trade/orders-algo-pending?ordType=oco', env),
+      okxOptionalGet(creds, '/api/v5/trade/orders-algo-pending?ordType=conditional', env),
+      okxOptionalGet(creds, '/api/v5/trade/orders-algo-pending?ordType=move_order_stop', env),
+      okxOptionalGet(creds, '/api/v5/trade/orders-pending', env),
     ]);
     const accountEquity = mapOkxBalance(balanceRows, syncedAt);
-    const algoRows = [...ocoRows, ...condRows, ...moveRows];
-    const livePositions = attachAlgoOrdersToLivePositions(
+    const algoDegraded = !ocoRes.ok || !condRes.ok;
+    const algoRows = [...ocoRes.rows, ...condRes.rows, ...moveRes.rows];
+    let livePositions = attachAlgoOrdersToLivePositions(
       mapOkxLivePositions(positionRows),
       algoRows,
-      pendingOrders,
+      pendingRes.rows,
     );
+    if (algoDegraded) {
+      livePositions = preservePreviousStops(livePositions, previousState.livePositions);
+    }
 
     if (liveOnly) {
       await writeSyncState(env.DB, owner, {
         ...previousState,
-        lastSyncAt: previousState.lastSyncAt || syncedAt,
+        lastSyncAt: syncedAt,
         lastStatus: 'ok',
-        lastError: '',
+        lastError: algoDegraded ? 'OKX 止盈止损挂单拉取临时受限，已保留上次缓存值。' : '',
         livePositions,
         accountEquity,
       });
+      const journalVersion = await readJournalVersion(env.DB, owner);
       return {
         ok: true,
         syncedAt,
+        algoDegraded,
+        journalVersion,
         livePositions,
         accountEquity,
         added: 0,
@@ -365,10 +417,12 @@ export async function syncOkxForOwner(env, owner, creds, { pages = 2, liveOnly =
     let added = 0;
     let updated = 0;
     let journalChanged = false;
+    let journalVersion = '';
 
     if (incomingTrades.length) {
       for (let attempt = 0; attempt < 2; attempt++) {
         const snapshot = await load(env.DB, owner);
+        journalVersion = snapshot.version;
         const existingTrades = reconstructTradesFromParts(snapshot.parts);
         const merged = mergeSyncedPositions(existingTrades, incomingTrades);
         if (!merged.changed.length) {
@@ -382,6 +436,7 @@ export async function syncOkxForOwner(env, owner, creds, { pages = 2, liveOnly =
           trades: merged.changed,
         });
         if (nextVersion) {
+          journalVersion = nextVersion;
           added = merged.added;
           updated = merged.updated;
           journalChanged = true;
@@ -391,12 +446,14 @@ export async function syncOkxForOwner(env, owner, creds, { pages = 2, liveOnly =
           throw Object.assign(new Error('云端日志正在被另一台设备修改，请稍后重试同步。'), { status: 409 });
         }
       }
+    } else {
+      journalVersion = await readJournalVersion(env.DB, owner);
     }
 
     await writeSyncState(env.DB, owner, {
       lastSyncAt: syncedAt,
       lastStatus: 'ok',
-      lastError: '',
+      lastError: algoDegraded ? 'OKX 止盈止损挂单拉取临时受限，已保留上次缓存值。' : '',
       lastAdded: added,
       lastUpdated: updated,
       livePositions,
@@ -406,6 +463,8 @@ export async function syncOkxForOwner(env, owner, creds, { pages = 2, liveOnly =
     return {
       ok: true,
       syncedAt,
+      algoDegraded,
+      journalVersion,
       fetchedHistory: historyRows.length,
       added,
       updated,
@@ -525,7 +584,10 @@ export async function handleOkxApi(request, env, url) {
         ).bind(user.id),
       ]);
       const dbCred = credRes.results[0];
-      const syncState = await readSyncState(env.DB, user.id);
+      const [syncState, journalVersion] = await Promise.all([
+        readSyncState(env.DB, user.id),
+        readJournalVersion(env.DB, user.id),
+      ]);
       if (dbCred) {
         return reply({
           configured: true,
@@ -535,6 +597,7 @@ export async function handleOkxApi(request, env, url) {
           simulated: Boolean(dbCred.simulated),
           autoSync: Boolean(dbCred.auto_sync),
           credentialsUpdatedAt: dbCred.updated_at,
+          journalVersion,
           syncState,
         });
       }
@@ -546,6 +609,7 @@ export async function handleOkxApi(request, env, url) {
         apiKeyMask: envAllowed ? maskApiKey(env.OKX_API_KEY) : '',
         simulated: envAllowed ? env.OKX_SIMULATED === '1' : false,
         autoSync: envAllowed,
+        journalVersion,
         syncState,
       });
     }

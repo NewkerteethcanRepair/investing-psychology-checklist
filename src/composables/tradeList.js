@@ -5,6 +5,7 @@ import { tradeResult, BASES, basisOf, DISCIPLINES, disciplineOf } from './journa
 import { quickMotiveLabel } from './quickRecord';
 import { positionCheckText } from './positionCheck.mjs';
 import { biasFieldsMarkup } from './reviewBiases.mjs';
+import { okxLive } from './okxLive.mjs';
 
 export function mountTradeList({ state, decisionCards }) {
   function positionReviewMarkup(trade, relations, includeReview) {
@@ -12,7 +13,7 @@ export function mountTradeList({ state, decisionCards }) {
       .filter(review => !includeReview || includeReview(review))
       .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.createdAt || '').localeCompare(b.createdAt || ''));
     const locked = Boolean(trade.psychology?.processReview?.archivedAt) && trade.id !== state.archivedEditingId;
-    const button = !locked && canAttachPositionReview(trade) && !trade.psychology?.decisionCheck?.action
+    const button = !locked && !okxLive.configured && canAttachPositionReview(trade) && !trade.psychology?.decisionCheck?.action
       ? `<div class="trade-shortcuts">${positionButtons}</div>` : "";
     if (!reviews.length && !button) return "";
     return `<section class="position-reviews" aria-label="加减仓记录">

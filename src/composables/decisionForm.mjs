@@ -25,6 +25,8 @@ export function createEmptyFormValues(startingAction = 'entry') {
     investment: '',
     leverage: '',
     entryPrice: '',
+    okxPosId: '',
+    okxOpenedAt: '',
     thought: '',
     judgment: '',
     plan: {
@@ -148,6 +150,8 @@ export function valuesFromTrade(trade, startingAction = 'entry', parentId = '', 
   values.leverage = check?.leverage ?? '';
   values.investment = check?.investment ?? '';
   values.entryPrice = check?.entryPrice ?? '';
+  values.okxPosId = check?.okxPosId || '';
+  values.okxOpenedAt = check?.okxOpenedAt || '';
   values.thought = check?.thought || '';
   values.judgment = check?.judgment || '';
   values.timing = trade && trade.psychology.stage !== 'after' ? 'before' : 'after';
@@ -373,6 +377,8 @@ export function buildDecisionSubmission({
     investment: isEntry ? optionalPositive(values.investment) : undefined,
     leverage: isEntry ? optionalPositive(values.leverage) : undefined,
     entryPrice: isEntry ? optionalPositive(values.entryPrice) : undefined,
+    okxPosId: isEntry ? String(values.okxPosId || '').trim() : '',
+    okxOpenedAt: isEntry ? String(values.okxOpenedAt || '').trim() : '',
     after,
     closed: Boolean(values.alreadyClosed),
     at,

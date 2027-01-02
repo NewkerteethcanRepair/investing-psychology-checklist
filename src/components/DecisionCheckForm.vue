@@ -203,11 +203,18 @@
       data-entry-instrument
       class="holding-fields"
     >
+      <p
+        v-if="isOkxReadonlyPosition"
+        class="privacy okx-lock-note"
+      >
+        方向、保证金、杠杆与入场价以 OKX 实时持仓为准（只读），这里只需维护入场依据与心理状态。
+      </p>
       <label class="field">
         <span>方向（选填）</span>
         <select
           v-model="form.direction"
           name="direction"
+          :disabled="isOkxReadonlyPosition"
           @change="onSizingTrigger"
         >
           <option value="">选择方向</option>
@@ -227,6 +234,7 @@
           inputmode="decimal"
           min="0.00000001"
           step="any"
+          :disabled="isOkxReadonlyPosition"
           placeholder="现货填本金，合约填保证金"
           @input="onSizingTrigger"
         >
@@ -239,6 +247,7 @@
           type="number"
           min="1"
           step="any"
+          :disabled="isOkxReadonlyPosition"
           placeholder="留空按 1 倍估算"
           @input="onSizingTrigger"
         >
@@ -253,6 +262,7 @@
           inputmode="decimal"
           min="0.0000000001"
           step="any"
+          :disabled="isOkxReadonlyPosition"
           placeholder="填了可自动算 SL/TP 盈亏和建议仓位"
           @input="onSizingTrigger"
         >
@@ -607,6 +617,7 @@ import { entryMoods } from '../composables/journalAnalysis.mjs';
 import { changesPosition, currentExitPlan, listParentTrades } from '../composables/positionReviews.mjs';
 import { actions, displayTime, exitPlanFields, investmentText, localMinute, planFields } from '../composables/decisionFields.mjs';
 import { okxLive } from '../composables/okxLive.mjs';
+import { findLivePositionForTrade } from '../composables/okxSync.mjs';
 import { tradeDirections } from '../composables/reconciliationReturns.mjs';
 import { currentExposure } from '../composables/portfolio.mjs';
 import { computeEntryPreview } from '../composables/entrySizing.mjs';
@@ -692,8 +703,8 @@ const batchMode = computed(() => (!props.dialogMode || isBackfillDialog.value) &
 const symbolList = computed(() => parseSymbolList(form.asset, batchMode.value));
 
 const visibleActions = computed(() => {
-  if (!isBackfillDialog.value) return actions;
-  return Object.fromEntries(Object.entries(actions).filter(([k]) => !changesPosition(k)));
+  if (!isBackfillDialog.value && !okxLive.configured) return actions;
+  return Object.fromEntries(Object.entries(actions).filter(([k]) => !changesPosition(k) || k === form.action));
 });
 
 const parentOptions = computed(() => {
@@ -737,6 +748,16 @@ const investmentPreview = computed(() => {
 const hasExitPlanValues = computed(() =>
   Boolean(form.plan.stop || form.plan.takeProfit || form.plan.riskAtStop || form.plan.profitAtTake),
 );
+
+const isOkxReadonlyPosition = computed(() => {
+  if (!okxLive.configured || !isEntry.value) return false;
+  if (form.okxPosId) return true;
+  if (!recordId.value) return false;
+  return Boolean(findLivePositionForTrade(
+    { id: recordId.value, asset: form.asset, direction: form.direction },
+    okxLive.livePositions,
+  ));
+});
 
 const formatAmount = value => Number(value).toLocaleString('zh-CN', { maximumFractionDigits: 2 });
 
@@ -880,6 +901,8 @@ function cache() {
     investment: form.investment,
     leverage: form.leverage,
     entryPrice: form.entryPrice,
+    okxPosId: form.okxPosId,
+    okxOpenedAt: form.okxOpenedAt,
     thought: form.thought,
     judgment: form.judgment,
     parentTradeId: form.parentTradeId,
@@ -1136,12 +1159,16 @@ function prefillSymbol(rawSymbol, direction = '', details = null) {
   if (!clean) return;
   if (recordId.value || isPositionAction.value) loadRecord(null, 'entry');
   form.asset = clean;
+  form.okxPosId = '';
+  form.okxOpenedAt = '';
   if (direction === '做多' || direction === '做空') {
     form.direction = direction;
   }
   if (details && typeof details === 'object') {
     form.timing = details.timing || 'after';
     form.alreadyClosed = false;
+    form.okxPosId = String(details.okxPosId || '').trim();
+    form.okxOpenedAt = String(details.okxOpenedAt || '').trim();
     if (Number.isFinite(Number(details.entryPrice)) && Number(details.entryPrice) > 0) {
       form.entryPrice = String(Number(details.entryPrice));
     }
@@ -1398,5 +1425,9 @@ defineExpose({
 }
 .exit-plan-fold {
   margin-top: 2px;
+}
+.okx-lock-note {
+  grid-column: 1 / -1;
+  margin: 0;
 }
 </style>

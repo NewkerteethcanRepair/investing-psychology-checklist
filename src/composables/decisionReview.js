@@ -8,6 +8,7 @@ import { exitMethodText, exitMotives, legacyExitMethod, legacyExitText } from '.
 import { mindsetSummary } from './mindset.mjs';
 import { entryMoods } from './journalAnalysis.mjs';
 import { exitAdjustmentsMarkup } from './exitAdjustments';
+import { okxLive } from './okxLive.mjs';
 
 export function processSummaryMarkup(trades, from, to) {
   const notes = trades.filter(t => t.psychology?.decisionCheck && !changesPosition(t.psychology.decisionCheck.action) && t.psychology.stage !== 'after' &&
@@ -86,6 +87,7 @@ export function positionRecordMarkup(trade, esc, missingParent = false, readOnly
   const timestamp = new Date(check.executedAt || recordedAt || trade.createdAt);
   const date = Number.isFinite(timestamp.getTime()) ? timestamp.toLocaleString('zh-CN', {hour12: false}) : trade.date;
   const status = {planned: '计划', skipped: '未执行', executed: '已执行'}[state];
+  const okxLocked = Boolean(okxLive.configured);
   const realizedTag = check.action === 'reduce' && Number.isFinite(check.realizedPnl)
     ? `<span class="tag ${check.realizedPnl < 0 ? 'negative' : check.realizedPnl > 0 ? 'positive' : ''}">${check.realizedPnl < 0 ? '已锁定亏损 ' : check.realizedPnl > 0 ? '已锁定盈利 ' : '减仓保本 '}${esc(signedFormat.format(check.realizedPnl))} USDT</span>`
     : '';
@@ -96,14 +98,23 @@ export function positionRecordMarkup(trade, esc, missingParent = false, readOnly
     ${check.judgment || review?.lesson ? `<details><summary>查看旧备注</summary>${check.judgment ? `<p>${esc(check.judgment)}</p>` : ''}${review?.lesson ? `<p>${esc(review.lesson)}</p>` : ''}</details>` : ''}
     ${missingParent ? '<p class="privacy">原交易未关联，可在编辑时选择。</p>' : ''}
     ${readOnly ? '' : `<div class="position-record-actions">
-      ${state === 'planned' && !missingParent ? '<button type="button" class="quiet" data-action="record-position-plan">记录实际执行</button>' : ''}
-      <button type="button" class="quiet" data-action="edit-position-record">${review?.archivedAt ? '特殊修改' : '编辑记录'}</button>
-      ${review?.archivedAt ? '' : '<button type="button" class="danger" data-action="delete">删除记录</button>'}
+      ${!okxLocked && state === 'planned' && !missingParent ? '<button type="button" class="quiet" data-action="record-position-plan">记录实际执行</button>' : ''}
+      <button type="button" class="quiet" data-action="edit-position-record">${okxLocked ? '修改原因/备注' : (review?.archivedAt ? '特殊修改' : '编辑记录')}</button>
+      ${okxLocked || review?.archivedAt ? '' : '<button type="button" class="danger" data-action="delete">删除记录</button>'}
     </div>`}</article>`;
 }
 
 export function positionRecordEditorMarkup(trade, esc, parentOptions = '') {
   const {state, size} = positionRecordDetails(trade);
+  const okxLocked = Boolean(okxLive.configured);
+  if (okxLocked) {
+    return `<form class="position-record-edit" data-position-record-edit="${esc(trade.id)}" data-reason-only="true">
+      ${parentOptions ? `<label class="field"><span>关联原交易（选填）</span><select name="parentTradeId"><option value="">保持未关联</option>${parentOptions}</select></label>` : ''}
+      <p class="privacy">已接入 OKX 实时同步，仓位金额与杠杆以 OKX 为准，仅可修改原因或备注。</p>
+      <label class="field"><span>原因 / 备注</span><textarea name="reason" rows="2" maxlength="500" placeholder="记录本次加减仓的思路或备注">${esc(trade.psychology.decisionCheck.thought || '')}</textarea></label>
+      <div class="position-record-actions"><button type="submit" class="primary">保存备注</button><button type="button" class="quiet" data-action="cancel-position-edit">取消</button></div>
+    </form>`;
+  }
   const required = state === 'executed' && Boolean(size);
   const label = state === 'executed' ? '实际数量 / 比例' : '计划数量 / 比例';
   return `<form class="position-record-edit" data-position-record-edit="${esc(trade.id)}">
@@ -180,7 +191,7 @@ export function decisionReviewMarkup(trade, esc, positionReviews = '', missingPa
       <button type="button" class="primary" data-action="reentry">重新开仓</button>
       <button type="button" class="secondary" data-action="copy-entry">复制开仓</button>
       ${!locked ? editPlan : ''}
-      ${!locked && review.outcome !== 'noTrade' ? positionButtons : ''}
+      ${!locked && !okxLive.configured && review.outcome !== 'noTrade' ? positionButtons : ''}
     </div>` : ''}
     ${investmentText(check) ? `<p class="investment-preview">${investmentText(check)}</p>` : ''}
     ${expectedPnlMarkup(trade, esc, records)}

@@ -171,4 +171,9 @@ defineProps({
 .filters { flex-wrap: nowrap; }
 .review-search { min-width: 0; }
 .review-filter { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; cursor: pointer; }
+@media (max-width: 640px) {
+  .workspace-sub {
+    display: none;
+  }
+}
 </style>

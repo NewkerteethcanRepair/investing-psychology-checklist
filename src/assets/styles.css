@@ -229,12 +229,6 @@ header {
   color: var(--muted);
   font-size: 15px;
 }
-.top-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
 .summary {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -420,7 +414,6 @@ header {
 .timing-option input { accent-color: var(--green); margin: 4px 0 0; }
 .timing-option strong, .timing-option small { display: block; }
 .timing-option small { margin-top: 3px; color: var(--muted); font-size: 11px; }
-.psych-followup { margin-top: 12px; }
 .gate-checks .check { min-height: 70px; }
 .check {
   display: flex;
@@ -752,12 +745,6 @@ header {
 .event-edit-form input, .event-edit-form select, .event-edit-form textarea { width: 100%; margin-top: 4px; padding: 8px; border: 1px solid #dfe2d9; border-radius: 8px; background: white; color: var(--ink); }
 .event-edit-form textarea { min-height: 60px; resize: vertical; }
 .event-edit-actions { display: flex; gap: 8px; }
-.backup-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
 .journal-data-actions {
   margin-block-start: 24px;
   color: var(--muted);
@@ -819,10 +806,6 @@ header {
   .position-row .remove-position { grid-column: 4; }
   header {
     display: block;
-  }
-  .top-actions {
-    justify-content: flex-start;
-    margin-top: 16px;
   }
   .summary {
     grid-template-columns: repeat(2, 1fr);
@@ -1078,9 +1061,6 @@ header {
 .estimate-comparison.result-only { grid-template-columns: 1fr; }
 .estimate-comparison.plan-only { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .result-only .estimate-current { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; justify-content: center; }
-.pnl-update summary { color: var(--green-dark); cursor: pointer; font-size: 13px; font-weight: 650; margin-top: 4px; }
-.pnl-update form { display: flex; align-items: end; justify-content: center; gap: 6px; margin-top: 8px; text-align: left; }
-.pnl-update form button { flex-shrink: 0; }
 .estimate-ratios { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 20px; font-size: 13px; color: var(--muted); margin: -2px 0 12px; }
 @media (max-width: 680px) {
   .estimate-comparison { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
@@ -1128,8 +1108,6 @@ header {
 }
 .review-card-actions > .process-review-editor { width: 100%; min-width: 0; }
 .process-review-editor[open] { grid-column: 1 / -1; }
-.process-review-editor[open] + .review-archive,
-.process-review-editor[data-unsaved] + .review-archive,
 .process-review-editor:not([data-unsaved]) .review-unsaved { display: none; }
 .review-unsaved { font-weight: 400; color: var(--muted); }
 .review-save-actions { display: flex; justify-content: flex-end; }
@@ -1176,11 +1154,6 @@ header {
 .exit-adjustments ol { margin: 8px 0 0; padding-left: 24px; }
 .exit-adjustments li + li { margin-top: 4px; }
 .exit-adjustments li div { white-space: pre-wrap; overflow-wrap: anywhere; }
-.reconciliation-details { min-width: 630px; }
-.reconciliation-details th,
-.reconciliation-details td { text-align: left; vertical-align: top; }
-.reconciliation-details tbody th { min-width: 0; }
-.reconciliation-details th small { display: block; color: var(--muted); font-weight: 400; }
 .reconciliation-actual { font-weight: 700; }
 .reconciliation-return { border-color: #9cbba8; }
 .review-biases {
@@ -1268,9 +1241,6 @@ header {
   .process-review-form .field :is(input, textarea)::placeholder { font-size: 12px; }
   .review-bias-options .bias-option { min-height: 38px; }
 }
-.reconciliation-details .exit-adjustment-history { margin-top: 5px; }
-.reconciliation-details .exit-adjustment-history summary { color: var(--green); cursor: pointer; }
-.reconciliation-details .exit-adjustment-history ol { padding-left: 18px; }
 [data-decision-check] textarea { min-height: 0; resize: vertical; }
 .holding-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 10px 16px; margin: 12px 0; }
 .holding-check { min-width: 0; margin: 16px 0; padding: 8px 14px 14px; border: 1px solid var(--line); border-radius: 10px; }
@@ -1346,9 +1316,6 @@ header {
 .reduce-realized-controls input { flex: 1 1 180px; min-width: 0; }
 .archive-locked-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .exit-plan-inputs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.mood-options label { cursor: pointer; padding: 6px 9px; border: 1px solid var(--line); border-radius: 8px; }
-.mood-options label:has(input:checked) { color: var(--green-dark); border-color: var(--green); background: var(--mint); }
-.mood-options input { accent-color: var(--green); }
 @media (max-width: 560px) {
   .entry-timing .field,
   .entry-timing .field[data-time] { flex: 1 0 100%; }
@@ -1357,13 +1324,7 @@ header {
   .exit-plan-inputs .field { min-width: 0; }
 }
 
-.comparison-summary { margin: 18px 0; }
-.comparison-summary h3 { font-size: 15px; margin: 0; }
-.comparison-summary .analysis-metrics { margin: 10px 0; }
-.comparison-summary .metric { min-width: 0; }
-.comparison-summary summary { cursor: pointer; }
-.comparison-summary details, .comparison-note { color: var(--muted); font-size: 13px; line-height: 1.65; }
-.comparison-summary details p { margin: 6px 0; }
+.comparison-note { color: var(--muted); font-size: 13px; line-height: 1.65; }
 .exit-comparison, .comparison-note { margin: 10px 0; text-align: center; }
 .exit-comparison {
   display: flex;
@@ -1510,8 +1471,6 @@ html.dark .review-bias-options .bias-option {
 }
 html.dark .position-row,
 html.dark .event-edit-form,
-html.dark .trade-note,
-html.dark .event-item,
 html.dark .rule-preview,
 html.dark .review-biases,
 html.dark .sizing-preview {
@@ -1587,15 +1546,9 @@ html.dark .reconciliation-return {
 html.dark .trade-card {
   background: var(--card);
 }
-html.dark .trade-head,
-html.dark .trade-body,
-html.dark .trade-meta,
-html.dark .review-box {
+html.dark .trade-meta {
   border-color: var(--line);
 }
-html.dark .trade-card .quote,
-html.dark .trade-card .psych-box,
-html.dark .trade-card .plan-box,
-html.dark .trade-card .review-box {
+html.dark .trade-card .quote {
   background: var(--surface-soft);
 }

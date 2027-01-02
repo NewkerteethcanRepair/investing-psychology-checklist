@@ -27,8 +27,5 @@ Thumbs.db
 /okx-position-history/
 /okx-order-history/
 
-# Temporary local CloudBase export client
-/public/legacy-export
-
 # Local agent skills
 /.agents/

@@ -4,6 +4,8 @@ import worker from '../worker/index.mjs';
 import { credentials } from '../src/composables/account.mjs';
 import { parseJournal } from '../src/composables/cloudJournal.mjs';
 import { parsePositionCsv } from '../src/composables/journalIngestion.mjs';
+import { summarizePortfolio } from '../src/composables/portfolio.mjs';
+import { classifyAsset } from '../src/modules/alpha-factors/marketExchange.mjs';
 import {
   attachAlgoOrdersToLivePositions,
   computeOkxLeverageSummary,
@@ -160,7 +162,7 @@ assert.equal(overlaid[0].warning, '');
 assert.ok(overlaid[0].risk > 0);
 assert.equal(sumOkxLiveUpl(liveWithAlgo), 99.5);
 
-// Single source of truth: if OKX has no live SL, stale manual SL is cleared
+// Single source of truth: if OKX has no live SL, stale manual SL is cleared using canonical classifyStopPnl shape
 const clearedSl = overlayOkxLiveOnHoldings([
   {
     id: 'h-eth-stale',
@@ -175,10 +177,120 @@ const clearedSl = overlayOkxLiveOnHoldings([
     stopStatus: 'loss',
     warning: '',
   },
-], [{ ...liveWithAlgo.find(p => p.symbol === 'ETH'), slTriggerPx: null, slPrices: [] }]);
+], [{ ...liveWithAlgo.find(p => p.symbol === 'ETH'), slTriggerPx: null, slPrices: [], slOrders: [] }]);
 assert.equal(clearedSl[0].stop, '');
 assert.equal(clearedSl[0].risk, null);
+assert.equal(clearedSl[0].lockedProfit, null);
+assert.equal(clearedSl[0].stopStatus, 'unprotected');
 assert.equal(clearedSl[0].warning, '未填止损');
+
+// P0 #2: Unlogged OKX live positions are included in active risk rows so floating & rows stay consistent
+const loggedAndUnlogged = overlayOkxLiveOnHoldings([
+  { id: 'h-eth', asset: 'ETH', direction: '做多', margin: 500, notional: 1500 },
+], liveWithAlgo, { okxConnected: true });
+assert.equal(loggedAndUnlogged.length, 2);
+assert.equal(loggedAndUnlogged.find(r => r.asset === 'ETH').unlogged, false);
+assert.equal(loggedAndUnlogged.find(r => r.asset === 'BTC').unlogged, true);
+const portfolioCheck = summarizePortfolio({
+  rows: loggedAndUnlogged,
+  equity: '5000',
+  floating: String(sumOkxLiveUpl(liveWithAlgo)),
+  limit: '10',
+});
+assert.equal(portfolioCheck.inconsistent, false);
+assert.ok(portfolioCheck.after !== null);
+
+// P0 #3: Duplicate unarchived decisions never double-count 1 live OKX position, and stale closed trade does not match new live trade
+const noDoubleCount = overlayOkxLiveOnHoldings([
+  { id: 'h-eth-old', asset: 'ETH', direction: '做多', executedAt: '2025-11-30T00:00:00.000Z' },
+  { id: 'h-eth-new', asset: 'ETH', direction: '做多', okxPosId: 'p-eth', executedAt: '2025-12-01T00:00:00.000Z' },
+], [liveWithAlgo.find(p => p.symbol === 'ETH')], { okxConnected: true });
+assert.equal(noDoubleCount.length, 1);
+assert.equal(noDoubleCount[0].id, 'h-eth-new');
+
+const staleClosedMatch = matchLivePositionsToDecisions(
+  [{ posId: 'p-eth-fresh', instId: 'ETH-USDT-SWAP', symbol: 'ETH', direction: '做多', cTime: '2025-12-05T10:00:00.000Z' }],
+  [{
+    id: 'dec-eth-yesterday',
+    asset: 'ETH',
+    direction: '做多',
+    status: 'open',
+    createdAt: '2025-12-04T01:00:00.000Z',
+    psychology: { decisionCheck: { action: 'entry', executedAt: '2025-12-04T01:00:00.000Z' } },
+  }],
+  [{
+    id: 'pos-hist-yesterday',
+    asset: 'ETH-USDT-SWAP',
+    direction: '做多',
+    psychology: { positionHistory: { closed: true, openedAt: '2025-12-04T01:00:00.000Z', updated: '2025-12-04T12:00:00.000Z' } },
+  }],
+);
+assert.equal(staleClosedMatch[0].matchedDecisionId, '');
+
+// P1 #6: Partial SL weighting (50% coverage) + isolating partial close realizedPnl from routine fees
+const partialSlLive = attachAlgoOrdersToLivePositions(
+  mapOkxLivePositions([{
+    posId: 'p-partial',
+    instId: 'ETH-USDT-SWAP',
+    instType: 'SWAP',
+    posSide: 'long',
+    mgnMode: 'isolated',
+    ccy: 'USDT',
+    pos: '10',
+    avgPx: '3000',
+    markPx: '3000',
+    lever: '3',
+    margin: '1000',
+    notionalUsd: '3000',
+    upl: '0',
+    realizedPnl: '38',
+    fee: '-2',
+    fundingFee: '0',
+    cTime: '1764547200000',
+    uTime: '1764547200000',
+  }]),
+  [{
+    instId: 'ETH-USDT-SWAP',
+    tdMode: 'isolated',
+    posSide: 'long',
+    ordType: 'conditional',
+    sz: '5',
+    slTriggerPx: '2700',
+    cTime: '1764547300000',
+  }],
+);
+const partialRows = overlayOkxLiveOnHoldings([], partialSlLive, { okxConnected: true });
+assert.equal(partialRows[0].slPartialCoverage, 50);
+assert.equal(Math.round(partialRows[0].risk), 150); // 50% of 3000 notional * 10% drop = 150 (not 300)
+assert.equal(partialRows[0].realizedPnl, 40); // 38 - (-2) = 40 partial close profit
+
+// P1 #7: SOXL is classified as stock, not crypto, so BTC + SOL + SOXL is only 2 crypto longs
+assert.equal(classifyAsset('SOXL'), 'stock');
+assert.equal(classifyAsset('SOXL-USDT-SWAP'), 'stock');
+const mixedCryptoSummary = summarizePortfolio({
+  rows: [
+    { asset: 'BTC', direction: '做多', notional: 3000, margin: 600, stopPnl: 63, risk: 0, lockedProfit: 63 },
+    { asset: 'SOL', direction: '做多', notional: 600, margin: 200, stopPnl: -28, risk: 28, lockedProfit: 0 },
+    { asset: 'SOXL', direction: '做多', notional: 100, margin: 100, stopPnl: -5, risk: 5, lockedProfit: 0 },
+  ],
+  equity: '2400',
+  floating: '100',
+});
+assert.equal(mixedCryptoSummary.longCryptoCount, 2);
+assert.equal(mixedCryptoSummary.sameSideConcentrated, false);
+
+// When OKX live sync is connected & healthy, positions already closed on OKX drop from active risk
+const afterClose = overlayOkxLiveOnHoldings([
+  { id: 'h-eth', asset: 'ETH', direction: '做多', margin: 500, notional: 1500 },
+  { id: 'h-sol-closed', asset: 'SOL', direction: '做多', margin: 300, notional: 900 },
+], [liveWithAlgo.find(p => p.symbol === 'ETH')], { okxConnected: true });
+assert.equal(afterClose.length, 1);
+assert.equal(afterClose[0].asset, 'ETH');
+
+const allClosed = overlayOkxLiveOnHoldings([
+  { id: 'h-sol-closed', asset: 'SOL', direction: '做多', margin: 300, notional: 900 },
+], [], { okxConnected: true });
+assert.equal(allClosed.length, 0);
 
 // 1c. Effective leverage summary (total notional / account equity vs 3x limit)
 const levSafe = computeOkxLeverageSummary(
@@ -405,6 +517,7 @@ let okxLiveMock = [
   },
 ];
 let okxRequests = [];
+let failOcoQuery = false;
 
 globalThis.fetch = async (url, options = {}) => {
   const u = new URL(url);
@@ -430,6 +543,9 @@ globalThis.fetch = async (url, options = {}) => {
   if (u.pathname === '/api/v5/trade/orders-algo-pending') {
     const ordType = u.searchParams.get('ordType');
     assert.ok(['oco', 'conditional', 'move_order_stop'].includes(ordType), `Unexpected ordType: ${ordType}`);
+    if (ordType === 'oco' && failOcoQuery) {
+      return Response.json({ code: '50011', msg: 'Too Many Requests', data: [] });
+    }
     if (ordType === 'oco') {
       return Response.json({
         code: '0',
@@ -532,15 +648,26 @@ assert.equal(journal.trades.length, 1);
 assert.equal(journal.trades[0].asset, 'SOL-USDT-SWAP');
 assert.equal(journal.trades[0].psychology.positionHistory.net, 85);
 
-// GET /api/okx/live updates live positions without calling positions-history
+// P0 #4: When OKX algo query fails transiently, live sync degrades gracefully and preserves previous SL/TP
+failOcoQuery = true;
+const degradedLive = await okxApi('/live');
+assert.equal(degradedLive.status, 200);
+assert.equal(degradedLive.data.algoDegraded, true);
+assert.equal(degradedLive.data.livePositions[0].slTriggerPx, 3120);
+assert.equal(degradedLive.data.livePositions[0].tpTriggerPx, 3650);
+failOcoQuery = false;
+
+// GET /api/okx/live updates live positions & aligns lastSyncAt without calling positions-history
 okxRequests = [];
 okxLiveMock = [];
 const liveRes = await okxApi('/live');
 assert.equal(liveRes.status, 200);
 assert.equal(liveRes.data.livePositions.length, 0);
 assert.ok(!okxRequests.some(r => r.path.includes('positions-history')));
+const statusAfterLive = await okxApi('/status');
+assert.equal(statusAfterLive.data.syncState.lastSyncAt, liveRes.data.syncedAt);
 
-// Cron scheduled sync picks up a newly closed position automatically
+// Cron scheduled sync picks up a newly closed position automatically and exposes updated journalVersion
 okxHistoryMock = [
   ...okxHistoryMock,
   {
@@ -564,11 +691,17 @@ const cronRes = await runScheduledOkxSync(env);
 assert.equal(cronRes.synced, 1);
 assert.equal(cronRes.errors.length, 0);
 
-const journalAfterCron = parseJournal(await (await worker.fetch(new Request(`${origin}/api/journal`, {
+const journalAfterCronPayload = await (await worker.fetch(new Request(`${origin}/api/journal`, {
   method: 'GET',
   headers: { Cookie: cookieA },
-}), env)).json());
+}), env)).json();
+const journalAfterCron = parseJournal(journalAfterCronPayload);
 assert.equal(journalAfterCron.trades.length, 2);
+// P0 #1: /api/okx/status and /api/okx/live report the exact post-Cron journalVersion so open tabs can reload cleanly
+const statusAfterCron = await okxApi('/status');
+assert.equal(statusAfterCron.data.journalVersion, journalAfterCronPayload.version);
+const liveAfterCron = await okxApi('/live');
+assert.equal(liveAfterCron.data.journalVersion, journalAfterCronPayload.version);
 
 // Disable autoSync -> cron skips user
 const toggleRes = await okxApi('/settings', { method: 'POST', body: { autoSync: false } });

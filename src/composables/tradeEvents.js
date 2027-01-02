@@ -5,6 +5,7 @@ import { positionRecordEditorMarkup } from './decisionReview';
 import { DISCIPLINES } from './journalAnalysis.mjs';
 import { readBiasTags } from './reviewBiases.mjs';
 import { journalNav } from './journalNavigation';
+import { okxLive } from './okxLive.mjs';
 
 export function mountTradeEvents({
   session, state, drafts, views, editors, tradeEditor, list, decisionCheck, cardEditor, quickRecord, decisionCards,
@@ -110,8 +111,8 @@ export function mountTradeEvents({
       requestAnimationFrame(() => $("#decision-check")?.scrollIntoView({ behavior: "smooth", block: "start" }));
       return;
     }
-    if (changesPosition(btn.dataset.action) && canAttachPositionReview(t)) cardEditor.open(t, btn.dataset.action);
-    if (btn.dataset.action === "record-position-plan" && changesPosition(t.psychology?.decisionCheck?.action)) {
+    if (changesPosition(btn.dataset.action) && canAttachPositionReview(t) && !okxLive.configured) cardEditor.open(t, btn.dataset.action);
+    if (btn.dataset.action === "record-position-plan" && changesPosition(t.psychology?.decisionCheck?.action) && !okxLive.configured) {
       const parent = state.trades.find(item => item.id === parentTradeId(t));
       if (parent) cardEditor.open(parent, t.psychology.decisionCheck.action, t);
     }
@@ -122,7 +123,7 @@ export function mountTradeEvents({
         .map(trade => `<option value="${esc(trade.id)}">${esc(tradeLabel(trade))}</option>`).join("") : "";
       card.insertAdjacentHTML("beforeend", positionRecordEditorMarkup(t, esc, options));
       $(".position-record-actions", card).classList.add("hidden");
-      $("[data-position-record-edit] [name=size]", card).focus({preventScroll: true});
+      ($("[data-position-record-edit] [name=size]", card) || $("[data-position-record-edit] [name=reason]", card))?.focus({preventScroll: true});
     }
     if (btn.dataset.action === "cancel-position-edit") {
       const editor = btn.closest("[data-position-record-edit]");
@@ -160,6 +161,7 @@ export function mountTradeEvents({
     }
     if (btn.dataset.action === "cancel-event-edit") render();
     if (btn.dataset.action === "delete") {
+      if (okxLive.configured && changesPosition(t.psychology?.decisionCheck?.action)) return;
       if (t.psychology?.processReview?.archivedAt && t.id !== state.archivedEditingId) return;
       const what = changesPosition(t.psychology?.decisionCheck?.action) ? "这条加减仓记录" : `${t.asset} 的整笔记录及其操作流水`;
       if (!(await confirmTradeDeletion(btn, `删除${what}？此操作无法撤销。`)) ||

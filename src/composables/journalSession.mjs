@@ -469,6 +469,7 @@ export function createJournalSession({
 
   return {
     state,
+    getVersion: () => state.journal?.currentVersion?.() || '',
     setPersistence,
     runWrite,
     load,

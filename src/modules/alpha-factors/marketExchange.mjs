@@ -22,6 +22,8 @@ export const STOCK_EQUITY_ORDER = [
   'MCD', 'KO', 'RIOT', 'MARA', 'CLSK', 'SNAP',
   'LLY', 'V', 'MA', 'UNH', 'CRM', 'ASML', 'QCOM', 'ADBE', 'CSCO', 'MRVL',
   'CRWD', 'PANW', 'SHOP', 'PYPL', 'SOFI', 'RDDT', 'RKLB', 'APP', 'SNDK', 'XYZ',
+  'SOXL', 'SOXS', 'TQQQ', 'SQQQ', 'IWM', 'DIA', 'ARKK', 'SMH', 'TLT', 'EEM',
+  'FXI', 'KWEB', 'UVXY', 'TSLL', 'NVDL', 'MSTU',
 ];
 export const STOCK_EQUITY_SET = new Set(STOCK_EQUITY_ORDER);
 

@@ -79,15 +79,28 @@ export function mapOkxLivePosition(raw) {
   const fundingFee = num(raw.fundingFee);
   const realizedPnl = num(raw.realizedPnl);
 
+  const embeddedAlgos = Array.isArray(raw.closeOrderAlgo)
+    ? [...raw.closeOrderAlgo].sort((a, b) => {
+      const aFull = String(a?.closeFraction || '') === '1' || !a?.sz ? 1 : 0;
+      const bFull = String(b?.closeFraction || '') === '1' || !b?.sz ? 1 : 0;
+      return bFull - aFull;
+    })
+    : [];
+  const slOrders = [];
   let slTriggerPx = null;
   let tpTriggerPx = null;
-  if (Array.isArray(raw.closeOrderAlgo)) {
-    for (const algo of raw.closeOrderAlgo) {
-      const sl = num(algo?.slTriggerPx);
-      const tp = num(algo?.tpTriggerPx);
-      if (slTriggerPx === null && sl !== null && sl > 0) slTriggerPx = sl;
-      if (tpTriggerPx === null && tp !== null && tp > 0) tpTriggerPx = tp;
+  for (const algo of embeddedAlgos) {
+    const sl = num(algo?.slTriggerPx);
+    const tp = num(algo?.tpTriggerPx);
+    if (sl !== null && sl > 0) {
+      if (slTriggerPx === null) slTriggerPx = sl;
+      slOrders.push({
+        price: sl,
+        sz: num(algo?.sz),
+        closeFraction: String(algo?.closeFraction || ''),
+      });
     }
+    if (tpTriggerPx === null && tp !== null && tp > 0) tpTriggerPx = tp;
   }
 
   return {
@@ -110,6 +123,7 @@ export function mapOkxLivePosition(raw) {
     liqPx: liqPx !== null && liqPx > 0 ? liqPx : null,
     slTriggerPx,
     tpTriggerPx,
+    slOrders,
     fee,
     fundingFee,
     realizedPnl,
@@ -134,6 +148,16 @@ function addUniquePrice(list, value) {
   if (!list.some(v => Math.abs(v - value) <= 1e-10)) list.push(value);
 }
 
+function addUniqueSlOrder(list, entry) {
+  if (!entry || entry.price === null || entry.price <= 0) return;
+  if (list.some(item =>
+    Math.abs(item.price - entry.price) <= 1e-10 &&
+    item.sz === entry.sz &&
+    item.closeFraction === entry.closeFraction
+  )) return;
+  list.push(entry);
+}
+
 export function attachAlgoOrdersToLivePositions(livePositions, algoOrders = [], pendingOrders = []) {
   const positions = Array.isArray(livePositions) ? livePositions : [];
   const algos = Array.isArray(algoOrders) ? algoOrders : [];
@@ -151,9 +175,7 @@ export function attachAlgoOrdersToLivePositions(livePositions, algoOrders = [], 
   return positions.map(pos => {
     const slPrices = [];
     const tpPrices = [];
-    addUniquePrice(slPrices, pos.slTriggerPx ?? null);
-    addUniquePrice(tpPrices, pos.tpTriggerPx ?? null);
-
+    const slOrders = [];
     const posInst = String(pos.instId || '').trim().toUpperCase();
     for (const algo of rankedAlgos) {
       if (!algo || String(algo.instId || '').trim().toUpperCase() !== posInst) continue;
@@ -162,9 +184,23 @@ export function attachAlgoOrdersToLivePositions(livePositions, algoOrders = [], 
       if (dir && dir !== pos.direction) continue;
       const algoSl = num(algo.slTriggerPx);
       const algoTp = num(algo.tpTriggerPx);
-      addUniquePrice(slPrices, algoSl);
+      if (algoSl !== null && algoSl > 0) {
+        addUniquePrice(slPrices, algoSl);
+        addUniqueSlOrder(slOrders, {
+          price: algoSl,
+          sz: num(algo.sz),
+          closeFraction: String(algo.closeFraction || ''),
+        });
+      }
       addUniquePrice(tpPrices, algoTp);
     }
+    // Include embedded closeOrderAlgo from /account/positions as fallback after full-ranked algo orders.
+    for (const embedded of Array.isArray(pos.slOrders) ? pos.slOrders : []) {
+      addUniquePrice(slPrices, embedded.price);
+      addUniqueSlOrder(slOrders, embedded);
+    }
+    addUniquePrice(slPrices, pos.slTriggerPx ?? null);
+    addUniquePrice(tpPrices, pos.tpTriggerPx ?? null);
 
     // Also detect Maker limit reduce-only take-profit / stop orders placed directly on the book.
     for (const ord of pendings) {
@@ -194,18 +230,113 @@ export function attachAlgoOrdersToLivePositions(livePositions, algoOrders = [], 
       tpTriggerPx: tpPrices[0] ?? null,
       slPrices,
       tpPrices,
+      slOrders,
     };
   });
 }
 
-export function findLivePositionForTrade(trade, livePositions) {
+function candidateMeta(item) {
+  const check = item?.psychology?.decisionCheck;
+  return {
+    id: item?.id || '',
+    assetKey: normalizeAssetKey(item?.asset || item?.symbol || ''),
+    direction: item?.direction || '',
+    okxPosId: String(item?.okxPosId || check?.okxPosId || '').trim(),
+    okxOpenedAt: String(item?.okxOpenedAt || check?.okxOpenedAt || '').trim(),
+    openedMs: Date.parse(item?.okxOpenedAt || check?.okxOpenedAt || item?.executedAt || check?.executedAt || item?.createdAt || item?.date || ''),
+  };
+}
+
+function wasClosedBeforeLive(meta, livePos, closedPositions) {
+  if (!Array.isArray(closedPositions) || !closedPositions.length) return false;
+  const liveOpenMs = Date.parse(livePos?.cTime || '');
+  if (!Number.isFinite(liveOpenMs) || !Number.isFinite(meta.openedMs)) return false;
+  // Only guard when the candidate decision predates the live position by more than 5 minutes.
+  if (meta.openedMs >= liveOpenMs - 5 * 60 * 1000) return false;
+  return closedPositions.some(rec => {
+    const pos = rec?.psychology?.positionHistory;
+    if (!pos?.closed) return false;
+    if (normalizeAssetKey(rec.asset) !== meta.assetKey) return false;
+    if (meta.direction && rec.direction && rec.direction !== meta.direction) return false;
+    const closedOpenMs = Date.parse(pos.openedAt || '');
+    const closedEndMs = Date.parse(pos.updated || pos.openedAt || '');
+    if (!Number.isFinite(closedOpenMs) || !Number.isFinite(closedEndMs)) return false;
+    return Math.abs(closedOpenMs - meta.openedMs) <= 86400000 && closedEndMs <= liveOpenMs + 60000;
+  });
+}
+
+// Single canonical 1-to-1 pairing between live OKX positions and open decisions/holdings.
+// Prevents double-counting when two unarchived decisions share the same symbol+direction,
+// and prevents binding a brand-new OKX position to yesterday's unarchived closed trade.
+export function pairLivePositionsWithDecisions(livePositions, candidates, closedPositions = []) {
+  const liveList = Array.isArray(livePositions) ? livePositions : [];
+  const candList = Array.isArray(candidates) ? candidates : [];
+  const byPosId = new Map();
+  const byCandidateId = new Map();
+  const usedCandidates = new Set();
+  const metas = candList.map(item => ({ item, meta: candidateMeta(item) }));
+
+  // Pass 1: Exact okxPosId match.
+  for (const pos of liveList) {
+    if (!pos?.posId) continue;
+    const liveOpenMs = Date.parse(pos.cTime || '');
+    const hit = metas.find(({ meta }) => {
+      if (!meta.id || usedCandidates.has(meta.id)) return false;
+      if (meta.okxPosId !== pos.posId) return false;
+      if (meta.okxOpenedAt && Number.isFinite(liveOpenMs)) {
+        const candOpenMs = Date.parse(meta.okxOpenedAt);
+        if (Number.isFinite(candOpenMs) && Math.abs(candOpenMs - liveOpenMs) > 10000) return false;
+      }
+      return true;
+    });
+    if (hit) {
+      usedCandidates.add(hit.meta.id);
+      byPosId.set(pos.posId, hit.item);
+      byCandidateId.set(hit.meta.id, pos);
+    }
+  }
+
+  // Pass 2: Closest-in-time symbol + direction match (excluding stale decisions already closed before live.cTime).
+  for (const pos of liveList) {
+    if (!pos?.posId || byPosId.has(pos.posId)) continue;
+    const posKey = normalizeAssetKey(pos.instId || pos.symbol);
+    if (!posKey) continue;
+    const liveOpenMs = Date.parse(pos.cTime || '');
+    const eligible = metas
+      .filter(({ meta }) => {
+        if (!meta.id || usedCandidates.has(meta.id)) return false;
+        if (meta.okxPosId && meta.okxPosId !== pos.posId) return false;
+        if (meta.assetKey !== posKey) return false;
+        if (meta.direction && pos.direction && meta.direction !== pos.direction) return false;
+        if (wasClosedBeforeLive(meta, pos, closedPositions)) return false;
+        return true;
+      })
+      .sort((a, b) => {
+        const gapA = Number.isFinite(liveOpenMs) && Number.isFinite(a.meta.openedMs)
+          ? Math.abs(a.meta.openedMs - liveOpenMs) : Number.MAX_SAFE_INTEGER;
+        const gapB = Number.isFinite(liveOpenMs) && Number.isFinite(b.meta.openedMs)
+          ? Math.abs(b.meta.openedMs - liveOpenMs) : Number.MAX_SAFE_INTEGER;
+        return gapA - gapB;
+      });
+    const best = eligible[0];
+    if (best) {
+      usedCandidates.add(best.meta.id);
+      byPosId.set(pos.posId, best.item);
+      byCandidateId.set(best.meta.id, pos);
+    }
+  }
+
+  return { byPosId, byCandidateId };
+}
+
+export function findLivePositionForTrade(trade, livePositions, allDecisions = null, closedPositions = []) {
   if (!trade || !Array.isArray(livePositions) || !livePositions.length) return null;
-  const assetKey = normalizeAssetKey(trade.asset || trade.symbol || '');
-  if (!assetKey) return null;
-  return livePositions.find(pos =>
-    normalizeAssetKey(pos.instId || pos.symbol) === assetKey &&
-    (!trade.direction || !pos.direction || trade.direction === pos.direction),
-  ) || null;
+  if (Array.isArray(allDecisions) && allDecisions.length) {
+    const { byCandidateId } = pairLivePositionsWithDecisions(livePositions, allDecisions, closedPositions);
+    return byCandidateId.get(trade.id) || null;
+  }
+  const { byCandidateId } = pairLivePositionsWithDecisions(livePositions, [trade], closedPositions);
+  return byCandidateId.get(trade.id) || null;
 }
 
 export function sumOkxLiveUpl(livePositions) {
@@ -222,76 +353,163 @@ export function sumOkxLiveUpl(livePositions) {
   return hasAny ? Number(total.toFixed(2)) : null;
 }
 
-export function overlayOkxLiveOnHoldings(rows, livePositions) {
+function computeLiveStopPnl(live, direction, entryNotional, liveEntry) {
+  if (!entryNotional || !liveEntry || live?.slTriggerPx == null) return null;
+  const orders = Array.isArray(live.slOrders) && live.slOrders.length
+    ? live.slOrders
+    : [{ price: live.slTriggerPx, sz: null, closeFraction: '1' }];
+  if (!orders.length) return null;
+
+  const posSz = num(live.pos);
+  const fullOrder = orders.find(o =>
+    o.closeFraction === '1' ||
+    o.sz === null ||
+    o.sz <= 0 ||
+    (posSz !== null && posSz > 0 && o.sz >= posSz * 0.99)
+  );
+  if (fullOrder) {
+    const stopText = String(fullOrder.price);
+    const stopPnl = computeStopPnl({ direction, notional: entryNotional, entryPrice: liveEntry, stop: stopText });
+    return stopPnl !== null ? { stopPnl, coverage: 1, stopText } : null;
+  }
+
+  // Partial SL orders: weight each order by its fraction of total position size (capped at 100%).
+  if (posSz === null || posSz <= 0) {
+    const stopText = String(orders[0].price);
+    const stopPnl = computeStopPnl({ direction, notional: entryNotional, entryPrice: liveEntry, stop: stopText });
+    return stopPnl !== null ? { stopPnl, coverage: 1, stopText } : null;
+  }
+  let remaining = posSz;
+  let weightedPnl = 0;
+  let coveredSz = 0;
+  const labels = [];
+  for (const order of orders) {
+    if (remaining <= 1e-12) break;
+    const take = Math.min(remaining, order.sz);
+    const frac = take / posSz;
+    const legPnl = computeStopPnl({
+      direction,
+      notional: entryNotional * frac,
+      entryPrice: liveEntry,
+      stop: String(order.price),
+    });
+    if (legPnl !== null) {
+      weightedPnl += legPnl;
+      coveredSz += take;
+      remaining -= take;
+      labels.push(String(order.price));
+    }
+  }
+  if (coveredSz <= 0) return null;
+  return {
+    stopPnl: weightedPnl,
+    coverage: Math.min(1, coveredSz / posSz),
+    stopText: labels.join(' / '),
+  };
+}
+
+function extractOkxPartialRealizedPnl(live) {
+  const raw = num(live?.realizedPnl);
+  if (raw === null) return null;
+  const fee = num(live?.fee) ?? 0;
+  const funding = num(live?.fundingFee) ?? 0;
+  // Isolate partial-close PnL from routine open fee and funding settlements.
+  const partialClosePnl = raw - fee - funding;
+  if (Math.abs(partialClosePnl) < 0.5) return null;
+  return Number(partialClosePnl.toFixed(2));
+}
+
+function buildLiveHoldingRow(live, matchedRow = null) {
+  const direction = matchedRow?.direction || live.direction || '';
+  const liveMargin = num(live.margin) ?? matchedRow?.margin ?? null;
+  const liveLeverage = num(live.lever) ?? matchedRow?.leverage ?? null;
+  const liveNotional = num(live.notionalUsd)
+    ?? (liveMargin !== null && liveLeverage !== null ? liveMargin * liveLeverage : (matchedRow?.notional ?? null));
+  const liveEntry = num(live.avgPx) ?? matchedRow?.entryPrice ?? null;
+  const liveMark = num(live.markPx);
+  const entryNotional = liveNotional !== null && liveEntry !== null && liveMark !== null && liveMark > 0
+    ? liveNotional * (liveEntry / liveMark)
+    : liveNotional;
+
+  const stopCalc = computeLiveStopPnl(live, direction, entryNotional, liveEntry);
+  const stopInfo = stopCalc !== null
+    ? classifyStopPnl('', { fallbackStopPnl: stopCalc.stopPnl, hasStopLevel: true })
+    : classifyStopPnl('', { hasStopLevel: false });
+
+  const partialRealized = extractOkxPartialRealizedPnl(live);
+  const realizedPnl = partialRealized !== null ? partialRealized : (matchedRow?.realizedPnl ?? null);
+  const realizedLoss = partialRealized !== null
+    ? (partialRealized < 0 ? Math.abs(partialRealized) : 0)
+    : (matchedRow?.realizedLoss ?? 0);
+  const realizedProfit = partialRealized !== null
+    ? (partialRealized > 0 ? partialRealized : 0)
+    : (matchedRow?.realizedProfit ?? 0);
+  const realizedCount = partialRealized !== null ? 1 : (matchedRow?.realizedCount ?? 0);
+
+  const partialCoveragePct = stopCalc && stopCalc.coverage < 0.99
+    ? Math.round(stopCalc.coverage * 100)
+    : null;
+
+  const base = matchedRow || {
+    id: `okx-live:${live.posId}`,
+    asset: live.symbol,
+    direction,
+    date: live.cTime ? live.cTime.slice(0, 10) : '',
+    factorSnapshot: null,
+    name: [live.symbol, direction].filter(Boolean).join(' '),
+    unlogged: true,
+  };
+
+  return {
+    ...base,
+    unlogged: !matchedRow,
+    okxPosId: live.posId,
+    okxLivePosition: live,
+    margin: liveMargin,
+    leverage: liveLeverage,
+    notional: liveNotional,
+    entryPrice: liveEntry,
+    stop: stopCalc ? stopCalc.stopText : '',
+    takeProfit: live.tpTriggerPx !== null && live.tpTriggerPx !== undefined ? String(live.tpTriggerPx) : '',
+    stopPnl: stopInfo.stopPnl,
+    risk: stopInfo.risk,
+    lockedProfit: stopInfo.lockedProfit,
+    stopStatus: stopInfo.status,
+    autoComputed: stopInfo.autoComputed,
+    estimated: stopInfo.autoComputed,
+    warning: partialCoveragePct !== null ? `SL 仅覆盖 ${partialCoveragePct}% 仓位` : stopInfo.warning,
+    slPartialCoverage: partialCoveragePct,
+    slNeedsCheck: false,
+    realizedPnl,
+    realizedLoss,
+    realizedProfit,
+    realizedCount,
+    okxLiveSynced: true,
+    okxAlgoDegraded: Boolean(live.algoDegraded),
+    okxSl: live.slTriggerPx ?? null,
+    okxTp: live.tpTriggerPx ?? null,
+    okxSlPrices: Array.isArray(live.slPrices) ? live.slPrices : [],
+    okxTpPrices: Array.isArray(live.tpPrices) ? live.tpPrices : [],
+    okxUpl: live.upl ?? null,
+  };
+}
+
+export function overlayOkxLiveOnHoldings(rows, livePositions, { okxConnected = false, closedPositions = [] } = {}) {
   const list = Array.isArray(rows) ? rows : [];
-  if (!list.length || !Array.isArray(livePositions) || !livePositions.length) return list;
+  const liveList = Array.isArray(livePositions) ? livePositions : [];
+  if (!okxConnected && !liveList.length) return list;
+
+  const { byPosId, byCandidateId } = pairLivePositionsWithDecisions(liveList, list, closedPositions);
+
+  if (okxConnected) {
+    // When OKX live sync is active and healthy, livePositions is the single source of truth:
+    // every live position appears exactly once (logged or unlogged) so rows and floating PnL always align.
+    return liveList.map(live => buildLiveHoldingRow(live, byPosId.get(live.posId) || null));
+  }
 
   return list.map(row => {
-    const live = findLivePositionForTrade(row, livePositions);
-    if (!live) return row;
-
-    const liveMargin = num(live.margin) ?? row.margin;
-    const liveLeverage = num(live.lever) ?? row.leverage;
-    const liveNotional = num(live.notionalUsd)
-      ?? (liveMargin !== null && liveLeverage !== null ? liveMargin * liveLeverage : row.notional);
-    const liveEntry = num(live.avgPx) ?? row.entryPrice;
-
-    const next = {
-      ...row,
-      margin: liveMargin,
-      leverage: liveLeverage,
-      notional: liveNotional,
-      entryPrice: liveEntry,
-      okxLiveSynced: true,
-      okxSl: live.slTriggerPx ?? null,
-      okxTp: live.tpTriggerPx ?? null,
-      okxSlPrices: Array.isArray(live.slPrices) ? live.slPrices : [],
-      okxTpPrices: Array.isArray(live.tpPrices) ? live.tpPrices : [],
-      okxUpl: live.upl ?? null,
-    };
-
-    next.takeProfit = live.tpTriggerPx !== null && live.tpTriggerPx !== undefined
-      ? String(live.tpTriggerPx)
-      : '';
-
-    if (live.slTriggerPx !== null && live.slTriggerPx !== undefined && liveNotional && liveEntry) {
-      const liveMark = num(live.markPx);
-      const entryNotional = liveMark !== null && liveMark > 0
-        ? liveNotional * (liveEntry / liveMark)
-        : liveNotional;
-      const slText = String(live.slTriggerPx);
-      const stopPnl = computeStopPnl({
-        direction: row.direction,
-        notional: entryNotional,
-        entryPrice: liveEntry,
-        stop: slText,
-      });
-      if (stopPnl !== null) {
-        const info = classifyStopPnl('', { fallbackStopPnl: stopPnl, hasStopLevel: true });
-        next.stop = slText;
-        next.stopPnl = info.stopPnl;
-        next.risk = info.risk;
-        next.lockedProfit = info.lockedProfit;
-        next.stopStatus = info.status;
-        next.autoComputed = true;
-        next.estimated = true;
-        next.warning = info.warning;
-        next.slNeedsCheck = false;
-      }
-    } else {
-      // Single source of truth: if OKX currently has no live SL order, clear stale manual SL.
-      next.stop = '';
-      next.stopPnl = null;
-      next.risk = null;
-      next.lockedProfit = 0;
-      next.stopStatus = 'unknown';
-      next.autoComputed = false;
-      next.estimated = false;
-      next.warning = '未填止损';
-      next.slNeedsCheck = false;
-    }
-
-    return next;
+    const live = byCandidateId.get(row.id);
+    return live ? buildLiveHoldingRow(live, row) : row;
   });
 }
 
@@ -527,7 +745,7 @@ export function computeOkxLeverageSummary(livePositions, accountEquity, maxLever
   };
 }
 
-export function matchLivePositionsToDecisions(livePositions, trades) {
+export function matchLivePositionsToDecisions(livePositions, trades, closedPositions = []) {
   const openDecisions = (Array.isArray(trades) ? trades : []).filter(t => {
     const p = t?.psychology;
     if (!p || p.recordType === 'execution' || p.positionHistory || p.orderExecution) return false;
@@ -540,12 +758,13 @@ export function matchLivePositionsToDecisions(livePositions, trades) {
     return true;
   });
 
+  const closedList = closedPositions.length
+    ? closedPositions
+    : (Array.isArray(trades) ? trades.filter(t => t?.psychology?.positionHistory?.closed) : []);
+  const { byPosId } = pairLivePositionsWithDecisions(livePositions, openDecisions, closedList);
+
   return (Array.isArray(livePositions) ? livePositions : []).map(pos => {
-    const key = normalizeAssetKey(pos.instId || pos.symbol);
-    const matches = openDecisions
-      .filter(t => normalizeAssetKey(t.asset) === key && (!t.direction || t.direction === pos.direction))
-      .sort((a, b) => String(b.createdAt || b.date || '').localeCompare(String(a.createdAt || a.date || '')));
-    const matched = matches[0] || null;
+    const matched = byPosId.get(pos.posId) || null;
     return {
       ...pos,
       matchedDecisionId: matched?.id || '',

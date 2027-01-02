@@ -31,7 +31,7 @@
             class="theme-icon"
             aria-hidden="true"
           >{{ themeMode === 'dark' ? '☀' : '☾' }}</span>
-          <span>{{ themeMode === 'dark' ? headerCopy.lightLabel : headerCopy.darkLabel }}</span>
+          <span class="theme-label">{{ themeMode === 'dark' ? headerCopy.lightLabel : headerCopy.darkLabel }}</span>
         </el-button>
         <el-select
           class="journal-language"
@@ -519,5 +519,47 @@ export default {
 }
 .account-backup-actions :deep(.el-button + .el-button) {
   margin-left: 0;
+}
+@media (max-width: 640px) {
+  .journal-header {
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .journal-brand {
+    align-items: center;
+    gap: 8px;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .journal-brand img {
+    width: 24px;
+    height: 24px;
+    margin-top: 0;
+  }
+  .journal-brand .hero {
+    min-width: 0;
+  }
+  .journal-brand .eyebrow,
+  .journal-brand .hero p {
+    display: none;
+  }
+  .journal-brand .hero h1 {
+    font-size: 17px;
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .journal-header-tools {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  .theme-label {
+    display: none;
+  }
+  .journal-language {
+    width: 92px;
+  }
 }
 </style>

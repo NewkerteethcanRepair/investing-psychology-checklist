@@ -106,6 +106,14 @@
           :title="okxLive.lastError"
           class="okx-live-error"
         />
+        <el-alert
+          v-else-if="okxLive.algoDegraded"
+          type="warning"
+          show-icon
+          :closable="false"
+          title="OKX 止盈止损挂单拉取临时受限，当前沿用上次缓存值（不会误清止损）。"
+          class="okx-live-error"
+        />
 
         <div
           v-if="leverageSummary.ratio !== null && positions.length"
@@ -365,7 +373,7 @@ const props = defineProps({
 const liveVisible = computed(() => journalNav.cloudSignedIn && !journalNav.previewDemo && okxLive.ready);
 
 const positions = computed(() =>
-  matchLivePositionsToDecisions(okxLive.livePositions, props.audit?.decisions || []),
+  matchLivePositionsToDecisions(okxLive.livePositions, props.audit?.decisions || [], props.audit?.positions || []),
 );
 
 const unloggedCount = computed(() => positions.value.filter(p => !p.matchedDecisionId).length);
@@ -459,6 +467,8 @@ function formatShortTime(iso) {
 
 function fillDecision(pos) {
   journalNav.prefillEntry(pos.symbol, pos.direction, {
+    okxPosId: pos.posId,
+    okxOpenedAt: pos.cTime,
     entryPrice: pos.avgPx,
     leverage: pos.lever,
     investment: pos.margin,

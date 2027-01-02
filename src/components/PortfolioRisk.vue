@@ -31,8 +31,12 @@
       class="risk-empty"
     >
       <div class="risk-empty-copy">
-        <strong>当前暂无持仓手记</strong>
-        <p>点上方「+ 写开仓计划」或从 OKX 实时持仓一键填入并保存后，会自动汇总展示在这里。</p>
+        <strong>{{ okxLive.configured ? '当前 OKX 无在持风险仓位' : '当前暂无持仓手记' }}</strong>
+        <p>
+          {{ okxLive.configured
+            ? '已平仓的仓位会自动从此处移出；未归档的平仓记录请点上方「OKX 近期平仓 · 待复盘」或下方列表完成复盘归档。'
+            : '点上方「+ 写开仓计划」或从 OKX 实时持仓一键填入并保存后，会自动汇总展示在这里。' }}
+        </p>
       </div>
       <el-button
         type="primary"
@@ -99,7 +103,7 @@
                   size="small"
                   effect="light"
                 >
-                  锁盈 +{{ showAmount(row.lockedProfit) }}
+                  {{ row.stop ? `SL ${row.stop} · ` : '' }}锁盈 +{{ showAmount(row.lockedProfit) }}
                 </el-tag>
                 <el-tag
                   v-else-if="row.stopStatus === 'breakeven'"
@@ -107,7 +111,7 @@
                   size="small"
                   effect="plain"
                 >
-                  已保本
+                  {{ row.stop ? `SL ${row.stop} · ` : '' }}已保本
                 </el-tag>
                 <el-tag
                   v-else-if="Number.isFinite(row.risk)"
@@ -115,7 +119,7 @@
                   size="small"
                   effect="plain"
                 >
-                  SL 亏 {{ showAmount(row.risk) }}
+                  {{ row.stop ? `SL ${row.stop} · ` : 'SL ' }}亏 {{ showAmount(row.risk) }}
                 </el-tag>
                 <el-tag
                   v-else-if="Number.isFinite(row.margin)"
@@ -124,6 +128,22 @@
                   effect="light"
                 >
                   未设止损（裸露 {{ showAmount(row.margin) }}）
+                </el-tag>
+                <el-tag
+                  v-if="row.unlogged"
+                  type="warning"
+                  size="small"
+                  effect="light"
+                >
+                  待补录决策
+                </el-tag>
+                <el-tag
+                  v-if="row.slPartialCoverage"
+                  type="warning"
+                  size="small"
+                  effect="plain"
+                >
+                  SL 仅覆盖 {{ row.slPartialCoverage }}%
                 </el-tag>
                 <el-tag
                   v-if="row.realizedPnl !== null && row.realizedPnl < 0"
@@ -151,6 +171,16 @@
                 </el-tag>
               </div>
               <el-button
+                v-if="row.unlogged && row.okxLivePosition"
+                link
+                type="primary"
+                size="small"
+                @click="fillUnlogged(row.okxLivePosition)"
+              >
+                一键填入记录
+              </el-button>
+              <el-button
+                v-else
                 link
                 type="primary"
                 size="small"
@@ -280,16 +310,16 @@
               'risk-kpi--warn': after.totalStopNetPnl !== null && after.totalStopNetPnl < 0,
             }"
           >
-            <small>{{ after.realizedCount > 0 ? '触及 SL 预计总净结果（含已锁定）' : (after.lockedProfit > 0 || after.stopNetPnl === 0 ? '触及 SL 预计净结果' : '已设止损预计亏损') }}</small>
+            <small>{{ after.realizedCount > 0 ? '全部触及 SL 合计总净结果（含已锁定）' : (after.lockedProfit > 0 || after.stopNetPnl === 0 ? '全部触及 SL 合计净结果' : '已设止损预计亏损') }}</small>
             <b>
               {{ showSignedStop(before.totalStopNetPnl) }}
               <template v-if="add"> → {{ showSignedStop(after.totalStopNetPnl) }}</template>
             </b>
             <small v-if="after.realizedCount > 0 && after.stopNetPnl !== null">
-              剩余仓位 SL：{{ showSignedStop(after.stopNetPnl) }}<template v-if="after.lockedProfit > 0 && after.principalLoss > 0">（亏 {{ showAmount(after.principalLoss) }} · 锁盈 +{{ showAmount(after.lockedProfit) }}）</template>
+              剩余仓位 SL：{{ showSignedStop(after.stopNetPnl) }}<template v-if="after.lockedProfit > 0 && after.principalLoss > 0">（锁盈 +{{ showAmount(after.lockedProfit) }} − 亏 {{ showAmount(after.principalLoss) }}）</template>
             </small>
             <small v-else-if="after.lockedProfit > 0 && after.principalLoss > 0">
-              亏损敞口 {{ showAmount(after.principalLoss) }} · 已锁盈 +{{ showAmount(after.lockedProfit) }}
+              锁盈 +{{ showAmount(after.lockedProfit) }} − 止损敞口 {{ showAmount(after.principalLoss) }}
             </small>
             <small v-else-if="after.lockedProfit > 0">
               已锁定保底盈利（无本金亏损）
@@ -560,6 +590,22 @@ function showPct(value) {
 
 function goToRecord() {
   journalNav.openEntryComposer();
+}
+
+function fillUnlogged(pos) {
+  if (!pos) return;
+  journalNav.prefillEntry(pos.symbol, pos.direction, {
+    okxPosId: pos.posId,
+    okxOpenedAt: pos.cTime,
+    entryPrice: pos.avgPx,
+    leverage: pos.lever,
+    investment: pos.margin,
+    stop: pos.slTriggerPx,
+    takeProfit: pos.tpTriggerPx,
+    occurred: pos.cTime,
+    timing: 'after',
+    sourceLabel: 'okx-live',
+  });
 }
 
 function locate(id) {

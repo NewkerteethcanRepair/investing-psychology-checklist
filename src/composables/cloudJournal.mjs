@@ -37,6 +37,9 @@ export function parseJournal({user, version, parts}) {
 export function journalClient() {
   let account, version;
   return {
+    currentVersion() {
+      return version || '';
+    },
     async load() {
       const result = parseJournal(await request());
       if (account && result.user.id !== account) throw new Error('账号已切换，请刷新页面。');

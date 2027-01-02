@@ -88,7 +88,8 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       if (firstReady) {
         decisionCheck.restore();
         if (cloud && !preview) {
-          okxLive.setJournalRefreshHandler(() => loadJournal());
+          okxLive.setJournalRefreshHandler(() => (state.writingJournal ? Promise.resolve() : loadJournal()));
+          okxLive.setJournalVersionProvider(() => session.getVersion());
           okxLive.loadStatus({ refreshLiveIfConfigured: true }).catch(() => {});
         } else {
           okxLive.reset();
@@ -282,7 +283,11 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       $("#" + buttonId).addEventListener("click", cardEditor.openBackfill);
     }
     function syncPortfolioWithOkxLive() {
-      portfolio.rows = overlayOkxLiveOnHoldings(holdingRows(audit.decisions), okxLive.livePositions);
+      const okxConnected = Boolean(okxLive.configured && okxLive.ready && okxLive.lastStatus !== 'error');
+      portfolio.rows = overlayOkxLiveOnHoldings(holdingRows(audit.decisions), okxLive.livePositions, {
+        okxConnected,
+        closedPositions: audit.positions,
+      });
       if (okxLive.configured) {
         const liveUpl = sumOkxLiveUpl(okxLive.livePositions);
         if (liveUpl !== null) portfolio.floating = String(liveUpl);
@@ -290,7 +295,9 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
         const liveEq = okxLive.accountEquity?.totalEq ?? okxLive.accountEquity?.usdtEq;
         if (Number.isFinite(liveEq) && liveEq > 0) {
           portfolio.equity = String(Number(liveEq.toFixed(2)));
-          portfolio.equityUpdatedAt = okxLive.accountEquity?.fetchedAt || new Date().toISOString();
+          portfolio.equityUpdatedAt = okxLive.lastSyncAt || okxLive.accountEquity?.fetchedAt || new Date().toISOString();
+          decisionCheck?.refreshSizing?.();
+          cardEditor?.refreshSizing?.();
         }
       }
     }
@@ -307,7 +314,7 @@ export default function useJournal(backfillEditor, adjustmentEditor, archiveEdit
       views.renderExecutions();
       views.renderAnalysis();
     }
-    watch(() => [okxLive.configured, okxLive.livePositions, okxLive.accountEquity], () => {
+    watch(() => [okxLive.configured, okxLive.ready, okxLive.lastStatus, okxLive.livePositions, okxLive.accountEquity], () => {
       if (!state.journalReady) return;
       syncPortfolioWithOkxLive();
       views.renderHistory();

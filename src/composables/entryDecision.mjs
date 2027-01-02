@@ -13,7 +13,10 @@ export function normalizeAssetInput(raw) {
 }
 
 export function buildEntryDecision(previous, input, createId) {
-  const {action, direction, thought, judgment, entryMood, investment, leverage, entryPrice, plan, after, at} = input;
+  const {
+    action, direction, thought, judgment, entryMood, investment, leverage, entryPrice,
+    okxPosId, okxOpenedAt, plan, after, at,
+  } = input;
   const asset = normalizeAssetInput(input.asset);
   const old = previous?.psychology.decisionCheck;
   const subjectChanged = previous && (previous.asset !== asset || old.action !== action);
@@ -25,6 +28,10 @@ export function buildEntryDecision(previous, input, createId) {
     if (value === undefined || value === '') delete check[key];
     else check[key] = value;
   }
+  if (okxPosId) check.okxPosId = String(okxPosId).trim();
+  else if (subjectChanged) delete check.okxPosId;
+  if (okxOpenedAt) check.okxOpenedAt = String(okxOpenedAt).trim();
+  else if (subjectChanged) delete check.okxOpenedAt;
   if (Object.hasOwn(input, 'mindset')) {
     if (mindsetSummary(input.mindset).length) check.mindset = readMindset(input.mindset);
     else delete check.mindset;
